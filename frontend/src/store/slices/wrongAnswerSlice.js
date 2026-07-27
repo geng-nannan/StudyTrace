@@ -38,6 +38,17 @@ export const createWrongAnswerSlice = (set, get) => ({
       explanation: data.explanation || '',
       tags: data.tags || [],
       knowledgePointIds: data.knowledgePointIds || [],
+      sourceName: data.sourceName || '',           // e.g. "期中考试卷"
+      sourceDate: data.sourceDate || null,         // ISO date
+      pageNumber: data.pageNumber || null,
+      questionNumber: data.questionNumber || null,
+      correctionText: data.correctionText || '',    // 订正文字
+      correctionSteps: data.correctionSteps || [],  // 订正步骤 ['step1', ...]
+      attempts: data.attempts || [],                 // 重做记录数组
+      recurrenceCount: data.recurrenceCount || 0,
+      lastAttemptAt: data.lastAttemptAt || null,
+      masteredAt: data.masteredAt || null,          // 掌握时间
+      variantPracticeIds: data.variantPracticeIds || [],
       confidence: data.confidence ?? 1.0,
       sourceImageId: data.sourceImageId || null,
       sourceBatchId: data.sourceBatchId || '',
@@ -60,6 +71,11 @@ export const createWrongAnswerSlice = (set, get) => ({
     return newRecord
   },
 
+  /** 手动新增错题（不经过 AI 识别） */
+  addManualWrongAnswer: (data) => {
+    return get().addWrongAnswer({ ...data, sourceType: data.sourceType || 'manual' })
+  },
+
   /** 更新错题（编辑修正） */
   updateWrongAnswer: (id, updates) => {
     const updatedList = get().wrongAnswers.map(item =>
@@ -73,6 +89,47 @@ export const createWrongAnswerSlice = (set, get) => ({
     if (updates.tags && updates.tags.length > 0) {
       get().ensureTagsExist(updates.tags)
     }
+  },
+
+  /** 记录错题重做 */
+  recordReattempt: (id, attemptData) => {
+    const item = get().wrongAnswers.find(w => w.id === id)
+    if (!item) return null
+    const { studentAnswer, isCorrect, timeTaken, rating, usedHint } = attemptData
+    const now = new Date().toISOString()
+    const attempt = {
+      studentAnswer: studentAnswer || '',
+      isCorrect: isCorrect ?? false,
+      timeTaken: timeTaken || 0,
+      rating: rating || null,
+      usedHint: usedHint ?? false,
+      attemptedAt: now,
+    }
+    const newAttempts = [...(item.attempts || []), attempt]
+    const newRecurrenceCount = (item.recurrenceCount || 0) + 1
+    const newCorrectCount = isCorrect && !usedHint
+      ? (item.correctCount || 0) + 1
+      : (item.correctCount || 0)
+    get().updateWrongAnswer(id, {
+      attempts: newAttempts,
+      recurrenceCount: newRecurrenceCount,
+      lastAttemptAt: now,
+      correctCount: newCorrectCount,
+    })
+    return attempt
+  },
+
+  /** 设置掌握状态 */
+  setMastered: (id, mastered = true) => {
+    const updates = mastered
+      ? { masteredAt: new Date().toISOString() }
+      : { masteredAt: null }
+    get().updateWrongAnswer(id, updates)
+  },
+
+  /** 更新错题归因类型 */
+  setErrorType: (id, errorType) => {
+    get().updateWrongAnswer(id, { errorType })
   },
 
   /** 删除单条错题 */
@@ -576,5 +633,25 @@ export const createWrongAnswerSlice = (set, get) => ({
       graduated: false,
       graduatedAt: null,
     })
+  },
+
+  /** 毕业检查 — 基于 attempts + FSRS 状态 */
+  shouldGraduate: (item) => {
+    if (!item) return false
+    // FSRS 条件：已确认
+    if (item.reviewed !== true) return false
+    const attempts = item.attempts || []
+    if (attempts.length === 0) return false
+    // 条件 1: 至少 1 次延迟复试（正确 && !usedHint && timeTaken > 30）
+    const hasDelayedRetest = attempts.some(a =>
+      a.isCorrect === true && !a.usedHint && (a.timeTaken || 0) > 30
+    )
+    if (!hasDelayedRetest) return false
+    // 条件 2: 最近 2 次连续尝试必须正确
+    const lastTwo = attempts.slice(-2)
+    if (lastTwo.length < 2 || !lastTwo.every(a => a.isCorrect === true)) return false
+    // 条件 3: 最近一次没有使用提示
+    if (lastTwo[lastTwo.length - 1].usedHint) return false
+    return true
   },
 })
