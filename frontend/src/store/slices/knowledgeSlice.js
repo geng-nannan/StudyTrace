@@ -5,10 +5,7 @@
  */
 import { saveDataSync, loadDataSync } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
-
-function generateId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2)
-}
+import { generateId } from '../../utils/id.js'
 
 const defaultGraphNodes = [
   { id: '1', label: '代数', group: 1, content: '代数是数学的重要分支，研究数、数量、关系与结构。', tags: ['数学', '基础'], category: 'concept', difficultyLevel: 1 },

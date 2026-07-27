@@ -6,10 +6,7 @@
 import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
 import { fsrsSchedule, RATING_MAP } from '../../utils/fsrs.js'
-
-function generateId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2)
-}
+import { generateId } from '../../utils/id.js'
 
 export const createFlashcardSlice = (set, get) => ({
   // ==================== State ====================
@@ -325,11 +322,8 @@ export const createFlashcardSlice = (set, get) => ({
   generateFlashcardsFromNote: async (noteId) => {
     const note = get().notes.find(n => n.id === noteId); if (!note || !note.content) return []
     try {
-      const response = await fetch('/api/ai/flashcards', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ noteContent: note.content.substring(0, 50000), noteTitle: note.title || '无标题' })
-      })
-      const result = await response.json()
+      const { default: aiClient } = await import('../../services/aiClient.js')
+      const result = await aiClient.flashcards({ noteContent: note.content.substring(0, 50000), noteTitle: note.title || '无标题' })
       if (result.error) throw new Error(result.error)
       const cards = (result.cards || []).map(fc => get().addFlashcard({ front: fc.front, back: fc.back, noteId }))
       setTimeout(() => {

@@ -37,22 +37,12 @@ export default function AIChat() {
     setLoading(true)
 
     try {
-      const response = await fetch(`${env.apiBase}/ai/quiz`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question: userMessage,
-          mode: 'creative',
-          context: `[学科：${subject}] 你是一位经验丰富、思维活跃的初中${subject}老师。请用发散、启发的方式回答学生的问题：\n1) 先直接解答问题核心；\n2) 拓展相关知识和背景；\n3) 从不同角度分析，提供跨学科联系；\n4) 用生动的类比和生活实例帮助理解；\n5) 结尾提出1-2个延伸思考问题，激发学生好奇心。\n回答要详尽但不啰嗦，适合初中生理解。`
-        })
+      const { default: aiClient } = await import('../services/aiClient.js')
+      const data = await aiClient.quiz({
+        question: userMessage,
+        mode: 'creative',
+        context: `[学科：${subject}] 你是一位经验丰富、思维活跃的初中${subject}老师。请用发散、启发的方式回答学生的问题：\n1) 先直接解答问题核心；\n2) 拓展相关知识和背景；\n3) 从不同角度分析，提供跨学科联系；\n4) 用生动的类比和生活实例帮助理解；\n5) 结尾提出1-2个延伸思考问题，激发学生好奇心。\n回答要详尽但不啰嗦，适合初中生理解。`
       })
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}))
-        throw new Error(errData.error || '网络响应不正常')
-      }
-
-      const data = await response.json()
 
       if (!data.answer) {
         throw new Error('AI 返回内容为空')

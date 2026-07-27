@@ -187,17 +187,13 @@ export default function Feynman() {
     setStep('review')
     const knownGaps = allIterations.flatMap(it => it.gaps || [])
     try {
-      const response = await fetch('/api/ai/feynman-review', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          concept: selectedConcept,
-          explanation: explanation.trim(),
-          iteration,
-          knownGaps,
-        }),
+      const { default: aiClient } = await import('../services/aiClient.js')
+      const result = await aiClient.feynmanReview({
+        concept: selectedConcept,
+        explanation: explanation.trim(),
+        iteration,
+        knownGaps,
       })
-      const result = await response.json()
       if (result.error) throw new Error(result.error)
       const review = result.review
       setReviewResult(review)

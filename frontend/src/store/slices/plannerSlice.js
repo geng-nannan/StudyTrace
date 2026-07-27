@@ -7,31 +7,10 @@
 import { saveDataSync, loadDataSync } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
 import { env } from '../../config/env.js'
+import { generateId } from '../../utils/id.js'
+import { getMonday, getWeekDateList } from '../../utils/date.js'
 
 const STORAGE_KEY = 'studytrace_study_tasks'
-
-function generateId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
-}
-
-function getMonday(date = new Date()) {
-  const d = new Date(date)
-  const day = d.getDay()
-  const diff = d.getDate() - day + (day === 0 ? -6 : 1)
-  d.setDate(diff)
-  return d.toISOString().split('T')[0]
-}
-
-function getWeekDates(weekStart) {
-  const dates = []
-  const start = new Date(weekStart + 'T00:00:00')
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(start)
-    d.setDate(d.getDate() + i)
-    dates.push(d.toISOString().split('T')[0])
-  }
-  return dates
-}
 
 const DEFAULT_PRIORITIES = { high: '高', medium: '中', low: '低' }
 const DEFAULT_STATUSES = { pending: '待开始', 'in-progress': '进行中', completed: '已完成', skipped: '已跳过' }
@@ -130,7 +109,7 @@ export const createPlannerSlice = (set, get) => ({
 
   /** 获取当前周的任务（按周分组） */
   getWeekTasks: (weekStart) => {
-    const dates = getWeekDates(weekStart || get().plannerWeekStart)
+    const dates = getWeekDateList(weekStart || get().plannerWeekStart)
     const dateSet = new Set(dates)
     return get().studyTasks
       .filter(task => dateSet.has(task.date))
@@ -204,19 +183,15 @@ export const createPlannerSlice = (set, get) => ({
       // 调用后端 AI 生成计划
       let planTasks = []
       try {
-        const response = await fetch(`${env.apiBase}/ai/quiz`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            question: `请为一周学习计划生成每日任务。当前学习情况：总笔记${studyContext.totalNotes}篇，闪卡${studyContext.totalFlashcards}张（待复习${studyContext.dueCards}张），错题${studyContext.totalWrongAnswers}道（薄弱科目：${studyContext.weakSubjects || '无'}），${studyContext.weakNodes}。考试${studyContext.examCount}场。
+        const { default: aiClient } = await import('../../services/aiClient.js')
+        const result = await aiClient.quiz({
+          question: `请为一周学习计划生成每日任务。当前学习情况：总笔记${studyContext.totalNotes}篇，闪卡${studyContext.totalFlashcards}张（待复习${studyContext.dueCards}张），错题${studyContext.totalWrongAnswers}道（薄弱科目：${studyContext.weakSubjects || '无'}），${studyContext.weakNodes}。考试${studyContext.examCount}场。
 
 输出格式为严格 JSON 数组，每条任务包含：date(日期如${ws})，title(任务标题), description(详细说明，含具体学习内容建议), priority(high/medium/low), tags(字符串数组，如["数学","复习"]), estimatedMinutes(预估分钟数), sourceType("ai-generated")。
 
 请生成周一到周日每天2-4个任务，覆盖：薄弱科目错题复习、闪卡复习、新知识点学习、笔记整理。不要输出任何额外文字。`,
-            mode: 'creative',
-          }),
+          mode: 'creative',
         })
-        const result = await response.json()
         if (result.answer) {
           // 尝试解析 JSON
           const jsonMatch = result.answer.match(/\[[\s\S]*\]/)
@@ -287,7 +262,7 @@ export const createPlannerSlice = (set, get) => ({
    * 回退方案：基于现有数据生成模板计划
    */
   _generateFallbackPlan: (weekStart, wrongBySubject, dueCount) => {
-    const dates = getWeekDates(weekStart)
+    const dates = getWeekDateList(weekStart)
     const now = new Date().toISOString()
     const tasks = []
 
@@ -360,7 +335,7 @@ export const createPlannerSlice = (set, get) => ({
   /** 清除所有计划任务 */
   clearStudyTasks: (weekStart) => {
     if (weekStart) {
-      const dates = getWeekDates(weekStart)
+      const dates = getWeekDateList(weekStart)
       const dateSet = new Set(dates)
       const keep = get().studyTasks.filter(t => !dateSet.has(t.date))
       const removed = get().studyTasks.filter(t => dateSet.has(t.date))

@@ -8,6 +8,7 @@ import { useStore } from '../store/useStore.js'
 import FlowReport from '../components/flow/FlowReport.jsx'
 import EnergyCurve from '../components/flow/EnergyCurve.jsx'
 import PageTransition from '../components/PageTransition.jsx'
+import { formatTime } from '../utils/format.js'
 
 const FOCUS_MODES = [
   { id: '25min', label: '25分钟', icon: '🍅', duration: 25, desc: '标准专注' },
@@ -110,13 +111,6 @@ export default function Focus() {
     setShowReport(false)
     setCompletedSession(null)
     setElapsed(0)
-  }
-
-  // Format time
-  const formatTime = (secs) => {
-    const m = Math.floor(secs / 60)
-    const s = secs % 60
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
   }
 
   // Phase 3: 自评提交

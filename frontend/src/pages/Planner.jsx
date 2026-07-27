@@ -3,26 +3,14 @@ import { useStore } from '../store/useStore.js'
 import { useToast } from '../components/ToastProvider.jsx'
 import { useApplePress } from '../utils/applePress.js'
 import { CalendarDays, Sparkles, CheckCircle2, Circle, Clock, AlertTriangle, ChevronLeft, ChevronRight, Trash2, Plus, Loader2 } from 'lucide-react'
+import { getMonday, getMondayDate } from '../utils/date.js'
+import { formatDateShort } from '../utils/format.js'
 
 const DAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 const PRIORITY_CONFIG = {
   high: { label: '高', color: 'bg-red-100 text-red-700 border-red-200' },
   medium: { label: '中', color: 'bg-amber-100 text-amber-700 border-amber-200' },
   low: { label: '低', color: 'bg-green-100 text-green-700 border-green-200' },
-}
-
-function getMonday(date) {
-  const d = new Date(date)
-  const day = d.getDay()
-  const diff = d.getDate() - day + (day === 0 ? -6 : 1)
-  d.setDate(diff)
-  d.setHours(0, 0, 0, 0)
-  return d
-}
-
-function formatDate(dateStr) {
-  const d = new Date(dateStr + 'T00:00:00')
-  return `${d.getMonth() + 1}/${d.getDate()}`
 }
 
 function isToday(dateStr) {
@@ -75,7 +63,7 @@ export default function Planner() {
   }, [currentMonday, setPlannerWeekStart])
 
   const goCurrentWeek = useCallback(() => {
-    setPlannerWeekStart(getMonday(new Date()).toISOString().split('T')[0])
+    setPlannerWeekStart(getMonday())
   }, [setPlannerWeekStart])
 
   // Generate plan
@@ -189,7 +177,7 @@ export default function Planner() {
                 <ChevronLeft className="w-5 h-5 text-gray-600" />
               </button>
               <span className="text-lg font-semibold text-gray-800 min-w-[160px] text-center">
-                {formatDate(weekDates[0])} - {formatDate(weekDates[6])}
+                {formatDateShort(weekDates[0])} - {formatDateShort(weekDates[6])}
               </span>
               <button
                 onClick={goNextWeek}

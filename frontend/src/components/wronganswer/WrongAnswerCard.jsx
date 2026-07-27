@@ -4,6 +4,7 @@ import { useToast } from '../ToastProvider.jsx'
 import { useApplePress } from '../../utils/applePress.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
 import { useState } from 'react'
+import { formatDate } from '../../utils/format.js'
 
 const SUBJECT_ICONS = {
   语文: '📚', 数学: '🔢', 英语: '🌍', 物理: '⚡', 化学: '🧪',
@@ -20,15 +21,6 @@ const TYPE_ICONS = {
   choice: '📝',
   fill: '✏️',
   essay: '📖',
-}
-
-function formatDate(isoString) {
-  if (!isoString) return ''
-  const d = new Date(isoString)
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
 }
 
 function truncate(text, maxLen = 60) {

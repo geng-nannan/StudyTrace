@@ -732,6 +732,8 @@ describe('createExamPaperSlice', () => {
       // Mock fetch
       const mockFetch = vi.fn(() =>
         Promise.resolve({
+          ok: true,
+          headers: { get: () => 'application/json' },
           json: () => Promise.resolve({
             success: true,
             data: {
@@ -800,6 +802,8 @@ describe('createExamPaperSlice', () => {
     it('客观题 + 解答题混合应正确编排', async () => {
       const mockFetch = vi.fn(() =>
         Promise.resolve({
+          ok: true,
+          headers: { get: () => 'application/json' },
           json: () => Promise.resolve({
             success: true,
             data: {

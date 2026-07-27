@@ -1,13 +1,13 @@
 /**
  * BKT (Bayesian Knowledge Tracing) Web Worker
- * 
+ *
  * 消息协议:
  *   主线程 → Worker:
  *     { type: 'updateBKT', payload: { nodeId, isCorrect, currentParams, flowScore? } }
  *     { type: 'initCold', payload: { nodeId, easeFactor, interval } }
  *     { type: 'calibrateFlow', payload: { nodeId, pT, flowScore } }
  *     { type: 'batchUpdate', payload: { items: [{ nodeId, isCorrect, currentParams }] } }
- *   
+ *
  *   Worker → 主线程:
  *     { type: 'updateResult', payload: { nodeId, updatedParams, pLDelta } }
  *     { type: 'initResult', payload: { nodeId, params } }
@@ -16,72 +16,7 @@
  *     { type: 'error', payload: { message } }
  */
 
-// ===================== BKT 核心公式 =====================
-
-/** BKT 默认参数 */
-const BKT_DEFAULTS = {
-  pL0: 0.50,
-  pT: 0.15,
-  pG: 0.10,
-  pS: 0.08,
-}
-
-/**
- * SM-2 ease factor → BKT P(L₀) 映射
- */
-function sm2ToBktPrio(easeFactor, interval) {
-  if (easeFactor >= 2.5) {
-    return { pL0: 0.70, pT: 0.12, pG: 0.05, pS: 0.05 }
-  } else if (easeFactor >= 1.8) {
-    return { pL0: 0.50, pT: 0.15, pG: 0.08, pS: 0.08 }
-  } else if (easeFactor >= 1.3) {
-    return { pL0: 0.35, pT: 0.18, pG: 0.12, pS: 0.10 }
-  } else {
-    return { pL0: 0.15, pT: 0.20, pG: 0.15, pS: 0.12 }
-  }
-}
-
-/**
- * BKT 后验更新: 答对
- * P(L | correct) = P(L) × (1 - P(S)) / [P(L) × (1 - P(S)) + (1 - P(L)) × P(G)]
- */
-function posteriorCorrect(pL, pS, pG) {
-  const numerator = pL * (1 - pS)
-  const denominator = numerator + (1 - pL) * pG
-  return denominator === 0 ? pL : numerator / denominator
-}
-
-/**
- * BKT 后验更新: 答错
- * P(L | incorrect) = P(L) × P(S) / [P(L) × P(S) + (1 - P(L)) × (1 - P(G))]
- */
-function posteriorIncorrect(pL, pS, pG) {
-  const numerator = pL * pS
-  const denominator = numerator + (1 - pL) * (1 - pG)
-  return denominator === 0 ? pL : numerator / denominator
-}
-
-/**
- * 学习转移: P(L_new) = P(L_old) + (1 - P(L_old)) × P(T)
- */
-function learningTransition(pL, pT) {
-  return pL + (1 - pL) * pT
-}
-
-/**
- * 心流得分 → P(T) 校准
- */
-function calibratePTWithFlow(pT, flowScore) {
-  if (flowScore >= 80) {
-    return Math.min(0.30, pT * 1.15)
-  } else if (flowScore >= 60) {
-    return pT
-  } else if (flowScore >= 40) {
-    return Math.max(0.05, pT * 0.90)
-  } else {
-    return Math.max(0.03, pT * 0.85)
-  }
-}
+import { BKT_DEFAULTS, sm2ToBktPrio, posteriorCorrect, posteriorIncorrect, learningTransition, calibratePTWithFlow } from '../utils/bktFormulas.js'
 
 // ===================== 消息处理 =====================
 

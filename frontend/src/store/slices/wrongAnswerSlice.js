@@ -7,10 +7,7 @@
 import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
 import { fsrsSchedule, getFSRSStatus } from '../../utils/fsrs.js'
-
-function generateId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2)
-}
+import { generateId } from '../../utils/id.js'
 
 export const createWrongAnswerSlice = (set, get) => ({
   // ==================== State ====================
@@ -178,14 +175,8 @@ export const createWrongAnswerSlice = (set, get) => ({
           reader.readAsDataURL(item.blob)
         })
 
-        const { env } = await import('../../config/env.js')
-        const response = await fetch(`${env.apiBase}/ai/wrong-answer`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ images: [base64], subject: item.subject }),
-        })
-
-        const result = await response.json()
+        const { default: aiClient } = await import('../../services/aiClient.js')
+        const result = await aiClient.wrongAnswer({ images: [base64], subject: item.subject })
         if (result.success && result.data && result.data.questions) {
           result.data.questions.forEach(q => {
             get().addWrongAnswer({

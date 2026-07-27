@@ -6,9 +6,7 @@ import { db } from '../../db/db.js'
 import { BKT_DEFAULTS, sm2ToBktPrio, calcBKTUpdate, calibratePTWithFlow, initBKTParams, getMasteryProbability } from '../../utils/bktFormulas.js'
 import ADAPTIVE_CONFIG from '../../config/env.js'
 
-function generateId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2)
-}
+import { generateId } from '../../utils/id.js'
 
 export const createBktSlice = (set, get) => ({
   // ==================== State ====================

@@ -5,6 +5,7 @@
  */
 import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
+import { getMonday } from '../../utils/date.js'
 
 export const createAnalyticsSlice = (set, get) => ({
   // ==================== State ====================
@@ -265,12 +266,3 @@ export const createAnalyticsSlice = (set, get) => ({
     db.selectedDailyNode.delete('today').catch(err => console.warn('[DB] selectedDailyNode.delete 失败:', err))
   },
 })
-
-/** 获取周一 ISO 日期 */
-function getMonday(date) {
-  const d = new Date(date)
-  const day = d.getDay()
-  const diff = d.getDate() - day + (day === 0 ? -6 : 1)
-  d.setDate(diff)
-  return d.toISOString().split('T')[0]
-}

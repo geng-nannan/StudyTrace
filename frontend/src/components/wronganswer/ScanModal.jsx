@@ -117,14 +117,9 @@ export default function ScanModal({ open, onClose, onComplete }) {
 
       // Step 3: Call API
       setScanningStatus({ progress: 'AI 正在识别题目...（可能需要 30-60 秒）' })
-      const response = await fetch(`${env.apiBase}/ai/wrong-answer`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ images: base64Images, subject }),
-      })
-
-      const result = await response.json()
-      if (!response.ok || result.error) {
+      const { default: aiClient } = await import('../../services/aiClient.js')
+      const result = await aiClient.wrongAnswer({ images: base64Images, subject })
+      if (result.error) {
         throw new Error(result.error || `请求失败 (${response.status})`)
       }
 

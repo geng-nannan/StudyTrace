@@ -6,10 +6,7 @@ import { saveDataSync, STORAGE_KEYS } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
 import { bfsFromMastered, filterByZPD, calculateZpdScore, topologicalSort, detectCycle } from '../../utils/graphAlgorithms.js'
 import ADAPTIVE_CONFIG from '../../config/env.js'
-
-function generateId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2)
-}
+import { generateId } from '../../utils/id.js'
 
 export const createPathSlice = (set, get) => ({
   // ==================== State ====================

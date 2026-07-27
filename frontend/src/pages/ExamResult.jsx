@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import QuestionRenderer from '../components/exam/QuestionRenderer.jsx'
+import { formatTimeChinese } from '../utils/format.js'
 
 export default function ExamResult() {
   const { id } = useParams()
@@ -101,13 +102,6 @@ export default function ExamResult() {
     // 重新计算总分
     const newTotal = updatedResults.reduce((sum, gr) => sum + (gr.score || 0), 0)
     updateExamPaper(id, { gradedResults: updatedResults, score: newTotal })
-  }
-
-  const formatTime = (seconds) => {
-    if (seconds == null) return '—'
-    const m = Math.floor(seconds / 60)
-    const s = seconds % 60
-    return `${m}分${s}秒`
   }
 
   return (

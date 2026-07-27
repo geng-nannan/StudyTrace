@@ -331,8 +331,3 @@ export function getMigrationStatus() {
     version: localStorage.getItem(MIGRATION_VERSION_KEY) || null,
   }
 }
-
-/** ID 生成辅助函数 */
-function generateId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2)
-}

@@ -4,6 +4,7 @@ import { useStore } from '../store/useStore.js'
 import { useToast } from '../components/ToastProvider.jsx'
 import { useApplePress } from '../utils/applePress.js'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
+import { formatDate } from '../utils/format.js'
 
 const SUBJECT_ICONS = {
   语文: '📚', 数学: '🔢', 英语: '🌍', 物理: '⚡', 化学: '🧪',
@@ -14,15 +15,6 @@ const TYPE_LABELS = {
   choice: '选择题',
   fill: '填空题',
   essay: '解答题',
-}
-
-function formatDate(isoString) {
-  if (!isoString) return ''
-  const d = new Date(isoString)
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
 }
 
 export default function WrongAnswerDetail() {

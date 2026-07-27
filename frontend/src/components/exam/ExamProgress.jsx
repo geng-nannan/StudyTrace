@@ -2,6 +2,8 @@
  * ExamProgress — 作答进度条组件
  * 显示已答/总题数 + 用时 + 题号导航缩略图
  */
+import { formatTime } from '../../utils/format.js'
+
 export default function ExamProgress({
   currentIndex,
   totalQuestions,
@@ -12,12 +14,6 @@ export default function ExamProgress({
   onNavigate,
 }) {
   const progress = totalQuestions > 0 ? (answeredCount / totalQuestions) * 100 : 0
-  const formatTime = (seconds) => {
-    const m = Math.floor(seconds / 60)
-    const s = seconds % 60
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
-  }
-
   return (
     <div>
       {/* 进度信息行 */}

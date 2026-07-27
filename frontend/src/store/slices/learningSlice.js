@@ -7,10 +7,9 @@ import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js
 import { db } from '../../db/db.js'
 import { getDailyPrompts } from '../../data/reflectionPrompts.js'
 import feynmanTemplatesData from '../../data/feynmanTemplates.js'
+import { generateId } from '../../utils/id.js'
 
-function generateId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2)
-}
+const TAG_COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6']
 
 export const createLearningSlice = (set, get) => ({
   // ==================== State ====================
@@ -345,8 +344,7 @@ export const createLearningSlice = (set, get) => ({
   addGlobalTag: (name, color) => {
     const trimmed = name.trim(); if (!trimmed) return null
     const exists = get().globalTags.find(t => t.name === trimmed); if (exists) return exists
-    const COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6']
-    const tag = { id: generateId(), name: trimmed, color: color || COLORS[get().globalTags.length % COLORS.length], counts: { notes: 0, flashcards: 0, nodes: 0, feynman: 0, reflections: 0 }, createdAt: new Date().toISOString() }
+    const tag = { id: generateId(), name: trimmed, color: color || TAG_COLORS[get().globalTags.length % TAG_COLORS.length], counts: { notes: 0, flashcards: 0, nodes: 0, feynman: 0, reflections: 0 }, createdAt: new Date().toISOString() }
     const tags = [...get().globalTags, tag]
     set({ globalTags: tags }); saveDataSync(STORAGE_KEYS.GLOBAL_TAGS, tags)
     db.tags.put(tag).catch(err => console.warn('[DB] tags.put 失败:', err))
@@ -516,10 +514,9 @@ export const createLearningSlice = (set, get) => ({
     state.flashcards.forEach(c => (c.tags || []).forEach(t => allTagNames.add(t)))
     state.graphNodes.forEach(n => (n.tags || []).forEach(t => allTagNames.add(t)))
     state.cardTags.forEach(t => allTagNames.add(t))
-    const COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6']
     let idx = 0
     const newTags = Array.from(allTagNames).map(name => ({
-      id: generateId(), name, color: COLORS[idx++ % COLORS.length],
+      id: generateId(), name, color: TAG_COLORS[idx++ % TAG_COLORS.length],
       counts: { notes: 0, flashcards: 0, nodes: 0, feynman: 0, reflections: 0 },
       createdAt: new Date().toISOString(),
     }))

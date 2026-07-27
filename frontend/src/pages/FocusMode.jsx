@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import PageTransition from '../components/PageTransition.jsx'
 import CycleProgressBar from '../components/cycle/CycleProgressBar.jsx'
+import { formatTime } from '../utils/format.js'
 
 const SOUND_PRESETS = [
   { id: 'rain', name: '雨声', icon: '🌧️', description: '轻柔的雨声，帮助深度专注', activeClass: 'bg-blue-100 text-blue-700 border border-blue-200' },
@@ -394,12 +395,6 @@ export default function FocusMode() {
     }].slice(-20))
     setDistractionNote('')
     setShowDistractionPicker(false)
-  }
-
-  const formatTime = (secs) => {
-    const m = Math.floor(secs / 60)
-    const s = secs % 60
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
   }
 
   // 组件卸载时清理 AudioContext

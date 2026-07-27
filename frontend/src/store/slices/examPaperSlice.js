@@ -5,10 +5,7 @@
  */
 import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
-
-function generateId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2)
-}
+import { generateId } from '../../utils/id.js'
 
 /** 每日生成试卷上限 */
 const DAILY_GENERATE_LIMIT = 5
@@ -187,27 +184,22 @@ export const createExamPaperSlice = (set, get) => ({
       const exam = examId ? get().exams.find(e => e.id === examId) : null
       const examName = exam ? exam.name : ''
 
-      const { env } = await import('../../config/env.js')
-      const response = await fetch(`${env.apiBase}/ai/generate-exam`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          paperType,
-          subject,
-          questionCount,
-          wrongAnswers: wrongAnswers.map(w => ({
-            questionType: w.questionType,
-            questionText: w.questionText,
-            options: w.options,
-            correctAnswer: w.correctAnswer,
-            tags: w.tags,
-          })),
-          knowledgePoints,
-          examName,
-        }),
+      const { default: aiClient } = await import('../../services/aiClient.js')
+      const result = await aiClient.generateExam({
+        paperType,
+        subject,
+        questionCount,
+        wrongAnswers: wrongAnswers.map(w => ({
+          questionType: w.questionType,
+          questionText: w.questionText,
+          options: w.options,
+          correctAnswer: w.correctAnswer,
+          tags: w.tags,
+        })),
+        knowledgePoints,
+        examName,
       })
 
-      const result = await response.json()
       if (!result.success || !result.data || !result.data.questions) {
         throw new Error(result.error || 'AI 生成试卷失败')
       }
@@ -328,25 +320,20 @@ export const createExamPaperSlice = (set, get) => ({
       // 2. 解答题后端 AI 评分
       if (essayQuestions.length > 0) {
         try {
-          const { env } = await import('../../config/env.js')
-          const response = await fetch(`${env.apiBase}/ai/grade-exam`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              questions: essayQuestions.map(q => ({
-                index: q.index,
-                questionText: q.questionText,
-                correctAnswer: q.correctAnswer,
-                points: q.points || 10,
-              })),
-              answers: essayQuestions.reduce((acc, q) => {
-                acc[q.index] = answers[q.index] || ''
-                return acc
-              }, {}),
-            }),
+          const { default: aiClient } = await import('../../services/aiClient.js')
+          const result = await aiClient.gradeExam({
+            questions: essayQuestions.map(q => ({
+              index: q.index,
+              questionText: q.questionText,
+              correctAnswer: q.correctAnswer,
+              points: q.points || 10,
+            })),
+            answers: essayQuestions.reduce((acc, q) => {
+              acc[q.index] = answers[q.index] || ''
+              return acc
+            }, {}),
           })
 
-          const result = await response.json()
           if (result.success && result.data && result.data.gradedResults) {
             result.data.gradedResults.forEach(gr => {
               gradedResults.push({

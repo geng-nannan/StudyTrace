@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useApplePress } from '../utils/applePress.js'
 import PomodoroCyclePrompt from '../components/pomodoro/PomodoroCyclePrompt.jsx'
+import { formatTime } from '../utils/format.js'
 
 export default function Review() {
   const navigate = useNavigate()
@@ -191,13 +192,7 @@ export default function Review() {
     }
   }
 
-  const formatTime = (seconds) => {
-    const m = Math.floor(seconds / 60)
-    const s = seconds % 60
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
-  }
 
-  // 今日统计
   const today = new Date().toDateString()
   const todayReviews = reviewLog.filter(l => new Date(l.timestamp).toDateString() === today)
   const todayStats = {

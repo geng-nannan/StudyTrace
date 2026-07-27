@@ -4,8 +4,8 @@
 
 /** 基础 env 导出（兼容现有代码） */
 export const env = {
-  apiBase: '/api',
-  appTitle: '智学笔记',
+  apiBase: import.meta.env.VITE_API_BASE_URL || '/api',
+  appTitle: import.meta.env.VITE_APP_TITLE || '智学笔记',
   isDev: import.meta.env?.DEV ?? false,
   isProd: import.meta.env?.PROD ?? false,
 }
