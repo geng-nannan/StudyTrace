@@ -75,8 +75,8 @@ function App() {
           <Route path="achievements" element={<Achievements />} />
           <Route path="reflections" element={<Reflections />} />
           <Route path="focus" element={<FocusMode />} />
-          <Route path="feynman" element={<Feynman />} />
-          <Route path="exams" element={<Exams />} />
+          <Route path="feynman" element={<Navigate to="/notes" replace />} />
+          <Route path="exams" element={<Navigate to="/planner?tab=exams" replace />} />
           <Route path="wrong-answers" element={<WrongAnswersPage />} />
           <Route path="wrong-answers/:id" element={<WrongAnswerDetailPage />} />
           <Route path="analytics" element={<Analytics />} />
