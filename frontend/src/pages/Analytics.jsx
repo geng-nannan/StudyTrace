@@ -16,13 +16,15 @@ import {
 } from 'chart.js'
 import { Bar } from 'react-chartjs-2'
 import { BarChart3, BookOpen, Layers, Flame, Clock, TrendingUp, RadarIcon, AlertTriangle, GraduationCap } from 'lucide-react'
+import WeeklyReport from './WeeklyReport.jsx'
 
 ChartJS.register(RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend, CategoryScale, LinearScale, BarElement)
 
 const TABS = [
-  { key: 'overview', label: '📊 学习概览' },
-  { key: 'radar', label: '🎯 掌握度雷达' },
-  { key: 'decay', label: '📉 衰退预测' },
+  { key: 'overview', label: '📊 总览' },
+  { key: 'radar', label: '🎯 知识掌握' },
+  { key: 'decay', label: '📉 错题趋势' },
+  { key: 'weekly', label: '📋 本周总结' },
 ]
 
 /** 掌握度维度标签 */
@@ -60,6 +62,14 @@ export default function Analytics() {
     setDueCount(getDueFlashcards().length)
     setWeeklyMinutes(getWeeklyStudyMinutes())
   }, [flashcards, getDueFlashcards, getWeeklyStudyMinutes])
+
+  // 从 URL 参数读取 tab
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('tab') === 'weekly') {
+      setActiveTab('weekly')
+    }
+  }, [])
 
   // 基础统计
   const weeklyData = useMemo(() => {
@@ -584,6 +594,9 @@ export default function Analytics() {
             )}
           </div>
         )}
+
+        {/* ============ TAB: 本周总结 ============ */}
+        {activeTab === 'weekly' && <WeeklyReport />}
       </div>
     </div>
   )

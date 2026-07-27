@@ -20,7 +20,6 @@ const WrongAnswersPage = () => <Suspense fallback={<LoadingSpinner />}><PageTran
 const WrongAnswerDetailPage = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyWrongAnswerDetail /></ErrorBoundary></PageTransition></Suspense>
 const Analytics = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyAnalytics /></ErrorBoundary></PageTransition></Suspense>
 const AIChat = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyAIChat /></ErrorBoundary></PageTransition></Suspense>
-const WeeklyReport = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyWeeklyReport /></ErrorBoundary></PageTransition></Suspense>
 const CapacityMonitorPage = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyCapacityMonitor /></ErrorBoundary></PageTransition></Suspense>
 const ExamPapersPage = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyExamPapers /></ErrorBoundary></PageTransition></Suspense>
 const ExamTakePage = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyExamTake /></ErrorBoundary></PageTransition></Suspense>
@@ -48,7 +47,6 @@ const LazyWrongAnswers = lazy(() => import('./pages/WrongAnswers.jsx'))
 const LazyWrongAnswerDetail = lazy(() => import('./pages/WrongAnswerDetail.jsx'))
 const LazyAnalytics = lazy(() => import('./pages/Analytics.jsx'))
 const LazyAIChat = lazy(() => import('./pages/AIChat.jsx'))
-const LazyWeeklyReport = lazy(() => import('./pages/WeeklyReport.jsx'))
 const LazyCapacityMonitor = lazy(() => import('./pages/CapacityMonitor.jsx'))
 const LazyExamPapers = lazy(() => import('./pages/ExamPapers.jsx'))
 const LazyExamTake = lazy(() => import('./pages/ExamTake.jsx'))
@@ -83,7 +81,7 @@ function App() {
           <Route path="wrong-answers/:id" element={<WrongAnswerDetailPage />} />
           <Route path="analytics" element={<Analytics />} />
           <Route path="ai-chat" element={<AIChat />} />
-          <Route path="weekly-report" element={<WeeklyReport />} />
+          <Route path="weekly-report" element={<Navigate to="/analytics?tab=weekly" replace />} />
           <Route path="capacity-monitor" element={<CapacityMonitorPage />} />
           <Route path="exam-papers" element={<ExamPapersPage />} />
           <Route path="exam-papers/:id/take" element={<ExamTakePage />} />
