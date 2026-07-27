@@ -1,0 +1,515 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==================== 全局字体大小系统 ==================== */
+:root {
+  --font-base: 16px;
+  --font-sm: 14px;
+  --font-xs: 12px;
+  --font-lg: 18px;
+  --font-xl: 20px;
+  --font-2xl: 24px;
+}
+
+.font-size-sm {
+  --font-base: 14px;
+  --font-sm: 12px;
+  --font-xs: 11px;
+  --font-lg: 16px;
+  --font-xl: 18px;
+  --font-2xl: 20px;
+}
+
+.font-size-md {
+  --font-base: 16px;
+  --font-sm: 14px;
+  --font-xs: 12px;
+  --font-lg: 18px;
+  --font-xl: 20px;
+  --font-2xl: 24px;
+}
+
+.font-size-lg {
+  --font-base: 18px;
+  --font-sm: 16px;
+  --font-xs: 14px;
+  --font-lg: 20px;
+  --font-xl: 24px;
+  --font-2xl: 28px;
+}
+
+html {
+  font-size: var(--font-base);
+}
+
+/* ==================== 深色模式 ==================== */
+.dark {
+  color-scheme: dark;
+}
+
+.dark body {
+  background-color: #0f172a;
+  color: #e2e8f0;
+}
+
+/* 侧边栏 */
+.dark .bg-dark,
+.dark [class*="bg-dark"] {
+  background-color: #0f172a !important;
+}
+.dark nav.bg-dark {
+  background-color: #0f172a !important;
+}
+
+/* 卡片/面板 */
+.dark .bg-white {
+  background-color: #1e293b !important;
+}
+.dark [class*="bg-white"] {
+  background-color: #1e293b !important;
+}
+.dark .bg-gray-50 {
+  background-color: #1e293b !important;
+}
+.dark .bg-gray-100 {
+  background-color: #334155 !important;
+}
+.dark .bg-gray-200 {
+  background-color: #475569 !important;
+}
+
+/* 边框 */
+.dark .border-gray-100 {
+  border-color: #334155 !important;
+}
+.dark .border-gray-200 {
+  border-color: #475569 !important;
+}
+.dark .border-gray-300 {
+  border-color: #64748b !important;
+}
+.dark .border {
+  border-color: #334155 !important;
+}
+
+/* 文字颜色 */
+.dark .text-gray-900,
+.dark .text-gray-800,
+.dark .text-gray-700 {
+  color: #e2e8f0 !important;
+}
+.dark .text-gray-600,
+.dark .text-gray-500 {
+  color: #94a3b8 !important;
+}
+.dark .text-gray-400 {
+  color: #64748b !important;
+}
+.dark .text-gray-300 {
+  color: #475569 !important;
+}
+.dark h1, .dark h2, .dark h3, .dark h4, .dark h5, .dark h6 {
+  color: #f1f5f9 !important;
+}
+
+/* 输入框 */
+.dark input,
+.dark textarea,
+.dark select {
+  background-color: #1e293b !important;
+  border-color: #475569 !important;
+  color: #e2e8f0 !important;
+}
+.dark input::placeholder,
+.dark textarea::placeholder {
+  color: #64748b !important;
+}
+.dark input:focus,
+.dark textarea:focus {
+  border-color: #4F46E5 !important;
+  ring-color: #4F46E5 !important;
+}
+
+/* 按钮 hover */
+.dark .hover\:bg-gray-100:hover {
+  background-color: #334155 !important;
+}
+.dark .hover\:bg-gray-200:hover {
+  background-color: #475569 !important;
+}
+.dark .hover\:bg-gray-50:hover {
+  background-color: #334155 !important;
+}
+.dark button.bg-gray-100 {
+  background-color: #334155 !important;
+  color: #e2e8f0 !important;
+}
+.dark button.bg-gray-100:hover {
+  background-color: #475569 !important;
+}
+
+/* 阴影适配 */
+.dark .shadow,
+.dark .shadow-sm,
+.dark .shadow-md,
+.dark .shadow-lg {
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.5) !important;
+}
+
+/* 设置页面特定样式 */
+.dark .rounded-2xl.bg-white {
+  background-color: #1e293b !important;
+}
+
+/* 导航高亮 */
+.dark a.text-primary {
+  color: #818cf8 !important;
+}
+
+/* 主线色在暗色模式加强 */
+.dark .text-primary {
+  color: #818cf8 !important;
+}
+.dark .bg-primary {
+  background-color: #4F46E5 !important;
+}
+
+/* 撤销提示条 */
+.dark .bg-amber-50 {
+  background-color: #451a03 !important;
+}
+.dark .text-amber-800 {
+  color: #fbbf24 !important;
+}
+.dark .text-amber-700 {
+  color: #f59e0b !important;
+}
+
+/* 渐变背景（仪表盘） */
+.dark .from-primary\/5 {
+  --tw-gradient-from: rgba(79, 70, 229, 0.1) !important;
+}
+.dark .to-primary\/10 {
+  --tw-gradient-to: rgba(79, 70, 229, 0.15) !important;
+}
+
+/* ==================== Toast 消息系统 ==================== */
+.toast-container {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toast-item {
+  pointer-events: auto;
+  padding: 12px 20px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  backdrop-filter: blur(10px);
+  animation: toastIn 0.35s ease-out forwards;
+  max-width: 360px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toast-item.leaving {
+  animation: toastOut 0.25s ease-in forwards;
+}
+
+.toast-success-item {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.dark .toast-success-item {
+  background: #064e3b;
+  color: #d1fae5;
+  border-color: #065f46;
+}
+
+.toast-error-item {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.dark .toast-error-item {
+  background: #7f1d1d;
+  color: #fecaca;
+  border-color: #991b1b;
+}
+
+.toast-info-item {
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+}
+
+.dark .toast-info-item {
+  background: #1e3a5f;
+  color: #bfdbfe;
+  border-color: #1e40af;
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateX(80px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes toastOut {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(80px);
+  }
+}
+.page-enter {
+  animation: pageEnter 0.3s ease-out forwards;
+}
+
+.page-exit {
+  animation: pageExit 0.2s ease-in forwards;
+}
+
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pageExit {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+
+/* 骨架屏动画 */
+@keyframes shimmer {
+  0% {
+    background-position: -1000px 0;
+  }
+  100% {
+    background-position: 1000px 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+}
+
+.dark .skeleton {
+  background: linear-gradient(90deg, #2a2a2a 25%, #3a3a3a 50%, #2a2a2a 75%);
+  background-size: 200% 100%;
+}
+
+/* 按钮点击波纹效果 */
+.ripple {
+  position: relative;
+  overflow: hidden;
+}
+
+.ripple::after {
+  content: '';
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  background-image: radial-gradient(circle, rgba(0, 0, 0, 0.1) 1%);
+  background-repeat: no-repeat;
+  background-position: 50%;
+  transform: scale(10);
+  opacity: 0;
+  transition: transform 0.5s, opacity 0.5s;
+}
+
+.ripple:active::after {
+  transform: scale(0);
+  opacity: 1;
+  transition: 0s;
+}
+
+/* 成功提示动画 */
+@keyframes slideInRight {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes slideOutRight {
+  from {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+}
+
+.toast-success {
+  animation: slideInRight 0.3s ease-out forwards;
+}
+
+.toast-success.leaving {
+  animation: slideOutRight 0.3s ease-in forwards;
+}
+
+/* 焦点环动画 */
+.focus-ring {
+  transition: box-shadow 0.2s ease;
+}
+
+.focus-ring:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.4);
+}
+
+/* 平滑滚动 */
+.smooth-scroll {
+  scroll-behavior: smooth;
+}
+
+/* 选择高亮颜色 */
+::selection {
+  background-color: rgba(99, 102, 241, 0.2);
+  color: inherit;
+}
+
+/* 改进滚动条 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d1d5db;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #9ca3af;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: #4b5563;
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: #6b7280;
+}
+
+/* 空状态插图动画 */
+@keyframes float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+
+.empty-state-icon {
+  animation: float 3s ease-in-out infinite;
+}
+
+/* 加载旋转动画 */
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin-slow {
+  animation: spinSlow 2s linear infinite;
+}
+
+/* 脉冲动画（用于录制指示器） */
+@keyframes pulseSlow {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.pulse-slow {
+  animation: pulseSlow 2s ease-in-out infinite;
+}
+
+/* 卡片悬停效果增强 */
+.card-hover-lift {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.card-hover-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+}
+
+.dark .card-hover-lift:hover {
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 10px 10px -5px rgba(0, 0, 0, 0.2);
+}
+
+/* 渐变背景动画 */
+@keyframes gradientShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.gradient-animate {
+  background-size: 200% 200%;
+  animation: gradientShift 3s ease infinite;
+}

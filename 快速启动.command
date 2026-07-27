@@ -1,0 +1,79 @@
+#!/bin/bash
+# ============================================================
+#  StudyTrace — macOS 快速启动脚本
+#  （对应 Windows 版 快速启动.bat，跳过依赖安装，直接启动）
+# ============================================================
+
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+export NVM_DIR="$HOME/.nvm"
+[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh" >/dev/null 2>&1
+
+cd "$(dirname "$0")" || exit 1
+ROOT="$(pwd)"
+mkdir -p "$ROOT/logs"
+
+echo "============================================"
+echo "  StudyTrace AI Launcher (macOS)"
+echo "============================================"
+echo
+
+# ---- 检查后端 .env ----
+if [ ! -f "$ROOT/backend/.env" ]; then
+    echo "  [!] backend/.env 不存在！"
+    echo "  请先执行：cp backend/.env.example backend/.env"
+    echo "  然后编辑 backend/.env 填入 DeepSeek API Key"
+    echo
+    read -n 1 -s -r -p "按任意键退出..."
+    exit 1
+fi
+
+# ---- 检查 Node.js ----
+if ! command -v node >/dev/null 2>&1; then
+    echo "[错误] 未检测到 Node.js，请先安装 Node.js 18+"
+    read -n 1 -s -r -p "按任意键退出..."
+    exit 1
+fi
+
+# ---- 清理旧进程 ----
+echo "[1/3] 清理占用端口的旧进程..."
+kill_port() {
+    local pids
+    pids=$(lsof -ti :"$1" 2>/dev/null)
+    if [ -n "$pids" ]; then
+        echo "    结束进程 PID: $pids"
+        echo "$pids" | xargs kill -9 2>/dev/null
+    fi
+}
+kill_port 3001
+kill_port 3000
+sleep 1
+
+# ---- 启动后端 ----
+echo "[2/3] 启动后端 AI 服务 (端口 3001)..."
+(cd "$ROOT/backend" && nohup node src/index.js > "$ROOT/logs/backend.log" 2>&1 &)
+sleep 3
+echo "[OK] 后端已启动 (端口 3001)"
+
+# ---- 启动前端 ----
+echo "[3/3] 启动前端界面 (端口 3000)..."
+(cd "$ROOT/frontend" && nohup npx vite --port 3000 > "$ROOT/logs/frontend.log" 2>&1 &)
+
+# ---- 等前端就绪后打开浏览器 ----
+for i in $(seq 1 30); do
+    if curl -sf -o /dev/null "http://localhost:3000" 2>/dev/null; then
+        break
+    fi
+    sleep 1
+done
+echo "[OK] 前端已启动 (端口 3000)"
+
+echo
+open "http://localhost:3000"
+echo "============================================"
+echo "  全部完成！浏览器正在打开..."
+echo "  地址: http://localhost:3000"
+echo "============================================"
+echo
+echo "提示：关闭本窗口服务仍会继续运行；"
+echo "停止服务请双击「停止服务.command」。"
+read -n 1 -s -r -p "按任意键关闭此窗口..."

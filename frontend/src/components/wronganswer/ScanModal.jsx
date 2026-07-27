@@ -1,0 +1,348 @@
+import { useState, useCallback, useMemo } from 'react'
+import { useDropzone } from 'react-dropzone'
+import imageCompression from 'browser-image-compression'
+import { useStore } from '../../store/useStore.js'
+import { env } from '../../config/env.js'
+import { useToast } from '../ToastProvider.jsx'
+
+const SUBJECTS = ['语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '道法', '其他']
+
+const MAX_FILES = 10
+const MAX_SIZE = 10 * 1024 * 1024 // 10MB
+const COMPRESS_OPTIONS = {
+  maxWidthOrHeight: 2048,
+  maxSizeMB: 0.5,
+  useWebWorker: true,
+}
+
+export default function ScanModal({ open, onClose, onComplete }) {
+  const toast = useToast()
+  const setScanningStatus = useStore(s => s.setScanningStatus)
+  const scanningStatus = useStore(s => s.scanningStatus)
+
+  const [files, setFiles] = useState([])
+  const [subject, setSubject] = useState('')
+  const [isScanning, setIsScanning] = useState(false)
+  const [thumbnails, setThumbnails] = useState({})
+
+  // Reset state when modal opens/closes
+  const resetState = useCallback(() => {
+    setFiles([])
+    setSubject('')
+    setIsScanning(false)
+    setThumbnails({})
+    setScanningStatus({ isScanning: false, progress: '', lastResult: null, error: null })
+    // Revoke any object URLs
+    Object.values(thumbnails).forEach(url => {
+      if (url.startsWith('blob:')) URL.revokeObjectURL(url)
+    })
+  }, [setScanningStatus, thumbnails])
+
+  const handleClose = useCallback(() => {
+    resetState()
+    onClose()
+  }, [onClose, resetState])
+
+  const onDrop = useCallback(async (acceptedFiles) => {
+    if (files.length + acceptedFiles.length > MAX_FILES) {
+      toast.warning(`最多只能上传 ${MAX_FILES} 张图片`)
+      return
+    }
+    const newFiles = [...files, ...acceptedFiles]
+    setFiles(newFiles)
+
+    // Generate thumbnails
+    const newThumbs = { ...thumbnails }
+    for (const file of acceptedFiles) {
+      const url = URL.createObjectURL(file)
+      newThumbs[file.name + file.size] = url
+    }
+    setThumbnails(newThumbs)
+  }, [files, thumbnails, toast])
+
+  const removeFile = useCallback((index) => {
+    const file = files[index]
+    const key = file.name + file.size
+    const newThumbs = { ...thumbnails }
+    if (newThumbs[key] && newThumbs[key].startsWith('blob:')) {
+      URL.revokeObjectURL(newThumbs[key])
+    }
+    delete newThumbs[key]
+    setThumbnails(newThumbs)
+    setFiles(prev => prev.filter((_, i) => i !== index))
+  }, [files, thumbnails])
+
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+    onDrop,
+    accept: { 'image/jpeg': [], 'image/png': [] },
+    maxSize: MAX_SIZE,
+    maxFiles: MAX_FILES,
+    disabled: isScanning,
+  })
+
+  const canStart = files.length > 0 && subject && !isScanning
+
+  const handleStartScan = useCallback(async () => {
+    if (!canStart) return
+
+    setIsScanning(true)
+    setScanningStatus({ isScanning: true, progress: '正在压缩图片...', lastResult: null, error: null })
+
+    try {
+      // Step 1: Compress images
+      const compressedFiles = []
+      for (let i = 0; i < files.length; i++) {
+        setScanningStatus({ progress: `正在压缩图片 (${i + 1}/${files.length})...` })
+        try {
+          const compressed = await imageCompression(files[i], COMPRESS_OPTIONS)
+          compressedFiles.push(compressed)
+        } catch (compressErr) {
+          console.warn(`图片压缩失败，使用原图: ${files[i].name}`, compressErr)
+          compressedFiles.push(files[i])
+        }
+      }
+
+      // Step 2: Convert to base64
+      setScanningStatus({ progress: '正在准备上传...' })
+      const base64Images = await Promise.all(
+        compressedFiles.map(file =>
+          new Promise((resolve, reject) => {
+            const reader = new FileReader()
+            reader.onload = () => resolve(reader.result)
+            reader.onerror = () => reject(new Error('FileReader 读取失败'))
+            reader.readAsDataURL(file)
+          })
+        )
+      )
+
+      // Step 3: Call API
+      setScanningStatus({ progress: 'AI 正在识别题目...（可能需要 30-60 秒）' })
+      const response = await fetch(`${env.apiBase}/ai/wrong-answer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ images: base64Images, subject }),
+      })
+
+      const result = await response.json()
+      if (!response.ok || result.error) {
+        throw new Error(result.error || `请求失败 (${response.status})`)
+      }
+
+      if (!result.success || !result.data) {
+        throw new Error('AI 返回数据格式异常')
+      }
+
+      // Step 4: Call onComplete with results
+      setScanningStatus({
+        isScanning: false,
+        progress: '',
+        lastResult: result.data,
+        error: null,
+      })
+
+      if (onComplete) {
+            onComplete({ ...result.data, subject })
+          }
+    } catch (err) {
+      console.error('扫描失败:', err)
+      // 检测 401/403 认证错误，提供可操作的中文提示
+      let errorMsg = err.message || '扫描失败'
+      if (err.message && (err.message.includes('401') || err.message.includes('403'))) {
+        errorMsg = 'DeepSeek API 认证失败。请检查 backend/.env 中的 API Key 是否有效：\n' +
+          '1. 打开 backend/.env 文件\n' +
+          '2. 确认 DEEPSEEK_API_KEY_1 的值是有效的 DeepSeek API Key\n' +
+          '3. 如 Key 已过期，请到 https://platform.deepseek.com 重新获取\n' +
+          '4. 修改后重启后端服务'
+      } else if (err.message && err.message.includes('400')) {
+        errorMsg = '图片识别请求被拒绝。可能原因：\n' +
+          '• 图片过大或过多：请减少图片数量后重试\n' +
+          '• 图片质量问题：请确保是清晰的试卷照片\n' +
+          '• 后端模型不支持：请确认 backend/.env 中 DEEPSEEK_VISION_MODEL 已配置'
+      }
+      setScanningStatus({
+        isScanning: false,
+        progress: '',
+        error: errorMsg,
+      })
+      toast.error('扫描失败：' + (err.message || '请重试'))
+    } finally {
+      setIsScanning(false)
+    }
+  }, [canStart, files, subject, setScanningStatus, onComplete, toast])
+
+  const dropzoneStyle = useMemo(() => ({
+    base: 'border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-all',
+    active: 'border-primary bg-primary/5',
+    inactive: 'border-gray-300 hover:border-gray-400 bg-gray-50',
+    disabled: 'border-gray-200 bg-gray-100 cursor-not-allowed opacity-60',
+  }), [])
+
+  if (!open) return null
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={handleClose}>
+      <div
+        className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col"
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+          <h2 className="text-lg font-bold text-gray-800">📸 扫描试卷</h2>
+          <button
+            onClick={handleClose}
+            className="text-gray-400 hover:text-gray-600 text-xl leading-none p-1"
+            disabled={isScanning}
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+          {/* Dropzone */}
+          <div
+            {...(isScanning ? {} : getRootProps())}
+            className={`${dropzoneStyle.base} ${
+              isScanning ? dropzoneStyle.disabled :
+              isDragActive ? dropzoneStyle.active :
+              dropzoneStyle.inactive
+            }`}
+          >
+            {!isScanning && <input {...getInputProps()} />}
+            <div className="space-y-2">
+              <span className="text-4xl block">
+                {isScanning ? '⏳' : isDragActive ? '📥' : '📷'}
+              </span>
+              {isScanning ? (
+                <p className="text-gray-500 text-sm">正在处理中...</p>
+              ) : isDragActive ? (
+                <p className="text-primary font-medium">释放图片开始上传</p>
+              ) : (
+                <>
+                  <p className="text-gray-600 font-medium">
+                    拖拽试卷图片到此处，或点击选择
+                  </p>
+                  <p className="text-gray-400 text-xs">
+                    支持 JPG/PNG，单张 ≤10MB，最多 {MAX_FILES} 张
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Thumbnail grid */}
+          {files.length > 0 && (
+            <div>
+              <p className="text-sm text-gray-500 mb-2">
+                已选择 {files.length}/{MAX_FILES} 张图片
+              </p>
+              <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
+                {files.map((file, i) => {
+                  const key = file.name + file.size
+                  return (
+                    <div key={key} className="relative group aspect-square rounded-lg overflow-hidden bg-gray-100">
+                      <img
+                        src={thumbnails[key]}
+                        alt={file.name}
+                        className="w-full h-full object-cover"
+                      />
+                      {!isScanning && (
+                        <button
+                          onClick={() => removeFile(i)}
+                          className="absolute top-1 right-1 w-6 h-6 bg-red-500 text-white rounded-full
+                            text-xs flex items-center justify-center opacity-0 group-hover:opacity-100
+                            transition-opacity hover:bg-red-600"
+                          title="移除图片"
+                        >
+                          ✕
+                        </button>
+                      )}
+                      <div className="absolute bottom-0 left-0 right-0 bg-black/50 text-white text-xs px-1 py-0.5 truncate">
+                        {file.name}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Subject selector */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              科目 <span className="text-red-500">*</span>
+            </label>
+            <select
+              value={subject}
+              onChange={e => setSubject(e.target.value)}
+              disabled={isScanning}
+              className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/20
+                focus:border-primary outline-none transition-all disabled:bg-gray-100 disabled:cursor-not-allowed"
+            >
+              <option value="">请选择科目</option>
+              {SUBJECTS.map(s => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Progress */}
+          {isScanning && (
+            <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
+              <div className="flex items-center gap-3">
+                <div className="w-5 h-5 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
+                <p className="text-sm text-blue-700">
+                  {scanningStatus.progress || '正在识别...'}
+                </p>
+              </div>
+              {scanningStatus.progress && scanningStatus.progress.includes('AI') && (
+                <p className="text-xs text-blue-500 mt-2 ml-8">
+                  首次识别可能需要较长时间，请耐心等待
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Error */}
+          {scanningStatus.error && !isScanning && (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-4">
+              <p className="text-sm text-red-700 flex items-center gap-2">
+                <span>⚠️</span> {scanningStatus.error}
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
+          <button
+            onClick={handleClose}
+            disabled={isScanning}
+            className="px-5 py-2.5 text-sm text-gray-600 hover:bg-gray-100 rounded-xl transition-colors
+              disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            取消
+          </button>
+          <button
+            onClick={handleStartScan}
+            disabled={!canStart}
+            className={`px-6 py-2.5 text-sm font-medium rounded-xl transition-all
+              ${canStart
+                ? 'bg-primary text-white hover:bg-primary/90 shadow-sm'
+                : 'bg-gray-200 text-gray-400 cursor-not-allowed'
+              }`}
+          >
+            {isScanning ? (
+              <span className="flex items-center gap-2">
+                <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                识别中...
+              </span>
+            ) : (
+              '🔍 开始识别'
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

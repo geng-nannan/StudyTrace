@@ -1,0 +1,287 @@
+/**
+ * 认证页面 — 登录 / 注册 / 重置密码
+ * 独立页面，不渲染 Layout（无侧边栏）
+ */
+import { useState, useEffect } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useStore } from '../store/useStore.js'
+import { useApplePress } from '../utils/applePress.js'
+import LoadingSpinner from '../components/LoadingSpinner.jsx'
+
+export default function AuthPage() {
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+
+  const supabaseUser = useStore((s) => s.supabaseUser)
+  const authLoading = useStore((s) => s.authLoading)
+  const authError = useStore((s) => s.authError)
+  const signIn = useStore((s) => s.signIn)
+  const signUp = useStore((s) => s.signUp)
+  const resetPassword = useStore((s) => s.resetPassword)
+
+  const [mode, setMode] = useState('login') // 'login' | 'register' | 'reset'
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [localError, setLocalError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [successMsg, setSuccessMsg] = useState('')
+
+  const loginBtn = useApplePress()
+
+  // 登录成功后跳转
+  useEffect(() => {
+    if (supabaseUser) {
+      const returnTo = searchParams.get('returnTo') || '/dashboard'
+      navigate(returnTo, { replace: true })
+    }
+  }, [supabaseUser, navigate, searchParams])
+
+  // 清除错误
+  useEffect(() => {
+    setLocalError('')
+    setSuccessMsg('')
+  }, [mode])
+
+  const validate = () => {
+    if (!email.trim()) {
+      setLocalError('请输入邮箱地址')
+      return false
+    }
+    if (!email.includes('@') || !email.includes('.')) {
+      setLocalError('请输入有效的邮箱地址')
+      return false
+    }
+    if (mode !== 'reset') {
+      if (!password) {
+        setLocalError('请输入密码')
+        return false
+      }
+      if (password.length < 6) {
+        setLocalError('密码长度至少为 6 位')
+        return false
+      }
+    }
+    if (mode === 'register' && password !== confirmPassword) {
+      setLocalError('两次输入的密码不一致')
+      return false
+    }
+    return true
+  }
+
+  const handleSubmit = async (e) => {
+    e.preventDefault()
+    setLocalError('')
+    if (!validate()) return
+
+    setLoading(true)
+    try {
+      if (mode === 'login') {
+        const result = await signIn(email, password)
+        if (!result.success) {
+          setLocalError(result.error || '登录失败')
+        }
+      } else if (mode === 'register') {
+        const result = await signUp(email, password)
+        if (result.needsConfirmation) {
+          setSuccessMsg(result.message)
+          setMode('login')
+        } else if (!result.success) {
+          setLocalError(result.error || '注册失败')
+        }
+      } else if (mode === 'reset') {
+        const result = await resetPassword(email)
+        if (result.success) {
+          setSuccessMsg('重置链接已发送到你的邮箱（如果该邮箱已注册）')
+        } else {
+          setLocalError(result.error || '发送失败')
+        }
+      }
+    } catch (err) {
+      setLocalError('操作失败，请稍后重试')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleSkip = () => {
+    navigate('/dashboard', { replace: true })
+  }
+
+  // 如果正在检查 session
+  if (authLoading && !loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 via-white to-purple-50">
+        <LoadingSpinner />
+      </div>
+    )
+  }
+
+  const displayError = localError || authError
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 via-white to-purple-50 px-4">
+      <div className="w-full max-w-md">
+        {/* 品牌区 */}
+        <div className="text-center mb-8">
+          <h1 className="text-3xl font-bold text-primary">智学笔记</h1>
+          <p className="text-gray-500 mt-2">AI 自学助手 · 云端同步</p>
+        </div>
+
+        {/* 表单卡片 */}
+        <div className="bg-white rounded-2xl shadow-lg p-8 border border-gray-100">
+          {/* 模式切换 */}
+          <div className="flex mb-6 border-b border-gray-200">
+            <button
+              onClick={() => setMode('login')}
+              className={`flex-1 pb-3 text-sm font-medium transition-colors ${
+                mode === 'login'
+                  ? 'text-primary border-b-2 border-primary'
+                  : 'text-gray-400 hover:text-gray-600'
+              }`}
+            >
+              登录
+            </button>
+            <button
+              onClick={() => setMode('register')}
+              className={`flex-1 pb-3 text-sm font-medium transition-colors ${
+                mode === 'register'
+                  ? 'text-primary border-b-2 border-primary'
+                  : 'text-gray-400 hover:text-gray-600'
+              }`}
+            >
+              注册
+            </button>
+          </div>
+
+          {/* 成功消息 */}
+          {successMsg && (
+            <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
+              {successMsg}
+            </div>
+          )}
+
+          {/* 错误消息 */}
+          {displayError && (
+            <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+              {displayError}
+            </div>
+          )}
+
+          {/* 表单 */}
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">邮箱</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="your@email.com"
+                autoComplete="email"
+                className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm"
+                disabled={loading}
+              />
+            </div>
+
+            {mode !== 'reset' && (
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">密码</label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="至少 6 位"
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm"
+                  disabled={loading}
+                />
+              </div>
+            )}
+
+            {mode === 'register' && (
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">确认密码</label>
+                <input
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="再次输入密码"
+                  autoComplete="new-password"
+                  className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm"
+                  disabled={loading}
+                />
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading}
+              {...loginBtn.handlers}
+              style={loginBtn.style}
+              className="w-full py-2.5 bg-primary text-white rounded-lg font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+            >
+              {loading ? (
+                <span className="flex items-center justify-center gap-2">
+                  <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  {mode === 'login' ? '登录中...' : mode === 'register' ? '注册中...' : '发送中...'}
+                </span>
+              ) : (
+                mode === 'login' ? '登录' : mode === 'register' ? '注册' : '发送重置链接'
+              )}
+            </button>
+          </form>
+
+          {/* 底部链接 */}
+          <div className="mt-4 text-center text-sm">
+            {mode === 'login' && (
+              <>
+                <button
+                  onClick={() => setMode('reset')}
+                  className="text-gray-400 hover:text-primary transition-colors"
+                >
+                  忘记密码？
+                </button>
+                <span className="text-gray-300 mx-2">|</span>
+                <button
+                  onClick={() => setMode('register')}
+                  className="text-primary hover:text-primary/80 transition-colors font-medium"
+                >
+                  没有账号？注册
+                </button>
+              </>
+            )}
+            {mode === 'register' && (
+              <button
+                onClick={() => setMode('login')}
+                className="text-gray-400 hover:text-primary transition-colors"
+              >
+                已有账号？登录
+              </button>
+            )}
+            {mode === 'reset' && (
+              <button
+                onClick={() => setMode('login')}
+                className="text-gray-400 hover:text-primary transition-colors"
+              >
+                ← 返回登录
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* 跳过登录 */}
+        <div className="text-center mt-6">
+          <button
+            onClick={handleSkip}
+            className="text-sm text-gray-400 hover:text-gray-600 transition-colors"
+          >
+            跳过登录，使用离线模式
+          </button>
+          <p className="text-xs text-gray-300 mt-1">
+            笔记和闪卡数据保存在本地，不会上传
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}

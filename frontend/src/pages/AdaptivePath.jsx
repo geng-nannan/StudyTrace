@@ -1,0 +1,394 @@
+/**
+ * AdaptivePath — 知识图谱统一页面（双 Tab）
+ * Tab 1: 路径规划 — ZPD 学习路径 + DAG 依赖图 + 推荐节点
+ * Tab 2: 浏览全图 — D3 力导向知识图谱，自由探索
+ */
+import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useStore } from '../store/useStore.js'
+import { shallow } from 'zustand/shallow'
+import DAGCanvas from '../components/path/DAGCanvas.jsx'
+import PathRecommendation from '../components/path/PathRecommendation.jsx'
+import PathGuide, { resetGuide } from '../components/path/PathGuide.jsx'
+import D3KnowledgeGraph from '../components/D3KnowledgeGraph.jsx'
+import ErrorBoundary from '../components/ErrorBoundary.jsx'
+
+const TABS = [
+  { key: 'path', label: '路径规划', icon: '🧭', desc: '告诉我该学什么' },
+  { key: 'browse', label: '浏览全图', icon: '🕸️', desc: '看看所有知识的关系' },
+]
+
+export default function AdaptivePath() {
+  // ==================== Tab 状态 ====================
+  const [activeTab, setActiveTab] = useState('path')
+  const [guideKey, setGuideKey] = useState(0)
+
+  // ==================== 路径规划 Tab 状态 ====================
+  const graphNodes = useStore(s => s.graphNodes)
+  const graphLinks = useStore(s => s.graphLinks)
+  const pathRecommendations = useStore(s => s.pathRecommendations)
+  const pathRecommendationsLoading = useStore(s => s.pathRecommendationsLoading)
+  const pathNodeStatusMap = useStore(s => s.pathNodeStatusMap)
+  const dagZpdHighlight = useStore(s => s.dagZpdHighlight)
+  const toggleZpdHighlight = useStore(s => s.toggleZpdHighlight)
+  const generateZpdPath = useStore(s => s.generateZpdPath)
+  const refreshPathRecommendations = useStore(s => s.refreshPathRecommendations)
+  const migrateToDAG = useStore(s => s.migrateToDAG)
+  const graphMigrationStatus = useStore(s => s.graphMigrationStatus)
+  const getCurrentEnergyLevel = useStore(s => s.getCurrentEnergyLevel)
+  const habitStrength = useStore(s => s.habitStrength)
+  const bktParams = useStore(s => s.bktParams)
+  const startFlowSession = useStore(s => s.startFlowSession)
+
+  // ==================== 浏览全图 Tab 状态 ====================
+  const {
+    theme, lockedNodes, hiddenNodes,
+    cardMode, showGrid,
+    annotations,
+  } = useStore(state => ({
+    theme: state.theme,
+    lockedNodes: state.lockedNodes,
+    hiddenNodes: state.hiddenNodes,
+    cardMode: state.cardMode,
+    showGrid: state.showGrid,
+    annotations: state.annotations,
+  }), shallow)
+
+  const [graphSearch, setGraphSearch] = useState('')
+  const [layoutMode, setLayoutMode] = useState('force')
+  const [connectionStyle, setConnectionStyle] = useState('bezier')
+
+  // ==================== 初始化 ====================
+  useEffect(() => {
+    const hasDAGLinks = graphLinks.some(l => l.linkType)
+    if (!hasDAGLinks && graphMigrationStatus === 'idle') {
+      migrateToDAG()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (graphNodes.length > 0) {
+      const masteredIds = []
+      const masteryMap = {}
+      graphNodes.forEach(n => {
+        const params = bktParams[String(n.id)]
+        const pL = params ? (params.pL ?? params.pL0 ?? 0.5) : 0.5
+        masteryMap[String(n.id)] = pL
+        if (pL >= 0.85) masteredIds.push(String(n.id))
+      })
+
+      const energyLevel = getCurrentEnergyLevel ? getCurrentEnergyLevel() : 3
+      const habitScore = habitStrength?.habitScore || 0.5
+
+      generateZpdPath(masteredIds, masteryMap, {
+        energyLevel,
+        habitStrength: habitScore,
+        limit: 5,
+      })
+    }
+  }, [graphNodes, bktParams])
+
+  // ==================== 路径规划 — 节点详情 ====================
+  const selectedNode = useMemo(() => {
+    const id = useStore.getState().dagSelectedNodeId
+    if (!id) return null
+    return graphNodes.find(n => String(n.id) === String(id))
+  }, [])
+
+  const handleStartLearning = useCallback((nodeId) => {
+    startFlowSession('25min', nodeId, getCurrentEnergyLevel ? getCurrentEnergyLevel() : 3)
+  }, [startFlowSession, getCurrentEnergyLevel])
+
+  const handleRefresh = () => {
+    refreshPathRecommendations()
+  }
+
+  const statusSummary = useMemo(() => {
+    const counts = { mastered: 0, zpd: 0, unlocked: 0, locked: 0 }
+    Object.values(pathNodeStatusMap).forEach(s => {
+      if (counts[s] !== undefined) counts[s]++
+    })
+    return counts
+  }, [pathNodeStatusMap])
+
+  // ==================== 浏览全图 — 学习状态映射 ====================
+  const darkMode = theme === 'dark'
+
+  const handleGraphNodeClick = useCallback((node) => {
+    // Node click in browse mode — could expand to show details
+  }, [])
+
+  const handleGraphNodeDoubleClick = useCallback((node) => {
+    // Double-click: focus node
+  }, [])
+
+  // 图谱统计概览
+  const graphStats = useMemo(() => {
+    const n = graphNodes.length
+    const m = graphLinks.length
+    if (n === 0) return null
+    const density = n > 1 ? Math.round((2 * m) / (n * (n - 1)) * 1000) / 1000 : 0
+    const degrees = graphNodes.map(nd =>
+      graphLinks.filter(l => {
+        const s = typeof l.source === 'object' ? l.source.id : l.source
+        const t = typeof l.target === 'object' ? l.target.id : l.target
+        return s === nd.id || t === nd.id
+      }).length
+    )
+    const avgDegree = Math.round((degrees.reduce((a, b) => a + b, 0) / n) * 10) / 10
+    const isolates = degrees.filter(d => d === 0).length
+    return { n, m, density, avgDegree, isolates }
+  }, [graphNodes, graphLinks])
+
+  return (
+    <div className="p-6 max-w-[1600px] mx-auto">
+      {/* ==================== Header ==================== */}
+      <div className="mb-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-800">🧭 知识图谱</h1>
+            <p className="text-gray-400 text-sm mt-1">
+              {activeTab === 'path'
+                ? '金色节点 = 你当前最适合学的内容。每学完一个，系统自动推荐下一个。'
+                : `${graphNodes.length} 个知识点 · ${graphLinks.length} 条关联`}
+            </p>
+          </div>
+          <button
+            onClick={() => { resetGuide(); setGuideKey(k => k + 1) }}
+            className="px-3 py-1.5 text-sm text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors font-medium"
+          >
+            💡 使用帮助
+          </button>
+        </div>
+
+        {/* Tab switcher */}
+        <div className="flex bg-gray-100 rounded-xl p-1 mt-4 w-fit">
+          {TABS.map(tab => (
+            <button
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key)}
+              className={`flex items-center gap-1.5 px-5 py-2 rounded-lg text-sm font-medium transition-all ${
+                activeTab === tab.key
+                  ? 'bg-white text-gray-800 shadow-sm'
+                  : 'text-gray-500 hover:text-gray-700'
+              }`}
+            >
+              <span>{tab.icon}</span>
+              <span>{tab.label}</span>
+              <span className="text-xs text-gray-400 font-normal hidden sm:inline">— {tab.desc}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* ==================== Tab 1: 路径规划 ==================== */}
+      {activeTab === 'path' && (
+        <>
+          {/* Toolbar */}
+          <div className="flex flex-wrap items-center gap-3 mb-4">
+            <button
+              onClick={toggleZpdHighlight}
+              className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                dagZpdHighlight
+                  ? 'bg-amber-100 text-amber-700 border border-amber-200'
+                  : 'bg-gray-100 text-gray-500 border border-gray-200'
+              }`}
+            >
+              {dagZpdHighlight ? '✨ ZPD 高亮' : 'ZPD 高亮'}
+            </button>
+
+            <button
+              onClick={handleRefresh}
+              disabled={pathRecommendationsLoading}
+              className="px-3 py-1.5 bg-primary/10 text-primary rounded-lg text-sm font-medium hover:bg-primary/20 transition-colors disabled:opacity-50"
+            >
+              🔄 刷新推荐
+            </button>
+
+            {/* Status summary */}
+            <div className="flex items-center gap-3 ml-auto text-xs">
+              <span className="flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-green-500" />
+                掌握 {statusSummary.mastered}
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                ZPD {statusSummary.zpd}
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
+                可解锁 {statusSummary.unlocked}
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-gray-400" />
+                锁定 {statusSummary.locked}
+              </span>
+            </div>
+          </div>
+
+          {/* Main content: DAG + Side panel */}
+          <div className="dag-panel flex gap-6">
+            {/* DAG Canvas */}
+            <div className="flex-1 min-w-0" style={{ height: 'calc(100vh - 260px)' }}>
+              <DAGCanvas />
+            </div>
+
+            {/* Side Panel */}
+            <div className="w-80 flex-shrink-0 space-y-4 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 260px)' }}>
+              {/* Selected node detail */}
+              {selectedNode && (
+                <div className="bg-white rounded-xl border border-gray-200 p-4">
+                  <h3 className="font-semibold text-gray-800 mb-3">📋 节点详情</h3>
+                  <div className="space-y-2">
+                    <p className="text-sm"><span className="text-gray-400">名称:</span> <span className="font-medium">{selectedNode.label}</span></p>
+                    <p className="text-sm"><span className="text-gray-400">分类:</span> {selectedNode.category || '未分类'}</p>
+                    <p className="text-sm"><span className="text-gray-400">难度:</span> {'⭐'.repeat(selectedNode.difficultyLevel || 3)}</p>
+                    <p className="text-sm"><span className="text-gray-400">状态:</span> {
+                      pathNodeStatusMap[String(selectedNode.id)] === 'mastered' ? '✅ 已掌握' :
+                      pathNodeStatusMap[String(selectedNode.id)] === 'zpd' ? '🎯 ZPD 最近发展区' :
+                      pathNodeStatusMap[String(selectedNode.id)] === 'unlocked' ? '🔓 可解锁' :
+                      '🔒 锁定'
+                    }</p>
+                  </div>
+
+                  <div className="mt-3">
+                    <p className="text-xs text-gray-400 mb-1">前置依赖:</p>
+                    {graphLinks
+                      .filter(l => String(l.target) === String(selectedNode.id))
+                      .map(l => {
+                        const srcNode = graphNodes.find(n => String(n.id) === String(l.source))
+                        return (
+                          <span key={l.source} className="inline-block px-2 py-0.5 text-xs bg-indigo-50 text-indigo-600 rounded-full mr-1 mb-1">
+                            {srcNode ? srcNode.label : l.source}
+                          </span>
+                        )
+                      })}
+                    {graphLinks.filter(l => String(l.target) === String(selectedNode.id)).length === 0 && (
+                      <span className="text-xs text-gray-400">无前置依赖</span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Path Recommendations */}
+              <div>
+                <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
+                  🎯 推荐学习路径
+                  {pathRecommendationsLoading && <span className="text-xs text-gray-400">加载中...</span>}
+                </h3>
+                {pathRecommendations.length === 0 && !pathRecommendationsLoading ? (
+                  <div className="bg-gray-50 rounded-xl p-6 text-center">
+                    <p className="text-gray-400 text-sm">暂无推荐</p>
+                    <p className="text-gray-400 text-xs mt-1">掌握更多节点后自动生成</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {pathRecommendations.map(rec => (
+                      <PathRecommendation
+                        key={rec.nodeId}
+                        recommendation={rec}
+                        onStartLearning={handleStartLearning}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ==================== Tab 2: 浏览全图 ==================== */}
+      {activeTab === 'browse' && (
+        <>
+          {/* Simplified toolbar for browse mode */}
+          <div className="flex flex-wrap items-center gap-2 mb-4">
+            {/* Search */}
+            <input
+              type="text"
+              value={graphSearch}
+              onChange={e => setGraphSearch(e.target.value)}
+              placeholder="搜索知识点..."
+              className="px-3 py-1.5 text-sm rounded-lg border border-gray-300 text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 w-48"
+            />
+
+            {/* Layout */}
+            <select
+              value={layoutMode}
+              onChange={e => setLayoutMode(e.target.value)}
+              className="px-2 py-1.5 text-xs rounded-lg border border-gray-300 text-gray-700"
+            >
+              <option value="force">力导向</option>
+              <option value="radial">放射状</option>
+              <option value="hierarchical">层次化</option>
+              <option value="grid">网格</option>
+              <option value="concentric">同心圆</option>
+            </select>
+
+            {/* Connection style */}
+            <button
+              onClick={() => setConnectionStyle(s => s === 'bezier' ? 'line' : 'bezier')}
+              className={`px-2 py-1.5 text-xs rounded-lg transition-colors ${
+                connectionStyle === 'bezier'
+                  ? 'bg-indigo-100 text-indigo-600'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              }`}
+            >
+              〰️ {connectionStyle === 'bezier' ? '曲线' : '直线'}
+            </button>
+
+            {/* Quick stats */}
+            {graphStats && (
+              <div className="ml-auto flex items-center gap-3 text-xs text-gray-500">
+                <span>{graphStats.n} 节点</span>
+                <span>{graphStats.m} 连线</span>
+                <span>密度 {graphStats.density}</span>
+                {graphStats.isolates > 0 && (
+                  <span className="text-amber-500">{graphStats.isolates} 孤立</span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* D3 Force Graph */}
+          <div style={{ height: 'calc(100vh - 260px)' }} className="rounded-xl overflow-hidden border border-gray-200">
+            <ErrorBoundary darkMode={darkMode}>
+              {graphNodes.length === 0 ? (
+                <div className="flex items-center justify-center h-full bg-gray-50">
+                  <div className="text-center">
+                    <div className="text-6xl mb-4">📐</div>
+                    <div className="text-lg font-medium text-gray-600 mb-2">暂无知识点</div>
+                    <p className="text-sm text-gray-400 mb-4">
+                      切换到「路径规划」Tab 导入学习材料<br />或在上方搜索已有知识点
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <D3KnowledgeGraph
+                  nodes={graphNodes}
+                  links={graphLinks}
+                  width={800}
+                  height={600}
+                  darkMode={darkMode}
+                  searchQuery={graphSearch}
+                  layoutMode={layoutMode}
+                  onNodeClick={handleGraphNodeClick}
+                  onNodeDoubleClick={handleGraphNodeDoubleClick}
+                  connectionStyle={connectionStyle}
+                  showArrows={true}
+                  lockedNodes={lockedNodes}
+                  hiddenNodes={hiddenNodes}
+                  cardMode={cardMode}
+                  showGrid={showGrid}
+                  annotations={annotations}
+                />
+              )}
+            </ErrorBoundary>
+          </div>
+        </>
+      )}
+
+      {/* ==================== 新手引导（首次自动弹出 / 手动重新打开） ==================== */}
+      <PathGuide key={guideKey} />
+    </div>
+  )
+}

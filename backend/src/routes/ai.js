@@ -1,0 +1,1199 @@
+const axios = require('axios')
+require('dotenv').config()
+
+const DEEPSEEK_API_URL = process.env.DEEPSEEK_API_URL || 'https://api.deepseek.com'
+const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash'
+
+// ==================== AI 响应缓存（减少重复请求）====================
+const aiCache = new Map()
+const CACHE_TTL = 10 * 60 * 1000 // 10 分钟缓存
+
+function getCacheKey(messages) {
+  // 用消息内容的 JSON 字符串作为缓存 key
+  return JSON.stringify(messages)
+}
+
+function getCachedResponse(messages) {
+  const key = getCacheKey(messages)
+  const cached = aiCache.get(key)
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
+    console.log('[AI Cache] 命中缓存，直接返回')
+    return cached.response
+  }
+  // 过期则删除
+  if (cached) aiCache.delete(key)
+  return null
+}
+
+function setCacheResponse(messages, response) {
+  const key = getCacheKey(messages)
+  aiCache.set(key, { response, timestamp: Date.now() })
+  // 限制缓存大小（最多 100 条）
+  if (aiCache.size > 100) {
+    const firstKey = aiCache.keys().next().value
+    aiCache.delete(firstKey)
+  }
+}
+
+// ==================== 请求去重（防止同一请求并发）====================
+const pendingRequests = new Map()
+
+async function callDeepSeekWithDedupe(messages, options = {}) {
+  const cacheKey = getCacheKey(messages)
+  
+  // 检查缓存
+  const cached = getCachedResponse(messages)
+  if (cached) return cached
+  
+  // 检查是否已有相同的请求在进行中
+  if (pendingRequests.has(cacheKey)) {
+    console.log('[AI Dedupe] 等待进行中的相同请求...')
+    return await pendingRequests.get(cacheKey)
+  }
+  
+  // 发起新请求
+  const requestPromise = callDeepSeek(messages, options)
+    .then(response => {
+      // 缓存成功响应
+      setCacheResponse(messages, response)
+      pendingRequests.delete(cacheKey)
+      return response
+    })
+    .catch(err => {
+      pendingRequests.delete(cacheKey)
+      throw err
+    })
+  
+  pendingRequests.set(cacheKey, requestPromise)
+  return await requestPromise
+}
+
+// 加载所有 API Keys
+// 兼容两种命名：优先 DEEPSEEK_API_KEY，回退 DEEPSEEK_API_KEY_1
+const API_KEYS = []
+const key1 = process.env.DEEPSEEK_API_KEY || process.env.DEEPSEEK_API_KEY_1
+if (key1) API_KEYS.push({ id: 'KEY1', key: key1, label: '主Key' })
+// 仅加载非占位符的真实 Key
+if (process.env.DEEPSEEK_API_KEY_2 && process.env.DEEPSEEK_API_KEY_2 !== 'sk-your-key-2') API_KEYS.push({ id: 'KEY2', key: process.env.DEEPSEEK_API_KEY_2, label: '副Key' })
+if (process.env.DEEPSEEK_API_KEY_3 && process.env.DEEPSEEK_API_KEY_3 !== 'sk-your-key-3') API_KEYS.push({ id: 'KEY3', key: process.env.DEEPSEEK_API_KEY_3, label: 'Key3' })
+if (process.env.DEEPSEEK_API_KEY_4 && process.env.DEEPSEEK_API_KEY_4 !== 'sk-your-key-4') API_KEYS.push({ id: 'KEY4', key: process.env.DEEPSEEK_API_KEY_4, label: 'Key4' })
+
+// ==================== KeyPool：并发 Key 池化管理 ====================
+class KeyPool {
+  constructor(keys) {
+    // 每个 slot 记录 Key 信息 + 是否正在使用
+    this.slots = keys.map(k => ({
+      ...k,
+      busy: false,
+      failures: 0,      // 连续失败计数
+      cooldownUntil: 0, // 冷却到何时（时间戳）
+    }))
+    this.waitQueue = [] // 等待队列：{ resolve, reject, timeout }
+    this.nextIndex = 0  // round-robin 指针
+  }
+
+  get total() { return this.slots.length }
+  get available() { return this.slots.filter(s => !s.busy && Date.now() > s.cooldownUntil).length }
+
+  /** 获取一个可用 Key，没有则排队等待 */
+  async acquire(timeoutMs = 60000) {
+    const now = Date.now()
+
+    // 找第一个空闲且不在冷却中的 slot
+    for (let i = 0; i < this.slots.length; i++) {
+      // round-robin：从上次分配的下一个开始找
+      const idx = (this.nextIndex + i) % this.slots.length
+      const slot = this.slots[idx]
+      if (!slot.busy && now > slot.cooldownUntil) {
+        slot.busy = true
+        this.nextIndex = (idx + 1) % this.slots.length
+        console.log(`[KeyPool] 分配 ${slot.label}（剩余可用: ${this.available}）`)
+        return slot
+      }
+    }
+
+    // 所有 Key 都忙或冷却中，排队等待
+    console.log(`[KeyPool] 所有 ${this.total} 个 Key 均繁忙，排队等待...`)
+    return new Promise((resolve, reject) => {
+      const entry = { resolve, reject }
+      this.waitQueue.push(entry)
+
+      // 超时处理
+      if (timeoutMs > 0) {
+        entry.timeout = setTimeout(() => {
+          const i = this.waitQueue.indexOf(entry)
+          if (i >= 0) this.waitQueue.splice(i, 1)
+          reject(new Error('所有 API Key 均繁忙，等待超时'))
+        }, timeoutMs)
+      }
+    })
+  }
+
+  /** 释放 Key 回池 */
+  release(slot, success = true) {
+    slot.busy = false
+    if (success) {
+      slot.failures = 0 // 成功后重置失败计数
+    }
+    console.log(`[KeyPool] 释放 ${slot.label}（剩余可用: ${this.available}）`)
+
+    // 唤醒等待队列中的下一个请求
+    this._wakeNext()
+  }
+
+  /** 标记 Key 失败，触发冷却 */
+  markFailed(slot, isRateLimit = false) {
+    slot.busy = false
+    slot.failures++
+    const backoff = isRateLimit
+      ? Math.min(5000 * Math.pow(2, slot.failures - 1), 60000) // 限流：5s→10s→20s→40s→60s
+      : Math.min(2000 * slot.failures, 15000)                  // 其他错误：2s→4s→8s→15s
+    slot.cooldownUntil = Date.now() + backoff
+    console.warn(`[KeyPool] ${slot.label} 进入冷却 ${backoff}ms（连续失败 ${slot.failures} 次）`)
+    this._wakeNext()
+  }
+
+  _wakeNext() {
+    if (this.waitQueue.length === 0) return
+    const now = Date.now()
+    // 找空闲 slot
+    const freeSlot = this.slots.find(s => !s.busy && now > s.cooldownUntil)
+    if (!freeSlot) return
+
+    const entry = this.waitQueue.shift()
+    if (entry.timeout) clearTimeout(entry.timeout)
+    freeSlot.busy = true
+    console.log(`[KeyPool] 唤醒排队请求，分配 ${freeSlot.label}`)
+    entry.resolve(freeSlot)
+  }
+
+  /** 重置所有冷却（用于手动恢复） */
+  resetAll() {
+    this.slots.forEach(s => {
+      s.busy = false
+      s.failures = 0
+      s.cooldownUntil = 0
+    })
+  }
+}
+
+const keyPool = new KeyPool(API_KEYS)
+console.log(`[KeyPool] 初始化完成：${keyPool.total} 个 API Key 可用`)
+
+/**
+ * 调用 DeepSeek API（池化版本 — Key 用完即释放，允许并行）
+ * - 从 KeyPool 获取 Key，用完释放
+ * - 失败自动标记冷却 + 重试拿另一个 Key
+ */
+async function callDeepSeek(messages, options = {}) {
+  const { temperature = 0.7, max_tokens = 65536, maxRetries = API_KEYS.length * 2, model } = options
+  const requestModel = model || DEEPSEEK_MODEL
+  let lastError = null
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    let slot = null
+    try {
+      slot = await keyPool.acquire(120000)
+      const apiKey = slot.key
+
+      const response = await axios.post(
+        `${DEEPSEEK_API_URL}/chat/completions`,
+        { model: requestModel, messages, temperature, max_tokens },
+        {
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          timeout: 300000, // 5分钟超时（最大化）
+        }
+      )
+
+      keyPool.release(slot, true)
+      return response.data.choices[0].message.content
+
+    } catch (err) {
+      lastError = err
+      const status = err.response?.status
+      const isRateLimit = status === 429
+      const isAuthError = status === 401 || status === 403
+
+      if (slot) {
+        if (isAuthError) {
+          // 认证错误也使用退避策略，不永久跳过（可能是暂时性问题：
+          // API Key 刚创建还未生效、网络代理问题、DeepSeek 服务波动等）
+          const authCooldown = Math.min(30000 * Math.pow(2, slot.failures), 300000) // 30s→60s→2m→5m
+          slot.busy = false
+          slot.failures++
+          slot.cooldownUntil = Date.now() + authCooldown
+          console.warn(
+            `[DeepSeek] ${slot.label} 认证失败（第 ${slot.failures} 次），` +
+            `冷却 ${Math.round(authCooldown / 1000)}s 后重试`
+          )
+          if (slot.failures >= 3) {
+            console.warn(
+              `[DeepSeek] ${slot.label} 已连续 ${slot.failures} 次认证失败，` +
+              `可能是 API Key 无效。请检查 backend/.env 中 DEEPSEEK_API_KEY_1 的值。`
+            )
+          }
+        } else {
+          keyPool.markFailed(slot, isRateLimit)
+        }
+      }
+
+      if (attempt >= maxRetries) break
+
+      // 等待后重试
+      const wait = isRateLimit ? 2000 * (attempt + 1) : 500 * (attempt + 1)
+      await new Promise(r => setTimeout(r, wait))
+    }
+  }
+
+  console.error('[DeepSeek] 所有 Key 均失败，最后错误:', lastError?.response?.data || lastError?.message)
+  throw lastError
+}
+
+// ==================== 并行任务拆分：同时用两个 Key 加速大任务 ====================
+
+/**
+ * 并行生成知识图谱 — 拆成两个子任务，同时用两个 Key
+ * 速度提升 ~40-50%
+ */
+async function parallelGenerateGraph(topic) {
+  const keyCount = keyPool.total
+  if (keyCount < 2) {
+    console.log('[Parallel] 单 Key 模式，使用普通生成')
+    return null
+  }
+
+  // 🔥 三线并行模式（keyCount >= 3）
+  if (keyCount >= 3) {
+    console.log(`[Parallel] 启动三 Key 并行图谱生成：${topic}`)
+
+    const task1 = callDeepSeek([
+      {
+        role: 'system',
+        content: `你的任务是为指定主题生成结构化的知识点数据。主题是：「${topic}」
+
+请生成该主题的 8-12 个基础知识点（group=1）。这些知识点应该是该主题领域内的入门/核心概念，而非解释"知识图谱"这个词本身。
+
+输出纯 JSON（不要任何额外文字）：
+{
+  "nodes": [{"id":"a1","label":"具体知识点名称","group":1}, ...],
+  "links": [{"source":"a1","target":"a2","value":2}, ...]
+}`
+      },
+      { role: 'user', content: `主题：「${topic}」—— 请生成该主题的基础概念（8-12个），id 用 a1~a15 格式。必须直接输出 JSON，不要任何解释。` }
+    ], { temperature: 0.3, max_tokens: 32768, maxRetries: 1 })
+
+    const task2 = callDeepSeek([
+      {
+        role: 'system',
+        content: `你的任务是为指定主题生成结构化的知识点数据。主题是：「${topic}」
+
+请生成该主题的 8-12 个中等难度知识点（group=2）。这些知识点应该是该主题领域内的进阶概念，而非解释"知识图谱"这个词本身。
+
+输出纯 JSON（不要任何额外文字）：
+{
+  "nodes": [{"id":"b1","label":"具体知识点名称","group":2}, ...],
+  "links": [{"source":"b1","target":"b2","value":2}, ...]
+}`
+      },
+      { role: 'user', content: `主题：「${topic}」—— 请生成该主题的中级知识点（8-12个），id 用 b1~b15 格式。必须直接输出 JSON，不要任何解释。` }
+    ], { temperature: 0.3, max_tokens: 32768, maxRetries: 1 })
+
+    const task3 = callDeepSeek([
+      {
+        role: 'system',
+        content: `你的任务是为指定主题生成结构化的知识点数据。主题是：「${topic}」
+
+请生成该主题的 8-12 个高级或应用层面的知识点（group=3 或 4）。这些知识点应该是该主题领域内的高阶/前沿内容，而非解释"知识图谱"这个词本身。
+
+输出纯 JSON（不要任何额外文字）：
+{
+  "nodes": [{"id":"c1","label":"具体知识点名称","group":3}, ...],
+  "links": [{"source":"c1","target":"c2","value":2}, ...]
+}`
+      },
+      { role: 'user', content: `主题：「${topic}」—— 请生成该主题的高级和应用知识点（8-12个），id 用 c1~c15 格式。必须直接输出 JSON，不要任何解释。` }
+    ], { temperature: 0.3, max_tokens: 32768, maxRetries: 1 })
+
+    try {
+      const [result1, result2, result3] = await Promise.all([task1, task2, task3])
+      const json1 = extractJSON(result1)
+      const json2 = extractJSON(result2)
+      const json3 = extractJSON(result3)
+
+      // 至少 2 个子任务成功即可合并
+      const validJsons = [json1, json2, json3].filter(Boolean)
+      if (validJsons.length < 2) {
+        console.warn('[Parallel 3-Way] 子任务成功率不足，回退到单 Key')
+        return validJsons[0] ? { nodes: validJsons[0].nodes, links: validJsons[0].links } : null
+      }
+
+      // 合并所有节点，重新分配统一 ID
+      const allNodes = []
+      validJsons.forEach(j => allNodes.push(...j.nodes))
+      const idMap = {}
+      allNodes.forEach((n, i) => {
+        idMap[n.id] = String(i + 1)
+        n._origId = n.id
+        n.id = String(i + 1)
+      })
+
+      // 合并连线
+      const linkSet = new Set()
+      const uniqueLinks = []
+      validJsons.forEach(j => {
+        j.links.forEach(l => {
+          const src = idMap[l.source] || l.source
+          const tgt = idMap[l.target] || l.target
+          const key = `${src}→${tgt}`
+          if (!linkSet.has(key)) {
+            linkSet.add(key)
+            uniqueLinks.push({ source: src, target: tgt, value: l.value || 2 })
+          }
+        })
+      })
+
+      allNodes.forEach(n => delete n._origId)
+
+      console.log(`[Parallel 3-Way] 图谱合并完成：${allNodes.length} 节点，${uniqueLinks.length} 连线（${validJsons.length}/3 子任务成功）`)
+      return { nodes: allNodes, links: uniqueLinks }
+    } catch (err) {
+      console.warn('[Parallel 3-Way] 并行生成失败，回退到单 Key 模式:', err.message)
+      return null
+    }
+  }
+
+  // 🔥 双线并行模式（keyCount == 2）
+  console.log(`[Parallel] 启动双 Key 并行图谱生成：${topic}`)
+
+  const task1 = callDeepSeek([
+    {
+      role: 'system',
+      content: `你的任务是为指定主题生成结构化的知识点数据。主题是：「${topic}」
+
+请生成该主题的 15-25 个基础到中级难度知识点（group=1 或 2）。这些知识点应该是该主题领域内的核心概念，而非解释"知识图谱"这个词本身。
+
+输出纯 JSON（不要任何额外文字）：
+{
+  "nodes": [{"id":"a1","label":"具体知识点名称","group":1}, ...],
+  "links": [{"source":"a1","target":"a2","value":2}, ...]
+}`
+    },
+    { role: 'user', content: `主题：「${topic}」—— 请生成该主题的基础和中级知识点（15-25个），id 用 a1~a30 格式。必须直接输出 JSON，不要任何解释。` }
+  ], { temperature: 0.3, max_tokens: 32768, maxRetries: 1 })
+
+  const task2 = callDeepSeek([
+    {
+      role: 'system',
+      content: `你的任务是为指定主题生成结构化的知识点数据。主题是：「${topic}」
+
+请生成该主题的 15-25 个高级或应用层面的知识点（group=3 或 4）。这些知识点应该是该主题领域内的进阶内容，而非解释"知识图谱"这个词本身。
+
+输出纯 JSON（不要任何额外文字）：
+{
+  "nodes": [{"id":"b1","label":"具体知识点名称","group":3}, ...],
+  "links": [{"source":"b1","target":"b2","value":2}, ...]
+}`
+    },
+    { role: 'user', content: `主题：「${topic}」—— 请生成该主题的高级和应用知识点（15-25个），id 用 b1~b30 格式。必须直接输出 JSON，不要任何解释。` }
+  ], { temperature: 0.3, max_tokens: 32768, maxRetries: 1 })
+
+  try {
+    const [result1, result2] = await Promise.all([task1, task2])
+    const json1 = extractJSON(result1)
+    const json2 = extractJSON(result2)
+
+    if (!json1 || !json2) {
+      console.warn('[Parallel] 其中一个子任务解析失败，回退到单结果')
+      return json1 || json2 || null
+    }
+
+    const allNodes = [...json1.nodes, ...json2.nodes].map((n, i) => ({
+      ...n,
+      id: String(i + 1),
+      _origId: n.id
+    }))
+
+    const idMap = {}
+    allNodes.forEach(n => { idMap[n._origId] = n.id })
+
+    const allLinks = [...json1.links, ...json2.links].map(l => ({
+      source: idMap[l.source] || l.source,
+      target: idMap[l.target] || l.target,
+      value: l.value || 2
+    }))
+
+    const linkSet = new Set()
+    const uniqueLinks = allLinks.filter(l => {
+      const key = `${l.source}-${l.target}`
+      if (linkSet.has(key)) return false
+      linkSet.add(key)
+      return true
+    })
+
+    allNodes.forEach(n => delete n._origId)
+
+    console.log(`[Parallel] 图谱合并完成：${allNodes.length} 节点，${uniqueLinks.length} 连线`)
+    return { nodes: allNodes, links: uniqueLinks }
+  } catch (err) {
+    console.warn('[Parallel] 并行生成失败，回退到单 Key 模式:', err.message)
+    return null
+  }
+}
+
+/**
+ * 并行生成闪卡 — 拆成两个子任务
+ */
+async function parallelGenerateFlashcards(noteTitle, noteContent) {
+  const keyCount = keyPool.total
+  if (keyCount < 2) return null
+
+  // 🔥 三线并行（keyCount >= 3）
+  if (keyCount >= 3) {
+    console.log(`[Parallel] 启动三 Key 并行闪卡生成`)
+
+    // 按段落拆分成三等份
+    const paragraphs = noteContent.split(/\n{2,}/).filter(p => p.trim().length > 20)
+    const chunkSize = Math.max(1, Math.ceil(paragraphs.length / 3))
+    const parts = [
+      paragraphs.slice(0, chunkSize).join('\n\n'),
+      paragraphs.slice(chunkSize, chunkSize * 2).join('\n\n'),
+      paragraphs.slice(chunkSize * 2).join('\n\n'),
+    ]
+
+    const tasks = parts.map((content, i) => {
+      const partLabel = ['前三分之一', '中间三分之一', '后三分之一'][i]
+      if (!content.trim()) return null // 空段跳过
+
+      return callDeepSeek([
+        {
+          role: 'system',
+          content: `你是闪卡生成器。从笔记内容中提取 4-8 张闪卡，聚焦于${partLabel}的内容。
+输出纯 JSON 数组：[{"front":"问题","back":"答案"},...]
+
+如果该部分内容太短或没有实质信息，返回空数组 []。`
+        },
+        { role: 'user', content: `笔记：${noteTitle}\n\n${content}\n\n请从${partLabel}内容中生成闪卡。` }
+      ], { temperature: 0.5, max_tokens: 32768, maxRetries: 1 })
+    })
+
+    try {
+      const results = await Promise.all(tasks.filter(Boolean))
+      const allCards = []
+      results.forEach(r => {
+        const cards = extractJSONArray(r) || []
+        allCards.push(...cards)
+      })
+
+      // 去重
+      const seen = new Set()
+      const unique = allCards.filter(c => {
+        const key = c.front?.trim()
+        if (!key || seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+
+      console.log(`[Parallel 3-Way] 闪卡合并完成：${unique.length} 张（去重前 ${allCards.length}）`)
+      return unique.length >= 6 ? unique : null
+    } catch (err) {
+      console.warn('[Parallel 3-Way] 并行闪卡生成失败:', err.message)
+      return null
+    }
+  }
+
+  // 🔥 双线并行（keyCount == 2）
+  console.log(`[Parallel] 启动双 Key 并行闪卡生成`)
+
+  const task1 = callDeepSeek([
+    {
+      role: 'system',
+      content: `你是闪卡生成器。从笔记内容中提取 6-12 张闪卡，覆盖前半部分的内容。
+输出纯 JSON 数组：[{"front":"问题","back":"答案"},...]`
+    },
+    { role: 'user', content: `笔记：${noteTitle}\n\n${noteContent}\n\n请从前半部分内容中生成闪卡。` }
+  ], { temperature: 0.5, max_tokens: 16384, maxRetries: 1 })
+
+  const task2 = callDeepSeek([
+    {
+      role: 'system',
+      content: `你是闪卡生成器。从笔记内容中提取 6-12 张闪卡，覆盖后半部分的内容。
+输出纯 JSON 数组：[{"front":"问题","back":"答案"},...]`
+    },
+    { role: 'user', content: `笔记：${noteTitle}\n\n${noteContent}\n\n请从后半部分内容中生成闪卡。` }
+  ], { temperature: 0.5, max_tokens: 16384, maxRetries: 1 })
+
+  try {
+    const [result1, result2] = await Promise.all([task1, task2])
+    const cards1 = extractJSONArray(result1) || []
+    const cards2 = extractJSONArray(result2) || []
+
+    const allCards = [...cards1, ...cards2]
+    const seen = new Set()
+    const unique = allCards.filter(c => {
+      const key = c.front?.trim()
+      if (!key || seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+
+    console.log(`[Parallel] 闪卡合并完成：${unique.length} 张（去重前 ${allCards.length}）`)
+    return unique.length >= 6 ? unique : null
+  } catch (err) {
+    console.warn('[Parallel] 并行闪卡生成失败:', err.message)
+    return null
+  }
+}
+
+function extractJSON(text) {
+  try {
+    const match = text.match(/\{[\s\S]*\}/)
+    return match ? JSON.parse(match[0]) : null
+  } catch { return null }
+}
+
+function extractJSONArray(text) {
+  try {
+    const match = text.match(/\[[\s\S]*\]/)
+    return match ? JSON.parse(match[0]) : null
+  } catch { return null }
+}
+
+const express = require('express')
+const router = express.Router()
+
+// AI 问答
+router.post('/ai/quiz', async (req, res) => {
+  const { question, context, mode } = req.body
+  if (!question || !question.trim()) {
+    return res.status(400).json({ error: '问题不能为空' })
+  }
+
+  try {
+    // 发散模式：AI 辅导对话专用 — 多角度拓展、知识联想、启发思考
+    // 默认模式：知识图谱节点问答 — 简洁易懂
+    const isCreative = mode === 'creative'
+    const systemPrompt = isCreative
+      ? '你是智学笔记的 AI 辅导老师，帮助初中生深入理解学习问题。你的回答要富有发散性和启发性：不仅要准确解答问题，还要主动拓展相关知识、提供多角度分析、用生动的类比和生活实例帮助理解，并在结尾提出1-2个延伸思考问题引导学生进一步探索。回答要适合初中生理解，但内容要丰富有深度。'
+      : '你是智学笔记的 AI 助手，帮助初中生解答学习问题。回答要简洁易懂，适合初中生理解。'
+
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      ...(context ? [{ role: 'system', content: `相关知识：${context}` }] : []),
+      { role: 'user', content: question },
+    ]
+    const answer = await callDeepSeekWithDedupe(messages, {
+      temperature: isCreative ? 0.9 : 0.7,
+      max_tokens: isCreative ? 32768 : 16384,
+    })
+    res.json({ answer })
+  } catch (err) {
+    console.error('[/ai/quiz]', err.message)
+    res.status(500).json({ error: 'AI 服务暂时不可用，请稍后重试' })
+  }
+})
+
+// 生成知识图谱（双 Key 并行加速）
+router.post('/ai/generate-graph', async (req, res) => {
+  const { topic } = req.body
+  if (!topic || !topic.trim()) {
+    return res.status(400).json({ error: '主题不能为空' })
+  }
+
+  try {
+    // 🔥 优先尝试双 Key 并行生成
+    const parallelResult = await parallelGenerateGraph(topic.trim())
+    if (parallelResult) {
+      console.log(`[/ai/generate-graph] 并行模式完成：${parallelResult.nodes.length} 节点，${parallelResult.links.length} 连线`)
+      return res.json({ success: true, data: parallelResult, mode: 'parallel' })
+    }
+
+    // 回退到单 Key 串行模式
+    console.log('[/ai/generate-graph] 回退到单 Key 模式')
+    const messages = [
+      {
+        role: 'system',
+        content: `你是一个知识图谱生成器。根据用户提供的主题，生成相关知识点的结构化数据。
+
+要求：
+1. 生成 25-50 个相关知识点（越多越好）
+2. 每个知识点包含：id、label（知识点名称）、group（1-4，表示难度或类别）
+3. 生成 40-100 条连接关系，表示知识点之间的关联
+
+输出格式（纯 JSON，不要额外解释）：
+{
+  "nodes": [{"id":"1","label":"知识点1","group":1}, ...],
+  "links": [{"source":"1","target":"2","value":2}, ...]
+}`,
+      },
+      { role: 'user', content: `请为主题"${topic}"生成知识图谱数据。` },
+    ]
+    const content = await callDeepSeekWithDedupe(messages, { temperature: 0.3, max_tokens: 65536 })
+
+    const jsonMatch = content.match(/\{[\s\S]*\}/)
+    if (!jsonMatch) throw new Error('AI 返回格式错误')
+    const graphData = JSON.parse(jsonMatch[0])
+
+    if (!Array.isArray(graphData.nodes) || !Array.isArray(graphData.links)) {
+      throw new Error('图谱数据结构无效')
+    }
+
+    res.json({ success: true, data: graphData })
+  } catch (err) {
+    console.error('[/ai/generate-graph]', err.message)
+    res.status(500).json({ error: '生成知识图谱失败：' + err.message })
+  }
+})
+
+// 生成闪卡（双 Key 并行加速）
+router.post('/ai/flashcards', async (req, res) => {
+  const { noteContent, noteTitle } = req.body
+  if (!noteContent || !noteContent.trim()) {
+    return res.status(400).json({ error: '笔记内容不能为空' })
+  }
+
+  try {
+    // 🔥 优先尝试双 Key 并行生成
+    const parallelCards = await parallelGenerateFlashcards(noteTitle || '无标题', noteContent)
+    if (parallelCards) {
+      console.log(`[/ai/flashcards] 并行模式完成：${parallelCards.length} 张闪卡`)
+      return res.json({ success: true, cards: parallelCards, mode: 'parallel' })
+    }
+
+    // 回退到单 Key 串行模式
+    console.log('[/ai/flashcards] 回退到单 Key 模式')
+    const messages = [
+      {
+        role: 'system',
+        content: `你是闪卡生成器。根据笔记内容生成 10-20 张闪卡。
+
+每张闪卡：{"front":"问题","back":"答案"}
+输出纯 JSON 数组。`,
+      },
+      { role: 'user', content: `笔记标题：${noteTitle || '无标题'}\n\n笔记内容：\n${noteContent}` },
+    ]
+    const content = await callDeepSeekWithDedupe(messages, { temperature: 0.5, max_tokens: 32768 })
+
+    const jsonMatch = content.match(/\[[\s\S]*\]/)
+    if (!jsonMatch) throw new Error('AI 返回格式错误')
+    const cards = JSON.parse(jsonMatch[0])
+
+    if (!Array.isArray(cards)) throw new Error('闪卡数据格式无效')
+    res.json({ success: true, cards })
+  } catch (err) {
+    console.error('[/ai/flashcards]', err.message)
+    res.status(500).json({ error: '生成闪卡失败：' + err.message })
+  }
+})
+
+// 生成思维导图
+router.post('/ai/mindmap', async (req, res) => {
+  const { noteContent, noteTitle } = req.body
+  if (!noteContent || !noteContent.trim()) {
+    return res.status(400).json({ error: '笔记内容不能为空' })
+  }
+
+  try {
+    const messages = [
+      {
+        role: 'system',
+        content: `你是一个思维导图生成器。根据提供的笔记内容，生成结构化的思维导图数据。
+
+输出格式（纯 JSON，不要额外解释）：
+{
+  "topic": "中心主题",
+  "children": [
+    {
+      "topic": "分支1",
+      "children": [
+        {"topic": "子节点1"},
+        {"topic": "子节点2"}
+      ]
+    },
+    ...
+  ]
+}`,
+      },
+      {
+        role: 'user',
+        content: `笔记标题：${noteTitle || '无标题'}\n\n笔记内容：\n${noteContent}`,
+      },
+    ]
+    const content = await callDeepSeekWithDedupe(messages, { temperature: 0.3, max_tokens: 65536 })
+
+    const jsonMatch = content.match(/\{[\s\S]*\}/)
+    if (!jsonMatch) throw new Error('AI 返回格式错误')
+    const mindmapData = JSON.parse(jsonMatch[0])
+
+    res.json({ success: true, data: mindmapData })
+  } catch (err) {
+    console.error('[/ai/mindmap]', err.message)
+    res.status(500).json({ error: '生成思维导图失败：' + err.message })
+  }
+})
+
+// ==================== 费曼学习法：AI 评测 ====================
+router.post('/ai/feynman-review', async (req, res) => {
+  const { concept, explanation, iteration = 0, knownGaps = [] } = req.body
+  if (!concept || !concept.trim()) {
+    return res.status(400).json({ error: '请选择一个概念' })
+  }
+  if (!explanation || !explanation.trim()) {
+    return res.status(400).json({ error: '请写下你的解释' })
+  }
+
+  try {
+    const gapContext = knownGaps.length > 0
+      ? `\n\n之前发现的薄弱点：${knownGaps.map((g, i) => `${i + 1}. ${g}`).join('\n')}`
+      : ''
+
+    const messages = [
+      {
+        role: 'system',
+        content: `你是一位严格的费曼学习教练，帮助初中生用费曼学习法掌握知识。
+
+## 你的角色
+你会像一个好奇的12岁学生一样，认真听用户的"讲课"，然后指出讲不清楚的地方。
+
+## 评测维度
+1. **简单性**：是否能用自己的话（不是课本原话）解释？
+2. **完整性**：是否覆盖了概念的所有关键层面？
+3. **准确性**：有没有错误或误导？
+4. **举例**：有没有生动的例子帮助理解？
+5. **联系**：有没有和已有知识的联系？
+
+## 输出格式（纯 JSON，不要额外解释）
+{
+  "understandingLevel": 数字0-100，表示理解程度,
+  "rating": "优秀" | "良好" | "一般" | "还需努力",
+  "strengths": ["做得好的地方1", "做得好的地方2"],
+  "gaps": ["知识漏洞1（用亲切的语气指出哪里没讲清楚）", "知识漏洞2"],
+  "followUpQuestions": ["追问1（像好奇学生那样提问）", "追问2"],
+  "simplifyHint": "一段建议：如何把这个概念讲得更简单（50字以内）",
+  "exampleSuggestion": "一个更好的例子或类比",
+  "keyPoints": ["你漏掉的关键点1", "你漏掉的关键点2"],
+  "nextStep": "建议下一步行动的一句话"
+}`,
+      },
+      {
+        role: 'user',
+        content: `我正在学习「${concept}」，以下是我对这个概念的解释（第${iteration + 1}次尝试）：
+
+---
+${explanation}
+---
+${gapContext}
+
+请像一个12岁的学生那样，听我解释然后告诉我：
+1. 哪里听懂了？哪里听不懂？
+2. 有什么问题是听了之后还是不明白的？`,
+      },
+    ]
+
+    const content = await callDeepSeekWithDedupe(messages, { temperature: 0.3, max_tokens: 32768 })
+    const jsonMatch = content.match(/\{[\s\S]*\}/)
+    if (!jsonMatch) throw new Error('AI 返回格式错误')
+
+    const review = JSON.parse(jsonMatch[0])
+
+    // 验证必要字段
+    const requiredFields = ['understandingLevel', 'rating', 'strengths', 'gaps', 'followUpQuestions']
+    for (const field of requiredFields) {
+      if (review[field] === undefined) throw new Error(`AI 返回缺少字段: ${field}`)
+    }
+
+    res.json({ success: true, review, iteration })
+  } catch (err) {
+    console.error('[/ai/feynman-review]', err.message)
+    res.status(500).json({ error: '费曼评测服务暂时不可用：' + err.message })
+  }
+})
+
+// ==================== 错题扫描识别（多模态） ====================
+router.post('/ai/wrong-answer', async (req, res) => {
+  const { images, subject } = req.body
+
+  // 参数校验
+  if (!images || !Array.isArray(images) || images.length === 0) {
+    return res.status(400).json({ error: '请至少上传一张试卷图片' })
+  }
+  if (!subject || !subject.trim()) {
+    return res.status(400).json({ error: '请选择科目' })
+  }
+
+  try {
+    const systemPrompt = `你是一个初中试卷批改助手。用户会提供试卷图片（可能是单题或多题），请逐题识别并输出。
+
+## 核心规则
+
+### 1. 题型识别
+- choice: 选择题（有 ABCD 选项）
+- fill: 填空题（题目中有横线/括号/留白）
+- essay: 解答题（需要写步骤的大题）
+
+### 2. 答案提取
+- 选择题：从图片中识别学生勾选/填涂的选项
+- 填空题：识别学生填写的文字，注意区分手写体
+- 解答题：识别学生书写的主要步骤和最终答案
+
+### 3. 正误判断
+- 选择题/填空题：与标准答案字符匹配（忽略大小写、空格）
+- 解答题：评估主要思路是否正确，标记为「待人工确认」（isCorrect=false, reviewed=false）
+
+### 4. 标签生成
+- 每题生成 2-5 个学科知识点标签
+- 使用通用教材术语，如「二次函数图像」而非「二次函数的图像与性质」
+- 标签词长度 ≤ 8 字
+
+### 5. 解析要求
+- 每题解析 ≤ 150 字
+- 直指错误原因 + 正确解法
+- 语气亲切，适合初中生阅读
+
+### 6. 置信度
+- 每道题附带 confidence (0-1)
+- 选择题一般 0.85-0.95，解答题一般 0.5-0.8
+
+## 输出格式（严格 JSON，无任何额外文字）
+
+{
+  "questions": [
+    {
+      "index": 1,
+      "questionType": "choice",
+      "questionText": "题目原文",
+      "options": ["A. ...", "B. ...", "C. ...", "D. ..."],
+      "studentAnswer": "学生选的选项",
+      "correctAnswer": "正确选项",
+      "isCorrect": false,
+      "explanation": "解析文字，≤150字",
+      "tags": ["标签1", "标签2", "标签3"],
+      "confidence": 0.92
+    }
+  ]
+}
+
+如果图片中无法识别任何题目，返回 {"questions": []}`
+
+    // 构建多模态 User Message
+    const userContent = [
+      { type: 'text', text: `请识别以下试卷图片中的所有题目。科目：${subject.trim()}。
+
+逐题输出，每题包含：题型(choice/fill/essay)、题目原文、选项（选择题）、学生答案、正确答案、正误判断、解析（≤150字）、2-5个知识点标签、置信度(0-1)。
+
+解答题默认 isCorrect=false, reviewed=false，标记「待人工确认」。` },
+      ...images.map(base64 => ({
+        type: 'image_url',
+        image_url: { url: base64 },
+      })),
+    ]
+
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userContent },
+    ]
+
+    console.log(`[/ai/wrong-answer] 开始识别：${images.length} 张图片，科目：${subject}`)
+    const content = await callDeepSeekWithDedupe(messages, {
+      temperature: 0.1,
+      max_tokens: 65536,
+      model: process.env.DEEPSEEK_VISION_MODEL || 'deepseek-vl2',
+    })
+
+    // 解析 JSON 响应
+    let parsed
+    try {
+      const jsonMatch = content.match(/\{[\s\S]*\}/)
+      if (!jsonMatch) throw new Error('AI 返回格式错误：未找到 JSON')
+      parsed = JSON.parse(jsonMatch[0])
+    } catch (parseErr) {
+      console.error('[/ai/wrong-answer] JSON 解析失败:', parseErr.message)
+      console.error('[/ai/wrong-answer] 原始响应:', content.substring(0, 500))
+      return res.status(500).json({
+        error: 'AI 返回格式异常，请重试',
+        detail: parseErr.message,
+      })
+    }
+
+    // 字段校验
+    if (!parsed || !Array.isArray(parsed.questions)) {
+      return res.status(500).json({
+        error: 'AI 返回数据格式无效：缺少 questions 数组',
+        raw: parsed,
+      })
+    }
+
+    // 校验并补全每道题
+    const batchId = 'batch_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+    const questions = parsed.questions.map((q, idx) => {
+      const questionType = q.questionType || 'choice'
+      const isEssay = questionType === 'essay'
+
+      return {
+        index: q.index || idx + 1,
+        questionType,
+        questionText: q.questionText || '',
+        options: Array.isArray(q.options) ? q.options : [],
+        studentAnswer: q.studentAnswer || '',
+        correctAnswer: q.correctAnswer || '',
+        isCorrect: isEssay ? false : (q.isCorrect ?? false),
+        explanation: q.explanation || '',
+        tags: Array.isArray(q.tags) ? q.tags.slice(0, 5) : [],
+        confidence: typeof q.confidence === 'number' ? q.confidence : 0.5,
+        reviewed: isEssay ? false : (q.reviewed ?? true),
+      }
+    })
+
+    const correctCount = questions.filter(q => q.isCorrect).length
+    const wrongCount = questions.length - correctCount
+
+    console.log(`[/ai/wrong-answer] 识别完成：${questions.length} 题，正确 ${correctCount}，错误 ${wrongCount}`)
+
+    res.json({
+      success: true,
+      data: {
+        batchId,
+        totalQuestions: questions.length,
+        correctCount,
+        wrongCount,
+        questions,
+      },
+    })
+  } catch (err) {
+    console.error('[/ai/wrong-answer]', err.message)
+    if (err.response?.data) {
+      console.error('[/ai/wrong-answer] DeepSeek 响应:', JSON.stringify(err.response.data))
+    }
+    // 超时处理
+    if (err.message?.includes('timeout') || err.message?.includes('超时')) {
+      return res.status(504).json({
+        error: 'AI 识别超时，请减少图片数量后重试（建议每次不超过 5 张）',
+      })
+    }
+    res.status(500).json({ error: '错题识别失败：' + (err.message || '未知错误') })
+  }
+})
+
+// ==================== 试卷生成 ====================
+router.post('/ai/generate-exam', async (req, res) => {
+  const { paperType, subject, questionCount, wrongAnswers, knowledgePoints, examName } = req.body
+
+  // 参数校验
+  if (!paperType || !['basic', 'reinforce', 'sprint'].includes(paperType)) {
+    return res.status(400).json({ error: '试卷类型无效，可选: basic / reinforce / sprint' })
+  }
+  if (!subject || !subject.trim()) {
+    return res.status(400).json({ error: '请选择科目' })
+  }
+
+  const count = Math.min(Math.max(questionCount || 10, 5), 30)
+
+  try {
+    const { getGenerateExamPrompt } = require('../utils/examPrompts.js')
+    const { systemPrompt, userPrompt } = getGenerateExamPrompt(
+      paperType,
+      subject.trim(),
+      wrongAnswers || [],
+      knowledgePoints || [],
+      examName || ''
+    )
+
+    console.log(`[/ai/generate-exam] 开始生成：类型=${paperType}, 科目=${subject}, 题数=${count}`)
+
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: `${userPrompt}\n\n请生成 ${count} 道题目。` },
+    ]
+
+    const content = await callDeepSeekWithDedupe(messages, {
+      max_tokens: 32768,
+      temperature: 0.7,
+    })
+
+    // 解析 JSON 响应
+    let parsed
+    try {
+      const jsonMatch = content.match(/\{[\s\S]*\}/)
+      if (!jsonMatch) throw new Error('AI 返回格式错误：未找到 JSON')
+      parsed = JSON.parse(jsonMatch[0])
+    } catch (parseErr) {
+      console.error('[/ai/generate-exam] JSON 解析失败:', parseErr.message)
+      return res.status(500).json({
+        error: 'AI 返回格式异常，请重试',
+        detail: parseErr.message,
+      })
+    }
+
+    if (!parsed || !Array.isArray(parsed.questions)) {
+      return res.status(500).json({
+        error: 'AI 返回数据格式无效：缺少 questions 数组',
+        raw: parsed,
+      })
+    }
+
+    // 字段校验 + 补全
+    const questions = parsed.questions.map((q, idx) => {
+      const questionType = q.questionType || 'choice'
+      return {
+        index: q.index || idx + 1,
+        questionType,
+        questionText: q.questionText || '',
+        options: Array.isArray(q.options) ? q.options : (questionType === 'choice' ? [] : []),
+        correctAnswer: q.correctAnswer || '',
+        explanation: q.explanation || '',
+        tags: Array.isArray(q.tags) ? q.tags.slice(0, 5) : [],
+        difficulty: ['easy', 'medium', 'hard'].includes(q.difficulty) ? q.difficulty : 'medium',
+        sourceType: ['original', 'variant', 'new', 'comprehensive'].includes(q.sourceType) ? q.sourceType : 'new',
+        sourceWrongAnswerId: q.sourceWrongAnswerId || null,
+        points: typeof q.points === 'number' ? q.points : (questionType === 'essay' ? 15 : 10),
+      }
+    })
+
+    // 统计 sourceConfig
+    const sourceConfig = {
+      original: questions.filter(q => q.sourceType === 'original').length,
+      variant: questions.filter(q => q.sourceType === 'variant').length,
+      new: questions.filter(q => q.sourceType === 'new').length,
+      comprehensive: questions.filter(q => q.sourceType === 'comprehensive').length,
+      total: questions.length,
+    }
+
+    console.log(`[/ai/generate-exam] 生成完成：${questions.length} 题`, sourceConfig)
+
+    res.json({
+      success: true,
+      data: { questions, sourceConfig },
+    })
+  } catch (err) {
+    console.error('[/ai/generate-exam]', err.message)
+    if (err.message?.includes('timeout') || err.message?.includes('超时')) {
+      return res.status(504).json({ error: 'AI 生成超时，请减少题目数量后重试' })
+    }
+    res.status(500).json({ error: '生成试卷失败：' + (err.message || '未知错误') })
+  }
+})
+
+// ==================== 试卷批改（解答题 AI 评分）====================
+router.post('/ai/grade-exam', async (req, res) => {
+  const { questions, answers } = req.body
+
+  // 参数校验
+  if (!questions || !Array.isArray(questions) || questions.length === 0) {
+    return res.status(400).json({ error: '题目列表不能为空' })
+  }
+  if (!answers || typeof answers !== 'object') {
+    return res.status(400).json({ error: '答案数据不能为空' })
+  }
+
+  try {
+    const { getGradeExamPrompt } = require('../utils/examPrompts.js')
+    const { systemPrompt, userPrompt } = getGradeExamPrompt(questions, answers)
+
+    console.log(`[/ai/grade-exam] 开始批改：${questions.length} 道解答题`)
+
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ]
+
+    const content = await callDeepSeekWithDedupe(messages, {
+      max_tokens: 16384,
+      temperature: 0.3,
+    })
+
+    // 解析 JSON 响应
+    let parsed
+    try {
+      const jsonMatch = content.match(/\{[\s\S]*\}/)
+      if (!jsonMatch) throw new Error('AI 返回格式错误：未找到 JSON')
+      parsed = JSON.parse(jsonMatch[0])
+    } catch (parseErr) {
+      console.error('[/ai/grade-exam] JSON 解析失败:', parseErr.message)
+      return res.status(500).json({
+        error: 'AI 返回格式异常，请重试',
+        detail: parseErr.message,
+      })
+    }
+
+    if (!parsed || !Array.isArray(parsed.gradedResults)) {
+      return res.status(500).json({
+        error: 'AI 返回数据格式无效：缺少 gradedResults 数组',
+        raw: parsed,
+      })
+    }
+
+    // 字段校验 + 补全
+    const gradedResults = parsed.gradedResults.map((gr, idx) => {
+      const question = questions.find(q => q.index === gr.questionIndex) || questions[idx]
+      const maxPoints = question?.points || 10
+      const score = Math.min(Math.max(gr.score || 0, 0), maxPoints)
+      return {
+        questionIndex: gr.questionIndex || (question?.index || idx + 1),
+        isCorrect: gr.isCorrect ?? (score / maxPoints >= 0.8),
+        score,
+        aiFeedback: gr.aiFeedback || '',
+      }
+    })
+
+    const totalScore = gradedResults.reduce((sum, gr) => sum + (gr.score || 0), 0)
+
+    console.log(`[/ai/grade-exam] 批改完成：总分 ${totalScore}`)
+
+    res.json({
+      success: true,
+      data: { gradedResults, totalScore },
+    })
+  } catch (err) {
+    console.error('[/ai/grade-exam]', err.message)
+    if (err.message?.includes('timeout') || err.message?.includes('超时')) {
+      return res.status(504).json({ error: 'AI 批改超时，请稍后重试' })
+    }
+    res.status(500).json({ error: '批改试卷失败：' + (err.message || '未知错误') })
+  }
+})
+
+// ==================== 健康检查：验证 DeepSeek API Key 是否有效 ====================
+router.get('/ai/health', async (req, res) => {
+  try {
+    const content = await callDeepSeekWithDedupe(
+      [{ role: 'user', content: '回复"OK"' }],
+      { temperature: 0, max_tokens: 10, timeout: 10000 }
+    )
+    res.json({ success: true, message: 'DeepSeek API 连接正常', test: content.substring(0, 20) })
+  } catch (err) {
+    const status = err.response?.status || 500
+    res.status(status).json({
+      success: false,
+      message: 'DeepSeek API 连接失败',
+      error: status === 401
+        ? 'API Key 无效或已过期，请更新 backend/.env 中的 Key'
+        : (err.message || '未知错误'),
+      hint: status === 401 ? '请检查 DEEPSEEK_API_KEY_1 是否正确' : undefined,
+    })
+  }
+})
+
+// ==================== Phase 4: AI 周报元认知洞察 ====================
+router.post('/ai/weekly-insight', lightLimiter, async (req, res) => {
+  try {
+    const { studyData, weekStart } = req.body
+    if (!studyData) return res.status(400).json({ error: '缺少学习数据' })
+
+    const cacheKey = `wi-${weekStart || new Date().toISOString().split('T')[0]}`
+    const cached = aiCache.get(cacheKey)?.response
+    if (cached) return res.json({ insight: cached, cached: true })
+
+    const systemPrompt = `你是一位资深学习教练。根据学生的学习数据，生成200字以内的个性化元认知洞察。
+格式：指出最高效时段、分析错题归因模式并给1条建议、用具体数字鼓励、以一句激励的话结尾。直接返回文本。`
+    const insight = await callDeepSeek(systemPrompt, JSON.stringify(studyData).substring(0, 3000), { maxTokens: 400 })
+    aiCache.set(cacheKey, { response: insight, timestamp: Date.now() })
+    res.json({ insight })
+  } catch (err) {
+    console.error('[weekly-insight] 失败:', err.message)
+    res.json({ insight: '本周数据尚在分析中。每一天的积累都在塑造更好的你！✨' })
+  }
+})
+
+module.exports = router

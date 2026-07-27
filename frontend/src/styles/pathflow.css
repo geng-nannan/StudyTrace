@@ -1,0 +1,94 @@
+/* PathFlow 专用样式 */
+
+/* ZPD node gold pulse animation */
+@keyframes pulse-gold {
+  0%, 100% {
+    filter: drop-shadow(0 0 4px rgba(245, 158, 11, 0.4));
+  }
+  50% {
+    filter: drop-shadow(0 0 12px rgba(245, 158, 11, 0.8));
+  }
+}
+
+.animate-pulse-gold {
+  animation: pulse-gold 2s ease-in-out infinite;
+}
+
+/* Flow score color gradient */
+.flow-score-high {
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+}
+
+.flow-score-medium {
+  background: linear-gradient(135deg, #3b82f6, #6366f1);
+}
+
+.flow-score-low {
+  background: linear-gradient(135deg, #f59e0b, #ef4444);
+}
+
+/* Fade-in animation */
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+  animation: fade-in 0.3s ease-out;
+}
+
+/* Slide-down for undo bar */
+@keyframes slide-down {
+  from { transform: translateY(-100%); }
+  to { transform: translateY(0); }
+}
+
+.animate-slide-down {
+  animation: slide-down 0.25s ease-out;
+}
+
+/* Focus mode minimal UI fade */
+.focus-fade-out {
+  opacity: 0;
+  transition: opacity 1.5s ease;
+}
+
+.focus-fade-in {
+  opacity: 1;
+  transition: opacity 0.3s ease;
+}
+
+/* DAG node hover effects */
+.dag-node:hover {
+  filter: brightness(1.1) drop-shadow(0 4px 6px rgba(0, 0, 0, 0.1));
+}
+
+/* Path recommendation card hover */
+.path-card {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.path-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.1);
+}
+
+/* Responsive: sidebar on mobile */
+@media (max-width: 768px) {
+  .dag-panel {
+    flex-direction: column;
+  }
+  .dag-panel > * {
+    width: 100%;
+  }
+}
+
+/* Focus timer glow */
+.timer-glow {
+  filter: drop-shadow(0 0 12px rgba(59, 130, 246, 0.5));
+}
+
+/* Energy bar gradient */
+.energy-bar {
+  background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e);
+}

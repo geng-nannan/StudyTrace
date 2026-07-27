@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+*.log
+.DS_Store
+# --- Phase 0 additions ---
+coverage/
+node_modules.windows-bak/
+.env.local
+.env.*.local
+.claude/context-snapshots/
