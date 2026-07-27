@@ -44,25 +44,25 @@ export default memo(function Dashboard() {
 
   // Resolve next action
   const [action, setAction] = useState(null)
+  const prevActionRef = useRef(null)
   useEffect(() => {
-    // Track previous action type to detect completion
-    setAction(prev => {
-      const next = resolveNextAction({
-        notes,
-        wrongAnswers,
-        flashcards,
-        graphNodes,
-        studyTasks,
-        exams,
-        reviewQueue: queueItems,
-      })
-      // If top action changed, user may have completed something
-      if (prev && prev.type !== next.type && prev.priority >= 1 && prev.priority <= 7) {
-        setJustCompleted(true)
-        setTimeout(() => setJustCompleted(false), 3000)
-      }
-      return next
+    const next = resolveNextAction({
+      notes,
+      wrongAnswers,
+      flashcards,
+      graphNodes,
+      studyTasks,
+      exams,
+      reviewQueue: queueItems,
     })
+    const prev = prevActionRef.current
+    prevActionRef.current = next
+    // If top action changed, user may have completed something
+    if (prev && next && prev.type !== next.type && prev.priority >= 1 && prev.priority <= 7) {
+      setJustCompleted(true)
+      setTimeout(() => setJustCompleted(false), 3000)
+    }
+    setAction(next)
   }, [notes, wrongAnswers, flashcards, graphNodes, studyTasks, exams, queueItems])
 
   const totalQueue = queueItems.length
