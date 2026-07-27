@@ -68,11 +68,6 @@ export const ADAPTIVE_CONFIG = {
   /** 后端 API 基础路径 */
   API_BASE: '/api',
 
-  /** Worker 文件路径 */
-  WORKERS: {
-    BKT: '/src/workers/bkt.worker.js',
-    ZPD: '/src/workers/zpd.worker.js',
-  },
 }
 
 export default ADAPTIVE_CONFIG
