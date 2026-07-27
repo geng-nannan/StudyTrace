@@ -6,7 +6,8 @@
     "dev:frontend": "cd frontend && npm run dev",
     "dev:backend": "cd backend && npm run dev",
     "build": "cd frontend && npm run build",
-    "install:all": "cd frontend && npm install && cd ../backend && npm install"
+    "install:all": "cd frontend && npm install && cd ../backend && npm install",
+    "verify": "cd frontend && npx vitest run && npm run build && cd ../backend && find src -name '*.js' -exec node --check {} +"
   },
   "devDependencies": {
     "concurrently": "^8.2.2"
