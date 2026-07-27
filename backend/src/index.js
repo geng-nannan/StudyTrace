@@ -123,6 +123,9 @@ app.use('/api/flow-sessions', adaptiveLimiter)
 app.use('/api/energy-profile', adaptiveLimiter)
 app.use('/api', require('./routes/adaptive.js'))
 
+// Obsidian vault 本地笔记（读写 .md 文件）
+app.use('/api/local-notes', require('./routes/local-notes.js'))
+
 // ==================== 404 处理 ====================
 app.use((_req, res) => {
   res.status(404).json({ error: '接口不存在' })

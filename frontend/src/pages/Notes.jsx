@@ -90,6 +90,23 @@ export default function Notes() {
   const globalTags = useStore((s) => s.globalTags)
   const graphNodes = useStore((s) => s.graphNodes)
 
+  // Obsidian 本地文件模式
+  const [localMode, setLocalMode] = useState(false)
+  const [localNotes, setLocalNotes] = useState([])
+  const API = '/api/local-notes'
+
+  const fetchLocalNotes = useCallback(async () => {
+    try {
+      const res = await fetch(API)
+      const json = await res.json()
+      if (json.success) setLocalNotes(json.data)
+    } catch {}
+  }, [])
+
+  useEffect(() => {
+    if (localMode) fetchLocalNotes()
+  }, [localMode, fetchLocalNotes])
+
   const [search, setSearch] = useState('')
   const [selectedTag, setSelectedTag] = useState('')
   const [editingNote, setEditingNote] = useState(null)
@@ -201,12 +218,13 @@ export default function Notes() {
   useEffect(() => {
     if (urlNoteId && urlNoteId !== lastUrlNoteId.current) {
       lastUrlNoteId.current = urlNoteId
-      const note = notes.find(n => n.id === urlNoteId)
+      const source = localMode ? localNotes : notes
+      const note = source.find(n => n.id === urlNoteId)
       if (note) {
         openEdit(note)
       }
     }
-  }, [urlNoteId, notes])
+  }, [urlNoteId, notes, localNotes, localMode])
 
   // 加载知识体系数据
   useEffect(() => {
@@ -235,7 +253,8 @@ export default function Notes() {
   }, [])
 
   const filteredNotes = useMemo(() => {
-    let result = [...notes].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
+    const source = localMode ? localNotes : notes
+    let result = [...source].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
     if (search.trim()) {
       const q = search.toLowerCase()
       result = result.filter(n => n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q))
@@ -434,6 +453,14 @@ export default function Notes() {
               {lastSaved && !hasUnsavedChanges && <span className="text-green-500">✓ 已保存</span>}
             </span>
           )}
+          <button
+            onClick={() => setLocalMode(!localMode)}
+            className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${
+              localMode ? 'bg-amber-100 text-amber-700 border-amber-300' : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50'
+            }`}
+          >
+            {localMode ? '📁 本地文件' : '💾 云端笔记'}
+          </button>
           <button onClick={openNew}
             className="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors font-medium text-sm">
             ＋ 新建
