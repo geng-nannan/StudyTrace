@@ -394,7 +394,7 @@ export default function Notes() {
                 <div className="flex gap-1.5 pt-1">
                   <button onClick={() => navigate('/flashcards')} className="px-2 py-1 rounded text-xs bg-green-50 text-green-600 hover:bg-green-100 transition-colors">🃏 闪卡</button>
                   <button onClick={() => navigate('/review')} className="px-2 py-1 rounded text-xs bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors">📖 复习</button>
-                  <button onClick={() => navigate('/graph')} className="px-2 py-1 rounded text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors">🕸️ 图谱</button>
+                  <button onClick={() => navigate('/adaptive-path')} className="px-2 py-1 rounded text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors">🕸️ 图谱</button>
                   <button onClick={() => navigate('/feynman')} className="px-2 py-1 rounded text-xs bg-violet-50 text-violet-600 hover:bg-violet-100 transition-colors">🎓 费曼</button>
                 </div>
               </div>
@@ -424,7 +424,7 @@ export default function Notes() {
                                 { icon: '🗑️', label: '删除', onClick: () => handleDelete(note.id, note.title) },
                                 { icon: '📋', label: '复制内容', onClick: () => { navigator.clipboard.writeText(note.content); toast.success('已复制到剪贴板') } },
                                 { icon: '🃏', label: '生成闪卡', onClick: () => handleGenerate(note.id) },
-                                { icon: '🕸️', label: '查看知识图谱', onClick: () => navigate('/graph') },
+                                { icon: '🕸️', label: '查看知识图谱', onClick: () => navigate('/adaptive-path') },
                               ]
                             })
                           }}
@@ -587,7 +587,7 @@ export default function Notes() {
                       sourceType="note"
                       sourceId={editingNote.id}
                       onNavigate={(type, id) => {
-                        const navMap = { notes: '/notes', flashcards: '/flashcards', nodes: '/graph', feynman: '/feynman', reflections: '/reflections' }
+                        const navMap = { notes: '/notes', flashcards: '/flashcards', nodes: '/adaptive-path', feynman: '/feynman', reflections: '/reflections' }
                         if (type === 'notes') navigate(`/notes/${id}`)
                         else if (navMap[type]) navigate(navMap[type])
                       }}

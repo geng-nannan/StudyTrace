@@ -24,7 +24,7 @@ function buildPageContext(location, store) {
     ctx.page = '复习'
     const due = store.getDueFlashcards ? store.getDueFlashcards().length : 0
     ctx.hint = `今日待复习 ${due} 张闪卡`
-  } else if (path === '/graph') {
+  } else if (path === '/graph' || path === '/adaptive-path') {
     ctx.page = '知识图谱'
     ctx.hint = `共有 ${store.graphNodes.length} 个知识节点`
   } else if (path === '/feynman') {

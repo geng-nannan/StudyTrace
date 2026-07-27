@@ -10,7 +10,6 @@ const Dashboard = () => <Suspense fallback={<LoadingSpinner />}><PageTransition>
 const Notes = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><LazyNotes /></PageTransition></Suspense>
 const Flashcards = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyFlashcards /></ErrorBoundary></PageTransition></Suspense>
 const Review = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyReview /></ErrorBoundary></PageTransition></Suspense>
-const KnowledgeGraph = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyKnowledgeGraph /></ErrorBoundary></PageTransition></Suspense>
 const Settings = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazySettings /></ErrorBoundary></PageTransition></Suspense>
 const Achievements = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyAchievements /></ErrorBoundary></PageTransition></Suspense>
 const Reflections = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyReflections /></ErrorBoundary></PageTransition></Suspense>
@@ -39,7 +38,6 @@ const LazyAuth = lazy(() => import('./pages/Auth.jsx'))
 const LazyNotes = lazy(() => import('./pages/Notes.jsx'))
 const LazyFlashcards = lazy(() => import('./pages/Flashcards.jsx'))
 const LazyReview = lazy(() => import('./pages/Review.jsx'))
-const LazyKnowledgeGraph = lazy(() => import('./pages/KnowledgeGraph.jsx'))
 const LazySettings = lazy(() => import('./pages/Settings.jsx'))
 const LazyAchievements = lazy(() => import('./pages/Achievements.jsx'))
 const LazyReflections = lazy(() => import('./pages/Reflections.jsx'))
@@ -75,7 +73,6 @@ function App() {
           <Route path="flashcards" element={<Flashcards />} />
           <Route path="review" element={<Review />} />
           <Route path="graph" element={<Navigate to="/adaptive-path" replace />} />
-          <Route path="knowledge-graph" element={<Navigate to="/adaptive-path" replace />} />
           <Route path="settings" element={<Settings />} />
           <Route path="achievements" element={<Achievements />} />
           <Route path="reflections" element={<Reflections />} />

@@ -431,14 +431,14 @@ function ExamCard({ exam, onEdit, onDelete }) {
       items.push({ label: '刷闪卡强化记忆', icon: '🃏', link: '/flashcards' })
       items.push({ label: '做模拟题/真题', icon: '📋', link: null })
     } else if (days <= 7) {
-      items.push({ label: '整理知识框架到图谱', icon: '🕸️', link: '/graph' })
+      items.push({ label: '整理知识框架到图谱', icon: '🕸️', link: '/adaptive-path' })
       items.push({ label: '用费曼学习法攻克难点', icon: '🎓', link: '/feynman' })
       items.push({ label: '开始复习闪卡', icon: '🃏', link: '/flashcards' })
       items.push({ label: '记录学习反思', icon: '💭', link: '/reflections' })
     } else if (days <= 14) {
       items.push({ label: '制定复习计划', icon: '📋', link: null })
       items.push({ label: '开始整理笔记', icon: '📝', link: '/notes' })
-      items.push({ label: '构建知识图谱', icon: '🕸️', link: '/graph' })
+      items.push({ label: '构建知识图谱', icon: '🕸️', link: '/adaptive-path' })
     }
     return items
   }, [days, isPast])
@@ -528,7 +528,7 @@ function ExamCard({ exam, onEdit, onDelete }) {
               <button onClick={() => navigate('/notes')} className="px-2.5 py-1 rounded text-xs bg-amber-50 text-amber-600 hover:bg-amber-100 transition-colors">📝 笔记</button>
               <button onClick={() => navigate('/flashcards')} className="px-2.5 py-1 rounded text-xs bg-green-50 text-green-600 hover:bg-green-100 transition-colors">🃏 闪卡</button>
               <button onClick={() => navigate('/review')} className="px-2.5 py-1 rounded text-xs bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors">📖 复习</button>
-              <button onClick={() => navigate('/graph')} className="px-2.5 py-1 rounded text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors">🕸️ 图谱</button>
+              <button onClick={() => navigate('/adaptive-path')} className="px-2.5 py-1 rounded text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors">🕸️ 图谱</button>
             </div>
           )}
         </div>

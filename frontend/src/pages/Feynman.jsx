@@ -579,7 +579,7 @@ export default function Feynman() {
                       </div>
                       {selectedNodeId && (
                         <button
-                          onClick={() => navigate('/graph')}
+                          onClick={() => navigate('/adaptive-path')}
                           className="text-xs text-violet-500 hover:text-violet-700 underline mt-1 inline-block"
                         >
                           在知识图谱中查看 →

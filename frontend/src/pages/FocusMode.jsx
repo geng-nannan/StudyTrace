@@ -717,7 +717,7 @@ export default function FocusMode() {
                   <button onClick={() => navigate('/notes')} className="px-3 py-2 rounded-lg text-sm bg-amber-50 text-amber-600 hover:bg-amber-100 transition-colors text-left">📝 笔记</button>
                   <button onClick={() => navigate('/flashcards')} className="px-3 py-2 rounded-lg text-sm bg-green-50 text-green-600 hover:bg-green-100 transition-colors text-left">🃏 闪卡</button>
                   <button onClick={() => navigate('/review')} className="px-3 py-2 rounded-lg text-sm bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors text-left">📖 复习</button>
-                  <button onClick={() => navigate('/graph')} className="px-3 py-2 rounded-lg text-sm bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors text-left">🕸️ 图谱</button>
+                  <button onClick={() => navigate('/adaptive-path')} className="px-3 py-2 rounded-lg text-sm bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors text-left">🕸️ 图谱</button>
                 </div>
               </div>
             </div>

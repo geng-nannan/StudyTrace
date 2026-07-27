@@ -277,7 +277,7 @@ export default function Flashcards() {
                 <div className="flex gap-1.5">
                   <button onClick={() => navigate('/notes')} className="px-2 py-1 rounded text-xs bg-amber-50 text-amber-600 hover:bg-amber-100 transition-colors">📝 笔记</button>
                   <button onClick={() => navigate('/review')} className="px-2 py-1 rounded text-xs bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors">📖 复习</button>
-                  <button onClick={() => navigate('/graph')} className="px-2 py-1 rounded text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors">🕸️ 图谱</button>
+                  <button onClick={() => navigate('/adaptive-path')} className="px-2 py-1 rounded text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors">🕸️ 图谱</button>
                   <button onClick={() => navigate('/feynman')} className="px-2 py-1 rounded text-xs bg-violet-50 text-violet-600 hover:bg-violet-100 transition-colors">🎓 费曼</button>
                 </div>
               </div>

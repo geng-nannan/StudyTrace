@@ -258,7 +258,7 @@ export default function ExamResult() {
       {/* 底部操作 */}
       <div className="flex items-center justify-center gap-4 mb-10">
         <button
-          onClick={() => navigate('/graph')}
+          onClick={() => navigate('/adaptive-path')}
           className="px-6 py-2.5 bg-white text-gray-600 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors"
         >
           🕸️ 查看知识图谱
