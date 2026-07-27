@@ -75,7 +75,7 @@ export const createExamPaperSlice = (set, get) => ({
       name: data.name || `${PAPER_TYPE_LABELS[data.paperType] || '试卷'} - ${new Date().toLocaleDateString('zh-CN')}`,
       paperType: data.paperType || 'basic',
       subject: data.subject || '',
-      questions: data.questions || [],
+      questions: (data.questions || []).map(q => ({ ...q, knowledgePointIds: q.knowledgePointIds || [] })),
       answers: data.answers || {},
       score: data.score ?? null,
       totalScore: data.totalScore || 0,

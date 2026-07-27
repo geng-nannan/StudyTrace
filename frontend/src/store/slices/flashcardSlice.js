@@ -28,6 +28,7 @@ export const createFlashcardSlice = (set, get) => ({
       back: cardData.back,
       noteId: cardData.noteId || null,
       tags: cardData.tags || [],
+      knowledgePointIds: cardData.knowledgePointIds || [],
       nextReviewDate: new Date().toISOString(),
       intervalLevel: 0,
       correctCount: 0,

@@ -5,6 +5,7 @@
  */
 import { db } from './db.js'
 import { STORAGE_KEYS } from '../utils/storage.js'
+import { generateId } from '../utils/id.js'
 
 /** 迁移标记 key（localStorage） */
 const MIGRATION_FLAG_KEY = 'studytrace_migrated_to_idb'
@@ -315,6 +316,125 @@ export async function migrateAllData() {
     console.log(`[Migration] 迁移完成：${result.tablesMigrated} 个表，${result.errors.length} 个错误`)
   } else {
     console.warn('[Migration] 迁移部分失败，localStorage 数据保留不删除')
+  }
+
+  return result
+}
+
+/**
+ * v7 知识模型迁移：从 wrongAnswers / examPapers 提取科目，创建 Subject 记录，
+ * 标记 graphNodes "待整理"（当标签匹配科目名时），创建 contentLinks 推断关联
+ * 幂等、安全、不自动绑定未确认的关系
+ * @returns {Object} 迁移结果 { success, subjectsCreated, nodesTagged, contentLinksCreated, errors }
+ */
+export async function migrateV7KnowledgeModel() {
+  const currentVersion = localStorage.getItem(MIGRATION_VERSION_KEY)
+  if (currentVersion && parseInt(currentVersion, 10) >= 7) {
+    return { success: true, subjectsCreated: 0, nodesTagged: 0, contentLinksCreated: 0, errors: [], message: 'Already migrated to v7' }
+  }
+
+  const result = { success: true, subjectsCreated: 0, nodesTagged: 0, contentLinksCreated: 0, errors: [] }
+
+  try {
+    // ── a. 从 wrongAnswers 和 examPapers 收集科目名 ──
+    const subjectSet = new Set()
+
+    try {
+      const wrongAnswers = await db.wrongAnswers.toArray()
+      wrongAnswers.forEach(wa => {
+        if (wa.subject && typeof wa.subject === 'string') {
+          subjectSet.add(wa.subject.trim())
+        }
+      })
+    } catch (err) {
+      result.errors.push({ source: 'wrongAnswers', error: err.message })
+      console.warn('[Migration v7] 读取 wrongAnswers 失败:', err.message)
+    }
+
+    try {
+      const examPapers = await db.examPapers.toArray()
+      examPapers.forEach(ep => {
+        if (ep.subject && typeof ep.subject === 'string') {
+          subjectSet.add(ep.subject.trim())
+        }
+      })
+    } catch (err) {
+      result.errors.push({ source: 'examPapers', error: err.message })
+      console.warn('[Migration v7] 读取 examPapers 失败:', err.message)
+    }
+
+    // ── b. 为每个唯一科目创建 Subject 记录（不重复） ──
+    for (const subjectName of subjectSet) {
+      try {
+        const existing = await db.subjects.where('name').equals(subjectName).first()
+        if (!existing) {
+          await db.subjects.add({ id: generateId(), name: subjectName })
+          result.subjectsCreated++
+        }
+      } catch (err) {
+        result.errors.push({ subject: subjectName, error: err.message })
+        console.warn(`[Migration v7] 创建科目「${subjectName}」失败:`, err.message)
+      }
+    }
+
+    // ── c. graphNodes 标签匹配科目名 → 标记"待整理" ──
+    try {
+      const graphNodes = await db.graphNodes.toArray()
+      const subjectArray = [...subjectSet]
+      for (const node of graphNodes) {
+        const nodeTags = node.tags || []
+        const matched = nodeTags.some(tag => subjectArray.includes(tag))
+        if (matched && !nodeTags.includes('待整理')) {
+          await db.graphNodes.update(node.id, { tags: [...nodeTags, '待整理'] })
+          result.nodesTagged++
+        }
+      }
+    } catch (err) {
+      result.errors.push({ source: 'graphNodes', error: err.message })
+      console.warn('[Migration v7] 处理 graphNodes 失败:', err.message)
+    }
+
+    // ── d. 创建 contentLinks（仅对确定的关系：wrongAnswer → subject） ──
+    try {
+      const allSubjects = await db.subjects.toArray()
+      const subjectMap = new Map(allSubjects.map(s => [s.name, s.id]))
+
+      const wrongAnswers = await db.wrongAnswers.toArray()
+      for (const wa of wrongAnswers) {
+        const subjectId = wa.subject ? subjectMap.get(wa.subject.trim()) : null
+        if (!subjectId || !wa.id) continue
+
+        // 检查是否已存在同类链接（避免重复）
+        const existing = await db.contentLinks
+          .where('sourceType').equals('wrongAnswer')
+          .filter(link => link.sourceId === wa.id && link.targetType === 'subject' && link.targetId === subjectId && link.linkType === 'belongs_to')
+          .first()
+
+        if (!existing) {
+          await db.contentLinks.add({
+            id: generateId(),
+            sourceType: 'wrongAnswer',
+            sourceId: wa.id,
+            targetType: 'subject',
+            targetId: subjectId,
+            linkType: 'belongs_to',
+          })
+          result.contentLinksCreated++
+        }
+      }
+    } catch (err) {
+      result.errors.push({ source: 'contentLinks', error: err.message })
+      console.warn('[Migration v7] 创建 contentLinks 失败:', err.message)
+    }
+
+    // ── e. 设置迁移版本 ──
+    localStorage.setItem(MIGRATION_VERSION_KEY, '7')
+
+    console.log(`[Migration v7] 完成：${result.subjectsCreated} 科目，${result.nodesTagged} 待整理标记，${result.contentLinksCreated} 链接`)
+  } catch (err) {
+    result.success = false
+    result.errors.push({ global: err.message })
+    console.error('[Migration v7] 迁移失败:', err.message)
   }
 
   return result

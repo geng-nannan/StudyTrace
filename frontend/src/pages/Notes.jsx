@@ -9,6 +9,7 @@ import SplitPane from '../components/SplitPane.jsx'
 import GlobalTagSelector from '../components/tags/GlobalTagSelector.jsx'
 import CycleProgressBar from '../components/cycle/CycleProgressBar.jsx'
 import RelatedContentCard from '../components/related/RelatedContentCard.jsx'
+import { db } from '../db/db.js'
 
 const NOTE_TEMPLATES = [
   {
@@ -86,6 +87,7 @@ export default function Notes() {
   const getNoteCycleProgress = useStore((s) => s.getNoteCycleProgress)
   const skipCycleStep = useStore((s) => s.skipCycleStep)
   const globalTags = useStore((s) => s.globalTags)
+  const graphNodes = useStore((s) => s.graphNodes)
 
   const [search, setSearch] = useState('')
   const [selectedTag, setSelectedTag] = useState('')
@@ -106,6 +108,17 @@ export default function Notes() {
   const { contextMenu, showContextMenu, hideContextMenu } = useContextMenu()
   // ==================== 互联升级新增 ====================
   const [activeCycleId, setActiveCycleId] = useState(null)
+
+  // ==================== 知识体系侧栏 ====================
+  const [showKnowledgeSidebar, setShowKnowledgeSidebar] = useState(false)
+  const [knowledgeSubjects, setKnowledgeSubjects] = useState([])
+  const [knowledgeCourses, setKnowledgeCourses] = useState([])
+  const [knowledgeChapters, setKnowledgeChapters] = useState([])
+  const [expandedSubjects, setExpandedSubjects] = useState(new Set())
+  const [expandedCourses, setExpandedCourses] = useState(new Set())
+  const [expandedChapters, setExpandedChapters] = useState(new Set())
+  const [knowledgeFilter, setKnowledgeFilter] = useState(null)
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
 
   // 自动保存：根据设置间隔防抖
   useEffect(() => {
@@ -186,6 +199,32 @@ export default function Notes() {
     }
   }, [urlNoteId, notes])
 
+  // 加载知识体系数据
+  useEffect(() => {
+    const loadKnowledgeData = async () => {
+      try {
+        const [subjects, courses, chapters] = await Promise.all([
+          db.subjects.toArray(),
+          db.courses.toArray(),
+          db.chapters.toArray(),
+        ])
+        setKnowledgeSubjects(subjects)
+        setKnowledgeCourses(courses)
+        setKnowledgeChapters(chapters)
+      } catch (err) {
+        console.warn('[Notes] 加载知识体系失败:', err)
+      }
+    }
+    loadKnowledgeData()
+  }, [])
+
+  // 移动端检测
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768)
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
+
   const filteredNotes = useMemo(() => {
     let result = [...notes].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
     if (search.trim()) {
@@ -195,8 +234,32 @@ export default function Notes() {
     if (selectedTag) {
       result = result.filter(n => (n.tags || []).includes(selectedTag))
     }
+    if (knowledgeFilter) {
+      let targetIds = new Set()
+      if (knowledgeFilter.type === 'subject') {
+        const cIds = knowledgeCourses.filter(c => c.subjectId === knowledgeFilter.id).map(c => c.id)
+        const chIds = knowledgeChapters.filter(ch => cIds.includes(ch.courseId)).map(ch => ch.id)
+        graphNodes.forEach(n => {
+          if (n.subjectId === knowledgeFilter.id || chIds.includes(n.chapterId)) targetIds.add(n.id)
+        })
+      } else if (knowledgeFilter.type === 'course') {
+        const chIds = knowledgeChapters.filter(ch => ch.courseId === knowledgeFilter.id).map(ch => ch.id)
+        graphNodes.forEach(n => {
+          if (n.courseId === knowledgeFilter.id || chIds.includes(n.chapterId)) targetIds.add(n.id)
+        })
+      } else if (knowledgeFilter.type === 'chapter') {
+        graphNodes.forEach(n => { if (n.chapterId === knowledgeFilter.id) targetIds.add(n.id) })
+      } else if (knowledgeFilter.type === 'knowledgePoint') {
+        targetIds.add(knowledgeFilter.id)
+      }
+      if (targetIds.size > 0) {
+        result = result.filter(n => (n.knowledgePointIds || []).some(kpId => targetIds.has(kpId)))
+      } else {
+        result = []
+      }
+    }
     return result
-  }, [notes, search, selectedTag])
+  }, [notes, search, selectedTag, knowledgeFilter, knowledgeCourses, knowledgeChapters, graphNodes])
 
   const openNew = () => {
     setEditingNote(null)
@@ -376,6 +439,24 @@ export default function Notes() {
             <div className="h-full flex flex-col bg-white border-r border-gray-200">
               {/* 搜索和过滤（固定区） */}
               <div className="p-4 pb-2 flex-shrink-0 space-y-2">
+                {/* 知识体系切换 */}
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setShowKnowledgeSidebar(!showKnowledgeSidebar)}
+                    className={`flex items-center gap-1 text-xs font-medium px-2 py-1 rounded-lg transition-colors ${
+                      showKnowledgeSidebar ? 'bg-primary/10 text-primary' : 'text-gray-500 hover:bg-gray-100'
+                    }`}
+                  >
+                    <span className="text-sm">{showKnowledgeSidebar ? '◀' : '▶'}</span>
+                    知识体系
+                  </button>
+                  {knowledgeFilter && (
+                    <span className="text-xs text-primary bg-primary/5 px-2 py-0.5 rounded-full flex items-center gap-1 truncate max-w-[180px]">
+                      <span className="truncate">{knowledgeFilter.name}</span>
+                      <button onClick={() => setKnowledgeFilter(null)} className="hover:text-primary/70 shrink-0">&times;</button>
+                    </span>
+                  )}
+                </div>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">🔍</span>
                   <input type="text" placeholder="搜索笔记标题或内容..." value={search} onChange={e => setSearch(e.target.value)}
@@ -399,59 +480,146 @@ export default function Notes() {
                 </div>
               </div>
 
-              {/* 笔记列表（可滚动区） */}
-              <div className="flex-1 overflow-y-auto px-4 pb-4">
-                {filteredNotes.length === 0 ? (
-                  <div className="text-center text-gray-400 py-12">
-                    <p className="text-3xl mb-2">📝</p>
-                    <p className="text-sm">{search || selectedTag ? '没有找到匹配的笔记' : '还没有笔记'}</p>
-                  </div>
-                ) : (
-                  <div className="space-y-1">
-                    {filteredNotes.map(note => {
-                      const isActive = editingNote?.id === note.id
-                      return (
-                        <div
-                          key={note.id}
-                          onClick={() => openEdit(note)}
-                          onContextMenu={(e) => {
-                            e.preventDefault()
-                            showContextMenu({
-                              x: e.clientX,
-                              y: e.clientY,
-                              items: [
-                                { icon: '✏️', label: '编辑', onClick: () => openEdit(note) },
-                                { icon: '🗑️', label: '删除', onClick: () => handleDelete(note.id, note.title) },
-                                { icon: '📋', label: '复制内容', onClick: () => { navigator.clipboard.writeText(note.content); toast.success('已复制到剪贴板') } },
-                                { icon: '🃏', label: '生成闪卡', onClick: () => handleGenerate(note.id) },
-                                { icon: '🕸️', label: '查看知识图谱', onClick: () => navigate('/adaptive-path') },
-                              ]
-                            })
-                          }}
-                          className={`group px-3 py-2.5 rounded-lg cursor-pointer transition-all text-sm
-                            ${isActive
-                              ? 'bg-primary/10 border border-primary/30 text-primary font-medium'
-                              : 'hover:bg-gray-50 border border-transparent text-gray-700'}
-                          `}>
-                          <div className="flex items-start justify-between gap-2">
-                            <h4 className="font-medium line-clamp-1 flex-1">{note.title || '（无标题）'}</h4>
-                            <span className="text-xs text-gray-400 shrink-0 whitespace-nowrap">
-                              {new Date(note.updatedAt).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })}
-                            </span>
-                          </div>
-                          <p className="text-xs text-gray-500 mt-1 line-clamp-2">{note.content?.slice(0, 80) || '（无内容）'}</p>
-                          {(note.tags || []).length > 0 && (
-                            <div className="flex flex-wrap gap-1 mt-1.5">
-                              {(note.tags || []).slice(0, 3).map(tag => (
-                                <span key={tag} className="text-[10px] px-1.5 py-0.5 bg-gray-100 text-gray-500 rounded-full">{tag}</span>
-                              ))}
-                            </div>
-                          )}
+              {/* 主体区域：知识侧栏 + 笔记列表 */}
+              <div className="flex-1 flex overflow-hidden relative">
+                {/* 知识体系侧栏 */}
+                {showKnowledgeSidebar && (
+                  <div className={`${isMobile ? 'absolute inset-0 z-10 bg-white' : 'w-60 flex-shrink-0 border-r border-gray-100'} overflow-y-auto`}>
+                    <div className="p-3">
+                      {isMobile && (
+                        <div className="flex items-center justify-between mb-2">
+                          <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">知识体系</h3>
+                          <button onClick={() => setShowKnowledgeSidebar(false)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
                         </div>
-                      )
-                    })}
+                      )}
+                      {!isMobile && <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">知识体系</h3>}
+                      {knowledgeSubjects.length === 0 ? (
+                        <p className="text-xs text-gray-400 py-6 text-center leading-relaxed">
+                          暂无知识体系数据<br />在知识图谱中创建知识点后，<br />可在笔记中关联知识点
+                        </p>
+                      ) : (
+                        <div className="space-y-0.5">
+                          {knowledgeSubjects.map(subj => {
+                            const subjExpanded = expandedSubjects.has(subj.id)
+                            const subjActive = knowledgeFilter?.type === 'subject' && knowledgeFilter?.id === subj.id
+                            return (
+                              <div key={subj.id}>
+                                <button
+                                  onClick={() => setExpandedSubjects(prev => { const n = new Set(prev); subjExpanded ? n.delete(subj.id) : n.add(subj.id); return n })}
+                                  onContextMenu={(e) => { e.preventDefault(); setKnowledgeFilter(subjActive ? null : { type: 'subject', id: subj.id, name: subj.name }) }}
+                                  className={`flex items-center gap-1 w-full text-left px-2 py-1.5 text-sm rounded-md hover:bg-gray-50 transition-colors ${subjActive ? 'bg-primary/5' : ''}`}
+                                >
+                                  <span className="text-gray-400 text-xs shrink-0">{subjExpanded ? '▼' : '▶'}</span>
+                                  <span className={`truncate ${subjActive ? 'text-primary font-medium' : 'text-gray-700'}`}>{subj.name}</span>
+                                </button>
+                                {subjExpanded && knowledgeCourses.filter(c => c.subjectId === subj.id).map(course => {
+                                  const courseExpanded = expandedCourses.has(course.id)
+                                  const courseActive = knowledgeFilter?.type === 'course' && knowledgeFilter?.id === course.id
+                                  return (
+                                    <div key={course.id} className="ml-3">
+                                      <button
+                                        onClick={() => setExpandedCourses(prev => { const n = new Set(prev); courseExpanded ? n.delete(course.id) : n.add(course.id); return n })}
+                                        onContextMenu={(e) => { e.preventDefault(); setKnowledgeFilter(courseActive ? null : { type: 'course', id: course.id, name: course.name }) }}
+                                        className={`flex items-center gap-1 w-full text-left px-2 py-1 text-xs rounded-md hover:bg-gray-50 transition-colors ${courseActive ? 'bg-primary/5' : ''}`}
+                                      >
+                                        <span className="text-gray-400 text-xs shrink-0">{courseExpanded ? '▼' : '▶'}</span>
+                                        <span className={`truncate ${courseActive ? 'text-primary font-medium' : 'text-gray-600'}`}>{course.name}</span>
+                                      </button>
+                                      {courseExpanded && knowledgeChapters.filter(ch => ch.courseId === course.id).map(chapter => {
+                                        const chExpanded = expandedChapters.has(chapter.id)
+                                        const chActive = knowledgeFilter?.type === 'chapter' && knowledgeFilter?.id === chapter.id
+                                        return (
+                                          <div key={chapter.id} className="ml-3">
+                                            <button
+                                              onClick={() => setExpandedChapters(prev => { const n = new Set(prev); chExpanded ? n.delete(chapter.id) : n.add(chapter.id); return n })}
+                                              onContextMenu={(e) => { e.preventDefault(); setKnowledgeFilter(chActive ? null : { type: 'chapter', id: chapter.id, name: chapter.name }) }}
+                                              className={`flex items-center gap-1 w-full text-left px-2 py-1 text-xs rounded-md hover:bg-gray-50 transition-colors ${chActive ? 'bg-primary/5' : ''}`}
+                                            >
+                                              <span className="text-gray-400 text-xs shrink-0">{chExpanded ? '▼' : '▶'}</span>
+                                              <span className={`truncate ${chActive ? 'text-primary font-medium' : 'text-gray-600'}`}>{chapter.name}</span>
+                                            </button>
+                                            {chExpanded && graphNodes.filter(n => n.chapterId === chapter.id).map(kp => {
+                                              const kpActive = knowledgeFilter?.type === 'knowledgePoint' && knowledgeFilter?.id === kp.id
+                                              return (
+                                                <button
+                                                  key={kp.id}
+                                                  onClick={() => setKnowledgeFilter(kpActive ? null : { type: 'knowledgePoint', id: kp.id, name: kp.label })}
+                                                  className={`w-full text-left px-2 py-0.5 text-xs rounded-md hover:bg-gray-50 transition-colors flex items-center gap-1 ${kpActive ? 'text-primary font-medium bg-primary/5' : 'text-gray-500'}`}
+                                                >
+                                                  <span className="text-gray-300">•</span>
+                                                  <span className="truncate">{kp.label}</span>
+                                                </button>
+                                              )
+                                            })}
+                                          </div>
+                                        )
+                                      })}
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
+
+                {/* 笔记列表（可滚动区） */}
+                <div className={`flex-1 overflow-y-auto px-4 pb-4 ${showKnowledgeSidebar && !isMobile ? 'w-[calc(100%-15rem)]' : ''}`}>
+                  {filteredNotes.length === 0 ? (
+                    <div className="text-center text-gray-400 py-12">
+                      <p className="text-3xl mb-2">📝</p>
+                      <p className="text-sm">{search || selectedTag || knowledgeFilter ? '没有找到匹配的笔记' : '还没有笔记'}</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-1">
+                      {filteredNotes.map(note => {
+                        const isActive = editingNote?.id === note.id
+                        return (
+                          <div
+                            key={note.id}
+                            onClick={() => openEdit(note)}
+                            onContextMenu={(e) => {
+                              e.preventDefault()
+                              showContextMenu({
+                                x: e.clientX,
+                                y: e.clientY,
+                                items: [
+                                  { icon: '✏️', label: '编辑', onClick: () => openEdit(note) },
+                                  { icon: '🗑️', label: '删除', onClick: () => handleDelete(note.id, note.title) },
+                                  { icon: '📋', label: '复制内容', onClick: () => { navigator.clipboard.writeText(note.content); toast.success('已复制到剪贴板') } },
+                                  { icon: '🃏', label: '生成闪卡', onClick: () => handleGenerate(note.id) },
+                                  { icon: '🕸️', label: '查看知识图谱', onClick: () => navigate('/adaptive-path') },
+                                ]
+                              })
+                            }}
+                            className={`group px-3 py-2.5 rounded-lg cursor-pointer transition-all text-sm
+                              ${isActive
+                                ? 'bg-primary/10 border border-primary/30 text-primary font-medium'
+                                : 'hover:bg-gray-50 border border-transparent text-gray-700'}
+                            `}>
+                            <div className="flex items-start justify-between gap-2">
+                              <h4 className="font-medium line-clamp-1 flex-1">{note.title || '（无标题）'}</h4>
+                              <span className="text-xs text-gray-400 shrink-0 whitespace-nowrap">
+                                {new Date(note.updatedAt).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })}
+                              </span>
+                            </div>
+                            <p className="text-xs text-gray-500 mt-1 line-clamp-2">{note.content?.slice(0, 80) || '（无内容）'}</p>
+                            {(note.tags || []).length > 0 && (
+                              <div className="flex flex-wrap gap-1 mt-1.5">
+                                {(note.tags || []).slice(0, 3).map(tag => (
+                                  <span key={tag} className="text-[10px] px-1.5 py-0.5 bg-gray-100 text-gray-500 rounded-full">{tag}</span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           }

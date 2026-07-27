@@ -225,6 +225,53 @@ export class StudyTraceDB extends Dexie {
       // v6 新增
       studyTasks:        'id, weekStart, date, status, priority',
     })
+
+    // v7: 科目-课程-章节体系 + 知识点关联 + 扩展索引
+    this.version(7).stores({
+      notes:            'id, folderId, *tags, createdAt, updatedAt, starred, knowledgePointIds',
+      flashcards:       'id, noteId, *tags, state, nextReview, starred, knowledgePointIds',
+      folders:          'id, parentId, name',
+      graphNodes:       'id, noteId, tabId, label, subjectId, courseId, chapterId, archived',
+      graphLinks:       'id, source, target',
+      reviewLogs:       'id, flashcardId, reviewTime',
+      feynmanSessions:  'id, noteId, flashcardId, createdAt',
+      reflections:      'id, noteId, type, createdAt',
+      exams:            'id, noteId, createdAt',
+      achievements:     'id, conditionType, unlocked',
+      cycleLogs:        'id, noteId, createdAt',
+      contentLinks:     'id, sourceType, sourceId, targetType, targetId, linkType',
+      tags:             'id, name',
+      studyDays:        'date',
+      goals:            'id, type, period',
+      graphSnapshots:   'id, name, createdAt',
+      graphTabs:        'id, name',
+      nodeComments:     'id, nodeId',
+      masteryMilestones: 'id, noteId, milestoneType',
+      wrongAnswers:     'id, subject, questionType, createdAt, isCorrect, reviewed, knowledgePointIds',
+      pendingImages:    'id, createdAt',
+      examPapers:           'id, examId, paperType, subject, status, generatedAt, completedAt, knowledgePointIds',
+      pendingExamRequests:  'id, createdAt',
+      flowSessions:    'id, startedAt, endedAt, flowScore',
+      flowSnapshots:   'id, sessionId, timestamp',
+      energyProfile:   'id, userId, timeSlot, energyLevel',
+      habitStrength:   'id, computed, streakDays, breakDays',
+      bktParams:       'nodeId, pL0, pT, pG, pS',
+      bktHistory:       'id, nodeId, updatedAt, pL, eventType',
+      difficultyConfig: 'nodeId, currentLevel, targetBand',
+      pathRecommendations: 'id, generatedAt, sessionId',
+      masteryGates:    'nodeId, currentGate',
+      goalPlans:       'id, examId, targetScore',
+      weeklyGoals:     'id, weekStart, completed',
+      selectedDailyNode: 'id, date',
+      rituals:         'id, active, createdAt',
+      ritualCompletions: 'id, ritualId, completedAt',
+      fsrsParams:      'cardId',
+      studyTasks:        'id, weekStart, date, status, priority',
+      // v7 新增
+      subjects:         'id, name',
+      courses:          'id, subjectId, name',
+      chapters:         'id, courseId, name',
+    })
   }
 }
 

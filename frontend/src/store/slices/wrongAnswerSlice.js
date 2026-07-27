@@ -37,6 +37,7 @@ export const createWrongAnswerSlice = (set, get) => ({
       isCorrect: data.isCorrect ?? false,
       explanation: data.explanation || '',
       tags: data.tags || [],
+      knowledgePointIds: data.knowledgePointIds || [],
       confidence: data.confidence ?? 1.0,
       sourceImageId: data.sourceImageId || null,
       sourceBatchId: data.sourceBatchId || '',

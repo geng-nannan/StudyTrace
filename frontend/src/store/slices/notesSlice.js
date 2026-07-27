@@ -23,6 +23,7 @@ export const createNotesSlice = (set, get) => ({
       content: noteData.content,
       folderId: noteData.folderId || null,
       tags: noteData.tags || [],
+      knowledgePointIds: noteData.knowledgePointIds || [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }
