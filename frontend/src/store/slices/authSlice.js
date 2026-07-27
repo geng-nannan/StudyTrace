@@ -448,7 +448,7 @@ function calcAvgScoreRate(papers) {
 
 /** 翻译 Supabase 错误为中文 */
 function translateAuthError(err) {
-  const msg = err?.message || err?.error_description || '未知错误'
+  const msg = err?.message || err?.error_description || '登录失败，请稍后重试'
   if (msg.includes('Invalid login credentials') || msg.includes('invalid')) return '邮箱或密码错误'
   if (msg.includes('already registered') || msg.includes('already exists') || msg.includes('unique')) return '该邮箱已注册'
   if (msg.includes('Email not confirmed') || msg.includes('not confirmed')) return '请先验证邮箱'

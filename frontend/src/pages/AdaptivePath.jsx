@@ -193,7 +193,7 @@ export default function AdaptivePath() {
                   : 'bg-gray-100 text-gray-500 border border-gray-200'
               }`}
             >
-              {dagZpdHighlight ? '✨ ZPD 高亮' : 'ZPD 高亮'}
+              {dagZpdHighlight ? '✨ 推荐高亮' : '推荐高亮'}
             </button>
 
             <button
@@ -212,7 +212,7 @@ export default function AdaptivePath() {
               </span>
               <span className="flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                ZPD {statusSummary.zpd}
+                推荐 {statusSummary.zpd}
               </span>
               <span className="flex items-center gap-1">
                 <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
@@ -244,7 +244,7 @@ export default function AdaptivePath() {
                     <p className="text-sm"><span className="text-gray-400">难度:</span> {'⭐'.repeat(selectedNode.difficultyLevel || 3)}</p>
                     <p className="text-sm"><span className="text-gray-400">状态:</span> {
                       pathNodeStatusMap[String(selectedNode.id)] === 'mastered' ? '✅ 已掌握' :
-                      pathNodeStatusMap[String(selectedNode.id)] === 'zpd' ? '🎯 ZPD 最近发展区' :
+                      pathNodeStatusMap[String(selectedNode.id)] === 'zpd' ? '🎯 推荐学习' :
                       pathNodeStatusMap[String(selectedNode.id)] === 'unlocked' ? '🔓 可解锁' :
                       '🔒 锁定'
                     }</p>

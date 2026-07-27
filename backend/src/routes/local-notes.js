@@ -6,15 +6,19 @@ const express = require('express')
 const fs = require('fs')
 const path = require('path')
 const router = express.Router()
+const { getVaultPath } = require('./config.js')
 
-const VAULT_PATH = process.env.OBSIDIAN_VAULT_PATH
-const NOTES_DIR = VAULT_PATH ? path.join(VAULT_PATH, 'StudyTrace') : null
+function getNotesDir() {
+  const vaultPath = getVaultPath()
+  return vaultPath ? path.join(vaultPath, 'StudyTrace') : null
+}
 
 // 确保笔记目录存在
 function ensureDir() {
-  if (!NOTES_DIR) return false
-  if (!fs.existsSync(NOTES_DIR)) {
-    fs.mkdirSync(NOTES_DIR, { recursive: true })
+  const dir = getNotesDir()
+  if (!dir) return false
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true })
   }
   return true
 }
@@ -67,13 +71,13 @@ function buildFrontmatter(meta) {
 
 /** 列出所有笔记 */
 router.get('/', (_req, res) => {
-  if (!VAULT_PATH || !ensureDir()) {
+  if (!getVaultPath() || !ensureDir()) {
     return res.json({ success: true, data: [], vaultPath: null })
   }
   try {
-    const files = fs.readdirSync(NOTES_DIR).filter(f => f.endsWith('.md'))
+    const files = fs.readdirSync(getNotesDir()).filter(f => f.endsWith('.md'))
     const notes = files.map(f => {
-      const filepath = path.join(NOTES_DIR, f)
+      const filepath = path.join(getNotesDir(), f)
       const stat = fs.statSync(filepath)
       const { frontmatter, body } = parseNote(filepath)
       return {
@@ -87,7 +91,7 @@ router.get('/', (_req, res) => {
         updatedAt: stat.mtime.toISOString(),
       }
     })
-    res.json({ success: true, data: notes, vaultPath: VAULT_PATH })
+    res.json({ success: true, data: notes, vaultPath: getVaultPath() })
   } catch (err) {
     res.status(500).json({ success: false, error: err.message })
   }
@@ -95,9 +99,9 @@ router.get('/', (_req, res) => {
 
 /** 获取单篇笔记 */
 router.get('/:id', (req, res) => {
-  if (!VAULT_PATH) return res.status(400).json({ success: false, error: 'OBSIDIAN_VAULT_PATH 未配置' })
+  if (!getVaultPath()) return res.status(400).json({ success: false, error: 'OBSIDIAN_getVaultPath() 未配置' })
   ensureDir()
-  const filepath = path.join(NOTES_DIR, req.params.id + '.md')
+  const filepath = path.join(getNotesDir(), req.params.id + '.md')
   if (!fs.existsSync(filepath)) return res.status(404).json({ success: false, error: '笔记不存在' })
   try {
     const { frontmatter, body } = parseNote(filepath)
@@ -122,22 +126,22 @@ router.get('/:id', (req, res) => {
 
 /** 创建笔记 */
 router.post('/', (req, res) => {
-  if (!VAULT_PATH) return res.status(400).json({ success: false, error: 'OBSIDIAN_VAULT_PATH 未配置' })
+  if (!getVaultPath()) return res.status(400).json({ success: false, error: 'OBSIDIAN_getVaultPath() 未配置' })
   ensureDir()
   const { id, title, content, tags, knowledgePointIds, subject } = req.body
   const noteId = id || Date.now().toString(36)
   const fm = buildFrontmatter({ title: title || noteId, tags: tags || [], knowledgePointIds: knowledgePointIds || [], subject: subject || '', createdAt: new Date().toISOString() })
   const fullContent = fm + (content || '')
-  const filepath = path.join(NOTES_DIR, noteId + '.md')
+  const filepath = path.join(getNotesDir(), noteId + '.md')
   fs.writeFileSync(filepath, fullContent, 'utf-8')
   res.json({ success: true, data: { id: noteId } })
 })
 
 /** 更新笔记 */
 router.put('/:id', (req, res) => {
-  if (!VAULT_PATH) return res.status(400).json({ success: false, error: 'OBSIDIAN_VAULT_PATH 未配置' })
+  if (!getVaultPath()) return res.status(400).json({ success: false, error: 'OBSIDIAN_getVaultPath() 未配置' })
   ensureDir()
-  const filepath = path.join(NOTES_DIR, req.params.id + '.md')
+  const filepath = path.join(getNotesDir(), req.params.id + '.md')
   const { title, content, tags, knowledgePointIds, subject } = req.body
   // 读取原有 frontmatter 保留 createdAt
   let existingFm = {}
@@ -159,8 +163,8 @@ router.put('/:id', (req, res) => {
 
 /** 删除笔记 */
 router.delete('/:id', (req, res) => {
-  if (!VAULT_PATH) return res.status(400).json({ success: false, error: 'OBSIDIAN_VAULT_PATH 未配置' })
-  const filepath = path.join(NOTES_DIR, req.params.id + '.md')
+  if (!getVaultPath()) return res.status(400).json({ success: false, error: 'OBSIDIAN_getVaultPath() 未配置' })
+  const filepath = path.join(getNotesDir(), req.params.id + '.md')
   if (fs.existsSync(filepath)) fs.unlinkSync(filepath)
   res.json({ success: true })
 })

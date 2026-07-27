@@ -4,15 +4,14 @@ import { useNavigate } from 'react-router-dom'
 import { useApplePress } from '../utils/applePress.js'
 import { useToast } from '../components/ToastProvider.jsx'
 import { isSupabaseReady } from '../lib/supabase.js'
+import { migrateV7KnowledgeModel } from '../db/migration.js'
 
 const TABS = [
-  { id: 'profile', label: '个人资料', icon: '👤' },
-  { id: 'general', label: '通用', icon: '⚙️' },
-  { id: 'learning', label: '学习', icon: '📚' },
-  { id: 'appearance', label: '图谱', icon: '🕸️' },
-  { id: 'ai', label: 'AI 配置', icon: '🤖' },
-  { id: 'data', label: '数据', icon: '💾' },
-  { id: 'account', label: '云账户', icon: '☁️' },
+  { id: 'profile', label: '个人信息', icon: '👤' },
+  { id: 'general', label: '学习提醒', icon: '🔔' },
+  { id: 'appearance', label: '外观', icon: '🎨' },
+  { id: 'data', label: '数据备份', icon: '💾' },
+  { id: 'account', label: '账号', icon: '☁️' },
 ]
 
 // ----- 个人资料 -----
@@ -91,7 +90,7 @@ function ProfileSettings() {
       </SettingCard>
 
       {draft.motto && (
-        <SettingCard title="格言预览" desc="这将显示在你的仪表盘顶部">
+        <SettingCard title="格言预览" desc="这将显示在你的今日学习顶部">
           <div className="p-4 bg-gradient-to-r from-primary/5 to-primary/10 rounded-xl border border-primary/15">
             <p className="text-sm text-primary font-medium italic">"{draft.motto}"</p>
             <p className="text-xs text-gray-400 mt-1">— {draft.name || '你'}</p>
@@ -124,7 +123,7 @@ function AiSettings() {
       if (data?.status === 'ok') {
         toast?.success('✅ 服务端连接成功！')
       } else {
-        toast?.error(`❌ 后端异常：${data?.message || '未知错误'}`)
+        toast?.error(`❌ 后端异常：${data?.message || '请检查后端服务是否已启动'}`)
       }
     } catch (e) {
       toast?.error('❌ 无法连接后端，请确保服务已启动')
@@ -190,7 +189,7 @@ function AiSettings() {
       <SettingCard title="📋 AI 功能说明" desc="StudyTrace 中使用 AI 的所有功能">
         <div className="space-y-2">
           {[
-            { icon: '📝', name: '笔记 AI 生成', desc: '根据知识节点自动生成结构化笔记' },
+            { icon: '📝', name: '笔记 AI 生成', desc: '根据知识点自动生成结构化笔记' },
             { icon: '🃏', name: '闪卡 AI 生成', desc: '从笔记内容自动提取问答对' },
             { icon: '🕸️', name: '知识图谱 AI', desc: '智能生成图谱结构和问答' },
             { icon: '🗺️', name: '思维导图生成', desc: '生成知识点思维导图' },
@@ -303,6 +302,9 @@ function GeneralSettings() {
         <Toggle checked={showNotifications} onChange={handleNotifications} />
       </SettingCard>
 
+      {/* Obsidian vault 路径 */}
+      <ObsidianVaultSetting />
+
       {/* 应用信息 */}
       <SettingCard title="关于" desc="StudyTrace 学习管理工具">
         <div className="space-y-2 text-sm text-gray-500">
@@ -324,6 +326,118 @@ function GeneralSettings() {
   )
 }
 
+// ----- Obsidian vault 路径设置 -----
+function ObsidianVaultSetting() {
+  const [vaultPath, setVaultPath] = useState('')
+  const [effectivePath, setEffectivePath] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [status, setStatus] = useState(null)
+  const toast = useToast()
+
+  // 加载当前配置
+  useEffect(() => {
+    fetch('/api/config/vault')
+      .then(r => r.json())
+      .then(json => {
+        if (json.success) {
+          setVaultPath(json.data.vaultPath || '')
+          setEffectivePath(json.data.effectivePath || '')
+        }
+      })
+      .catch(() => {})
+  }, [])
+
+  const handleSave = async () => {
+    setSaving(true)
+    setStatus(null)
+    try {
+      const res = await fetch('/api/config/vault', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ vaultPath }),
+      })
+      const json = await res.json()
+      if (json.success) {
+        setEffectivePath(vaultPath.trim())
+        setStatus({ type: 'success', msg: 'vault 路径已保存 ✅' })
+        toast?.success('vault 路径已保存！可在笔记页切换本地模式查看')
+      } else {
+        setStatus({ type: 'error', msg: json.error })
+        toast?.error('保存失败')
+      }
+    } catch (err) {
+      setStatus({ type: 'error', msg: err.message })
+      toast?.error('保存失败：' + err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleTest = async () => {
+    setTesting(true)
+    setStatus(null)
+    try {
+      const res = await fetch('/api/local-notes')
+      const json = await res.json()
+      if (json.success) {
+        setStatus({ type: 'success', msg: `连接成功！vault 中找到 ${json.data.length} 篇笔记` })
+      } else {
+        setStatus({ type: 'error', msg: json.error || '无法连接 vault' })
+      }
+    } catch (err) {
+      setStatus({ type: 'error', msg: err.message })
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  return (
+    <SettingCard title="📁 Obsidian vault 路径" desc="设置本地 Markdown 笔记存放目录，启用后可在知识库切换「本地文件」模式">
+      <div className="space-y-3">
+        <div>
+          <label className="block text-xs font-medium text-gray-500 mb-1">vault 路径</label>
+          <input
+            type="text"
+            value={vaultPath}
+            onChange={e => setVaultPath(e.target.value)}
+            placeholder="/Users/yourname/Documents/Obsidian Vault"
+            className="w-full px-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm font-mono"
+          />
+          {effectivePath && (
+            <p className="text-xs text-green-600 mt-1">
+              ✅ 当前有效路径：{effectivePath}
+            </p>
+          )}
+          {!effectivePath && (
+            <p className="text-xs text-gray-400 mt-1">
+              未配置，可在下方保存后测试连接
+            </p>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <button onClick={handleSave} disabled={saving}
+            className="px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50">
+            {saving ? '保存中...' : '保存路径'}
+          </button>
+          <button onClick={handleTest} disabled={testing}
+            className="px-4 py-2 bg-gray-100 text-gray-600 rounded-lg text-sm hover:bg-gray-200 transition-colors disabled:opacity-50">
+            {testing ? '测试中...' : '🔌 测试连接'}
+          </button>
+        </div>
+        {status && (
+          <div className={`text-xs px-3 py-2 rounded-lg ${status.type === 'success' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
+            {status.msg}
+          </div>
+        )}
+        <p className="text-xs text-gray-400 pt-1">
+          ⚡ 笔记存放在 vault/StudyTrace/ 子目录下，保留 YAML frontmatter 元数据
+        </p>
+      </div>
+    </SettingCard>
+  )
+}
+
 // ----- 学习设置 -----
 function LearningSettings() {
   const goals = useStore(s => s.dailyGoals)
@@ -340,6 +454,15 @@ function LearningSettings() {
   // 今日进度
   const progress = useStore(s => s.getTodayGoalProgress())
   const studyMinutes = useStore(s => s.getTodayStudyMinutes())
+  const [showAdvanced, setShowAdvanced] = useState(false)
+  const reviewAlgorithm = useStore(s => s.reviewAlgorithm || 'fsrs')
+  const setReviewAlgorithm = useStore(s => s.setReviewAlgorithm)
+  const interleaved = useStore(s => s.interleaved)
+  const setInterleaved = useStore(s => s.setInterleaved)
+  const showPreStudy = useStore(s => s.showPreStudy)
+  const setShowPreStudy = useStore(s => s.setShowPreStudy)
+  const enableBkt = useStore(s => s.enableBkt)
+  const setEnableBkt = useStore(s => s.setEnableBkt)
 
   return (
     <div className="space-y-6">
@@ -385,6 +508,51 @@ function LearningSettings() {
           </div>
         )}
       </div>
+
+      {/* 高级设置 */}
+      <SettingCard title="🔬 高级" desc="复习算法与学习模式（默认即可，非必要时无需调整）">
+        <button
+          onClick={() => setShowAdvanced(!showAdvanced)}
+          className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 transition-colors"
+        >
+          <span className={`text-xs transition-transform ${showAdvanced ? 'rotate-90' : ''}`}>▶</span>
+          {showAdvanced ? '收起高级设置' : '展开高级设置'}
+        </button>
+        {showAdvanced && (
+          <div className="mt-4 space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-gray-500 mb-1">复习算法</label>
+              <select value={reviewAlgorithm} onChange={e => setReviewAlgorithm(e.target.value)}
+                className="w-full px-4 py-2 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary/40">
+                <option value="fsrs">智能复习安排（推荐）</option>
+                <option value="sm2">SM-2 经典算法</option>
+                <option value="simple">固定间隔</option>
+              </select>
+            </div>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-700">交错复习</p>
+                <p className="text-xs text-gray-400">混合不同知识点复习</p>
+              </div>
+              <Toggle checked={interleaved} onChange={() => setInterleaved(!interleaved)} />
+            </div>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-700">学习前预判</p>
+                <p className="text-xs text-gray-400">复习前评估熟悉程度</p>
+              </div>
+              <Toggle checked={showPreStudy} onChange={() => setShowPreStudy(!showPreStudy)} />
+            </div>
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm text-gray-700">知识点掌握追踪</p>
+                <p className="text-xs text-gray-400">基于贝叶斯模型评估掌握度</p>
+              </div>
+              <Toggle checked={enableBkt} onChange={() => setEnableBkt(!enableBkt)} />
+            </div>
+          </div>
+        )}
+      </SettingCard>
     </div>
   )
 }
@@ -630,35 +798,225 @@ function DataSettings() {
         )}
       </SettingCard>
 
-      {/* 清除数据 */}
-      <SettingCard title="🗑️ 清除数据" desc="重置所有数据为默认状态，此操作不可撤销">
-        {!showResetConfirm ? (
-          <button onClick={() => setShowResetConfirm(true)}
-            {...resetBtn.handlers} style={resetBtn.style}
-            className="px-6 py-3 bg-red-50 text-red-600 border border-red-200 rounded-xl text-sm font-medium hover:bg-red-100 transition-colors">
-            清除所有数据
-          </button>
-        ) : (
-          <div className="p-4 bg-red-50 border border-red-200 rounded-xl">
-            <p className="text-sm text-red-700 mb-3 font-medium">
-              ⚠️ 确定要清除所有数据吗？笔记、闪卡、复习记录和图谱将被永久删除。
-            </p>
-            <div className="flex gap-2">
-              <button onClick={handleReset}
-                {...confirmBtn.handlers} style={confirmBtn.style}
-                className="px-4 py-2 bg-red-500 text-white rounded-lg text-sm font-medium hover:bg-red-600 transition-colors">
-                确认清除
-              </button>
+      {/* 高级设置 */}
+      <AdvancedSettings />
+
+      {/* v7 知识模型迁移 */}
+      <MigrationCard />
+
+      {/* 危险操作 */}
+      <SettingCard title="⚠️ 危险操作" desc="以下操作不可撤销，请谨慎使用">
+        <div className="space-y-4">
+          <p className="text-sm text-gray-600 font-medium">删除全部学习数据</p>
+          <p className="text-xs text-gray-400">
+            此操作将永久删除所有笔记、闪卡、错题、知识图谱和复习记录。
+            <br />建议先点击上方「导出全部数据」进行备份。
+          </p>
+          {!showResetConfirm ? (
+            <button onClick={() => setShowResetConfirm(true)}
+              {...resetBtn.handlers} style={resetBtn.style}
+              className="px-5 py-2.5 bg-red-50 text-red-600 border border-red-200 rounded-xl text-sm font-medium hover:bg-red-100 transition-colors">
+              删除全部学习数据
+            </button>
+          ) : (
+            <div className="p-4 bg-red-50 border border-red-200 rounded-xl space-y-3">
+              <p className="text-sm text-red-700 font-medium">
+                ⚠️ 请先确认已导出备份
+              </p>
+              <p className="text-xs text-red-600">
+                请在下方输入「删除全部数据」以确认此操作：
+              </p>
+              <input
+                type="text"
+                placeholder="输入「删除全部数据」确认"
+                className="w-full px-4 py-2 border border-red-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-400"
+                onChange={(e) => {
+                  if (e.target.value === '删除全部数据') {
+                    handleReset()
+                    setShowResetConfirm(false)
+                  }
+                }}
+              />
               <button onClick={() => setShowResetConfirm(false)}
                 {...cancelBtn.handlers} style={cancelBtn.style}
-                className="px-4 py-2 bg-white text-gray-600 border border-gray-200 rounded-lg text-sm hover:bg-gray-100 transition-colors">
+                className="text-xs text-gray-500 hover:text-gray-700 transition-colors">
                 取消
               </button>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </SettingCard>
     </div>
+  )
+}
+
+// ----- 高级设置 -----
+function AdvancedSettings() {
+  const [showAdvanced, setShowAdvanced] = useState(false)
+  const toast = useToast()
+
+  // Algorithm
+  const reviewAlgorithm = useStore(s => s.reviewAlgorithm || 'fsrs')
+  const setReviewAlgorithm = useStore(s => s.setReviewAlgorithm)
+  const interleaved = useStore(s => s.interleaved)
+  const setInterleaved = useStore(s => s.setInterleaved)
+
+  // AI
+  const aiConfig = useStore(s => s.aiConfig)
+  const setAiConfig = useStore(s => s.setAiConfig)
+  const [aiDraft, setAiDraft] = useState(aiConfig)
+
+  // Storage
+  const notesCount = useStore(s => s.notes.length || 0)
+  const flashcardsCount = useStore(s => s.flashcards.length || 0)
+  const wrongAnswersCount = useStore(s => s.wrongAnswers.length || 0)
+
+  const handleSaveAi = () => {
+    setAiConfig(aiDraft)
+    toast?.success('AI 配置已保存')
+  }
+
+  const estimatedSize = useMemo(() => {
+    return (notesCount * 2 + flashcardsCount * 1.5 + wrongAnswersCount * 3).toFixed(1)
+  }, [notesCount, flashcardsCount, wrongAnswersCount])
+
+  return (
+    <SettingCard title="🔬 高级设置" desc="复习算法、AI 服务等技术配置（默认即可）">
+      <button
+        onClick={() => setShowAdvanced(!showAdvanced)}
+        className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 transition-colors"
+      >
+        <span className={`text-xs transition-transform ${showAdvanced ? 'rotate-90' : ''}`}>▶</span>
+        {showAdvanced ? '收起高级设置' : '展开高级设置'}
+      </button>
+      {showAdvanced && (
+        <div className="mt-4 space-y-5">
+          {/* 复习算法 */}
+          <div>
+            <p className="text-sm font-medium text-gray-700 mb-1">复习算法</p>
+            <p className="text-xs text-gray-400 mb-2">选择复习排期算法</p>
+            <select value={reviewAlgorithm} onChange={e => setReviewAlgorithm(e.target.value)}
+              className="w-full px-4 py-2 border border-gray-200 rounded-xl text-sm bg-white">
+              <option value="fsrs">智能复习安排（推荐）</option>
+              <option value="sm2">SM-2 经典算法</option>
+              <option value="simple">固定间隔</option>
+            </select>
+            <div className="flex items-center justify-between mt-3">
+              <span className="text-sm text-gray-600">交错复习</span>
+              <Toggle checked={interleaved} onChange={() => setInterleaved(!interleaved)} />
+            </div>
+          </div>
+
+          {/* AI 服务 */}
+          <div>
+            <p className="text-sm font-medium text-gray-700 mb-1">AI 服务</p>
+            <p className="text-xs text-gray-400 mb-2">用于闪卡生成、错题分析等功能</p>
+            <div className="space-y-2">
+              <input type="text" value={aiDraft.apiKey || ''}
+                onChange={e => setAiDraft({ ...aiDraft, apiKey: e.target.value })}
+                placeholder="API Key" className="w-full px-4 py-2 border border-gray-200 rounded-xl text-sm font-mono" />
+              <div className="flex gap-2">
+                <button onClick={handleSaveAi}
+                  className="px-4 py-2 bg-gray-100 text-gray-700 rounded-xl text-sm hover:bg-gray-200 transition-colors">
+                  保存 API 配置
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 存储容量 */}
+          <div>
+            <p className="text-sm font-medium text-gray-700 mb-1">存储容量</p>
+            <p className="text-xs text-gray-400 mb-2">当前本地存储使用情况</p>
+            <div className="space-y-1 text-sm text-gray-600">
+              <div className="flex justify-between"><span>📝 笔记</span><span>{notesCount} 篇</span></div>
+              <div className="flex justify-between"><span>🃏 闪卡</span><span>{flashcardsCount} 张</span></div>
+              <div className="flex justify-between"><span>❌ 错题</span><span>{wrongAnswersCount} 道</span></div>
+              <div className="border-t border-gray-100 pt-1 mt-1 flex justify-between font-medium">
+                <span>估计占用</span><span>{estimatedSize} KB</span>
+              </div>
+            </div>
+          </div>
+
+          {/* 开发诊断 */}
+          <div>
+            <p className="text-sm font-medium text-gray-700 mb-1">开发诊断</p>
+            <p className="text-xs text-gray-400 mb-2">用于排查问题的技术信息</p>
+            <button onClick={() => {
+              console.log('[Diagnostic]', {
+                version: '2.0.0',
+                algorithm: reviewAlgorithm,
+                interleaved,
+                notesCount,
+                flashcardsCount,
+                wrongAnswersCount,
+              })
+              toast?.success('诊断信息已输出到控制台')
+            }}
+              className="px-4 py-2 bg-gray-50 text-gray-600 border border-gray-200 rounded-xl text-sm hover:bg-gray-100 transition-colors">
+              输出诊断信息到控制台
+            </button>
+          </div>
+        </div>
+      )}
+    </SettingCard>
+  )
+}
+
+// ----- v7 数据迁移 -----
+function MigrationCard() {
+  const [status, setStatus] = useState(null)
+  const [migrating, setMigrating] = useState(false)
+  const toast = useToast()
+
+  const handleMigrate = async () => {
+    setMigrating(true)
+    setStatus(null)
+    try {
+      const result = await migrateV7KnowledgeModel()
+      setStatus(result)
+      if (result.success && (result.subjectsCreated > 0 || result.nodesTagged > 0 || result.contentLinksCreated > 0)) {
+        toast?.success(`数据迁移完成：${result.subjectsCreated} 个科目，${result.nodesTagged} 个节点已标记`)
+      } else if (result.success) {
+        toast?.success('数据已是最新，无需迁移')
+      } else {
+        toast?.error('迁移遇到错误，请查看详情')
+      }
+    } catch (err) {
+      setStatus({ success: false, errors: [{ error: err.message }] })
+      toast?.error(`迁移失败：${err.message}`)
+    } finally {
+      setMigrating(false)
+    }
+  }
+
+  return (
+    <SettingCard title="🔄 知识模型升级" desc="将错题/考试中的科目提取到统一知识模型（幂等安全，可多次执行）">
+      <button onClick={handleMigrate} disabled={migrating}
+        className="px-4 py-2.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-sm font-medium hover:bg-indigo-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+        {migrating ? '迁移中...' : '执行 v7 数据迁移'}
+      </button>
+      {migrating && <p className="text-xs text-indigo-500 mt-2 animate-pulse">正在扫描数据并创建知识模型...</p>}
+      {status && (
+        <div className={`mt-3 p-3 rounded-lg text-sm ${status.success ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
+          {status.success ? (
+            <div className="space-y-1">
+              <p>✅ 迁移完成</p>
+              <ul className="text-xs space-y-0.5 opacity-75">
+                <li>创建科目：{status.subjectsCreated} 个</li>
+                <li>标记待整理节点：{status.nodesTagged} 个</li>
+                <li>建立内容关联：{status.contentLinksCreated} 条</li>
+              </ul>
+            </div>
+          ) : (
+            <div>
+              <p>❌ 迁移出错</p>
+              {(status.errors || []).map((e, i) => <p key={i} className="text-xs mt-1">{typeof e === 'string' ? e : e.error || e.message}</p>)}
+            </div>
+          )}
+        </div>
+      )}
+    </SettingCard>
   )
 }
 
@@ -746,7 +1104,7 @@ function AccountSettings() {
   }
 
   const syncStatusLabels = {
-    idle: '已同步',
+    idle: '学习统计已同步',
     syncing: '同步中...',
     error: '同步失败',
     offline: '离线',
@@ -884,9 +1242,7 @@ export default function Settings() {
     switch (activeTab) {
       case 'profile': return <ProfileSettings />
       case 'general': return <GeneralSettings />
-      case 'learning': return <LearningSettings />
       case 'appearance': return <AppearanceSettings />
-      case 'ai': return <AiSettings />
       case 'data': return <DataSettings />
       case 'account': return <AccountSettings />
       default: return null

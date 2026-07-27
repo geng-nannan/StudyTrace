@@ -16,7 +16,7 @@ function CompatibilityCheck() {
     if (isSafari) {
       issues.push({
         type: 'info',
-        message: '您正在使用 Safari 浏览器。自适应路径功能已为 Safari 优化（纯 SVG 节点）。',
+        message: '您正在使用 Safari 浏览器。知识结构功能已为 Safari 优化（纯 SVG 节点）。',
       })
     }
 
@@ -24,7 +24,7 @@ function CompatibilityCheck() {
     if (typeof Worker === 'undefined') {
       issues.push({
         type: 'warning',
-        message: '您的浏览器不支持 Web Worker，BKT 智能引擎将使用同步模式运行。',
+        message: '您的浏览器不支持 Web Worker，知识追踪将使用同步模式运行。',
       })
     }
 

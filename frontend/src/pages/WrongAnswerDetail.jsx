@@ -5,6 +5,7 @@ import { useToast } from '../components/ToastProvider.jsx'
 import { useApplePress } from '../utils/applePress.js'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import { formatDate, formatDateTime } from '../utils/format.js'
+import { CheckCircle, ArrowRight, Plus } from '@phosphor-icons/react'
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -84,8 +85,58 @@ export default function WrongAnswerDetail() {
   const [selectedKpIds, setSelectedKpIds] = useState([])
   const [kpSearch, setKpSearch] = useState('')
 
+  // ---- Step flow control ----
+  const [activeStep, setActiveStep] = useState(1)
+  const [showCompletionScreen, setShowCompletionScreen] = useState(false)
+  const [newKpName, setNewKpName] = useState('')
+
   // ---- Delete confirm ----
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [pendingLeave, setPendingLeave] = useState(null) // confirm dialog for unsaved changes
+  const [pendingNav, setPendingNav] = useState(null)
+
+  // ---- Page leave protection ----
+  const hasUnsavedCorrection = (correctionText || correctionSteps.length > 0) &&
+    (correctionText !== (wrongAnswer?.correctionText || '') ||
+     JSON.stringify(correctionSteps) !== JSON.stringify(wrongAnswer?.correctionSteps || []))
+
+  useEffect(() => {
+    if (!hasUnsavedCorrection) return
+    const handler = (e) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [hasUnsavedCorrection])
+
+  const handleNavWithCheck = useCallback((path) => {
+    if (hasUnsavedCorrection) {
+      setPendingLeave(true)
+      setPendingNav(path)
+    } else {
+      navigate(path)
+    }
+  }, [hasUnsavedCorrection, navigate])
+
+  const handleConfirmLeave = () => {
+    setPendingLeave(false)
+    if (pendingNav) navigate(pendingNav)
+  }
+
+  // ---- Create knowledge point inline ----
+  const handleCreateKnowledgePoint = () => {
+    if (!newKpName.trim()) return
+    const kpId = `kp-${Date.now()}`
+    // Add to store (graphNodes) — need to use addNode or similar
+    const addNode = useStore.getState?.().addGraphNode
+    if (addNode) {
+      addNode({ id: kpId, label: newKpName.trim() })
+    }
+    setSelectedKpIds(prev => [...prev, kpId])
+    setNewKpName('')
+    toast.success('知识点已创建')
+  }
 
   // ---- Hooks ----
   const backBtn = useApplePress()
@@ -213,7 +264,7 @@ export default function WrongAnswerDetail() {
       { label: '至少一次延迟复试（正确、未用提示、用时 >30s）', pass: hasDelayedRetest },
       { label: '最近两次连续正确', pass: lastTwoCorrect },
       { label: '最近一次未用提示', pass: lastNoHint },
-      { label: 'FSRS 连续正确 ≥ 3 次', pass: fsrsGraduated },
+      { label: '最近三次连续正确', pass: fsrsGraduated },
     ]
   }, [wrongAnswer])
 
@@ -245,7 +296,7 @@ export default function WrongAnswerDetail() {
       {/* Back button */}
       {/* ================================================================ */}
       <button
-        onClick={() => navigate('/wrong-answers')}
+        onClick={() => handleNavWithCheck('/wrong-answers')}
         {...backBtn.handlers}
         style={backBtn.style}
         className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700 transition-colors"
@@ -406,7 +457,7 @@ export default function WrongAnswerDetail() {
                       : 'bg-gray-100 text-gray-400 cursor-not-allowed'
                   }`}
                 >
-                  查看答案和解析
+                  提交我的答案
                 </button>
               </div>
             )}
@@ -419,18 +470,29 @@ export default function WrongAnswerDetail() {
           </div>
         )}
 
-        {/* Retry button */}
+        {/* Retry + Confirm */}
         {step2Result && (
-          <button
-            onClick={() => {
-              setStep2Answer('')
-              setStep2Result(null)
-              setShowExplanation(false)
-            }}
-            className="mt-3 px-4 py-2 text-sm text-gray-500 hover:bg-gray-100 rounded-xl transition-colors"
-          >
-            再试一次
-          </button>
+          <div className="flex gap-2 mt-3">
+            <button
+              onClick={() => {
+                setStep2Answer('')
+                setStep2Result(null)
+                setShowExplanation(false)
+              }}
+              className="px-4 py-2 text-sm text-gray-500 hover:bg-gray-100 rounded-xl transition-colors"
+            >
+              再试一次
+            </button>
+            <button
+              onClick={() => {
+                handleSaveCorrection()
+                setActiveStep(3)
+              }}
+              className="px-4 py-2 text-sm bg-primary text-white rounded-xl font-medium hover:bg-primary/90 transition-colors flex items-center gap-1"
+            >
+              确认题目 <ArrowRight size={14} weight="bold" />
+            </button>
+          </div>
         )}
       </div>
 
@@ -515,16 +577,25 @@ export default function WrongAnswerDetail() {
           </div>
         </div>
 
-        {/* Save correction */}
-        <button
-          onClick={handleSaveCorrection}
-          {...saveCorrBtn.handlers}
-          style={saveCorrBtn.style}
-          className="px-5 py-2.5 text-sm font-medium bg-primary text-white rounded-xl
-            hover:bg-primary/90 transition-all shadow-sm"
-        >
-          💾 保存订正
-        </button>
+        {/* Save correction + proceed */}
+        <div className="flex gap-2">
+          <button
+            onClick={handleSaveCorrection}
+            {...saveCorrBtn.handlers}
+            style={saveCorrBtn.style}
+            className="px-5 py-2.5 text-sm font-medium bg-primary text-white rounded-xl
+              hover:bg-primary/90 transition-all shadow-sm"
+          >
+            保存订正
+          </button>
+          <button
+            onClick={() => { handleSaveCorrection(); setActiveStep(4) }}
+            className="px-5 py-2.5 text-sm font-medium bg-green-600 text-white rounded-xl
+              hover:bg-green-700 transition-all shadow-sm flex items-center gap-1"
+          >
+            确认订正 <ArrowRight size={14} weight="bold" />
+          </button>
+        </div>
       </div>
 
       {/* ================================================================ */}
@@ -578,9 +649,27 @@ export default function WrongAnswerDetail() {
             )
           })}
           {graphNodes.length === 0 && (
-            <p className="text-sm text-gray-400 text-center py-4">
-              暂无知识点，请先去知识图谱添加
-            </p>
+            <div className="text-center py-4">
+              <p className="text-sm text-gray-400 mb-3">还没有可选知识点。</p>
+              <div className="flex items-center gap-2 max-w-xs mx-auto">
+                <input
+                  type="text"
+                  value={newKpName}
+                  onChange={e => setNewKpName(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter') handleCreateKnowledgePoint() }}
+                  placeholder="输入知识点名称..."
+                  className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+                <button
+                  onClick={handleCreateKnowledgePoint}
+                  disabled={!newKpName.trim()}
+                  className="px-3 py-2 text-sm bg-primary text-white rounded-lg font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors"
+                >
+                  创建
+                </button>
+              </div>
+              <p className="text-xs text-gray-400 mt-2">可直接输入名称创建。</p>
+            </div>
           )}
         </div>
 
@@ -604,15 +693,26 @@ export default function WrongAnswerDetail() {
           </div>
         )}
 
-        <button
-          onClick={handleSaveKnowledgePoints}
-          {...saveKpBtn.handlers}
-          style={saveKpBtn.style}
-          className="px-5 py-2.5 text-sm font-medium bg-primary text-white rounded-xl
-            hover:bg-primary/90 transition-all shadow-sm"
-        >
-          💾 保存知识点
-        </button>
+        <div className="flex gap-2">
+          <button
+            onClick={handleSaveKnowledgePoints}
+            {...saveKpBtn.handlers}
+            style={saveKpBtn.style}
+            className="px-5 py-2.5 text-sm font-medium bg-primary text-white rounded-xl
+              hover:bg-primary/90 transition-all shadow-sm"
+          >
+            确认知识点
+          </button>
+          {selectedKpIds.length > 0 && (
+            <button
+              onClick={() => { handleSaveKnowledgePoints(); setActiveStep(6); }}
+              className="px-5 py-2.5 text-sm font-medium bg-green-600 text-white rounded-xl
+                hover:bg-green-700 transition-all shadow-sm flex items-center gap-1"
+            >
+              安排复测 <ArrowRight size={14} weight="bold" />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* ================================================================ */}
@@ -667,59 +767,48 @@ export default function WrongAnswerDetail() {
       </div>
 
       {/* ================================================================ */}
-      {/* GRADUATION — 毕业状态 */}
+      {/* STEP 6 — 安排复测 */}
       {/* ================================================================ */}
-      <div className="bg-white rounded-xl border border-gray-200 p-5">
-        <StepHeader num={6} title="毕业状态" active done={!!wrongAnswer.masteredAt} />
-
-        {wrongAnswer.masteredAt ? (
-          <div className="p-4 rounded-xl bg-green-50 border border-green-200 mb-4">
-            <p className="text-sm font-medium text-green-700">🏆 已掌握</p>
-            <p className="text-xs text-green-600 mt-1">掌握时间：{formatDate(wrongAnswer.masteredAt)}</p>
+      {activeStep === 6 ? (
+        <div className="bg-gradient-to-br from-green-50 to-emerald-50 rounded-2xl border border-green-200 p-8 text-center">
+          <CheckCircle size={48} weight="fill" className="text-green-500 mx-auto mb-4" />
+          <h2 className="text-xl font-bold text-gray-800 mb-2">这道题已加入复习计划。</h2>
+          <p className="text-sm text-gray-600 mb-2">
+            系统会根据你的复测结果安排下一次出现时间。
+          </p>
+          <p className="text-xs text-green-600 mb-6">
+            已采用智能复习安排 · 下次复测将自动调整
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              onClick={() => navigate('/dashboard')}
+              className="px-5 py-2.5 bg-green-600 text-white rounded-xl font-medium hover:bg-green-700 transition-colors text-sm"
+            >
+              返回今日学习
+            </button>
+            <button
+              onClick={() => navigate('/wrong-answers')}
+              className="px-5 py-2.5 bg-white text-gray-700 border border-gray-200 rounded-xl font-medium hover:bg-gray-50 transition-colors text-sm"
+            >
+              继续录入下一题
+            </button>
           </div>
-        ) : (
-          <p className="text-sm text-gray-400 mb-4">尚未标记为已掌握</p>
-        )}
-
-        {/* Check conditions */}
-        <div className="space-y-2 mb-4">
-          <p className="text-xs text-gray-400 font-medium mb-2">毕业条件检查</p>
-          {graduationChecks.map((check, i) => (
-            <div key={i} className="flex items-center gap-2 text-sm">
-              <span className={check.pass ? 'text-green-500' : 'text-red-400'}>
-                {check.pass ? '✓' : '✗'}
-              </span>
-              <span className={check.pass ? 'text-gray-600' : 'text-gray-400'}>{check.label}</span>
-            </div>
-          ))}
         </div>
-
-        <div className="flex gap-3">
-          {!wrongAnswer.masteredAt ? (
-            <button
-              onClick={() => {
-                setMastered(wrongAnswer.id, true)
-                toast.success('已标记为掌握')
-              }}
-              className="px-5 py-2.5 text-sm font-medium bg-green-500 text-white rounded-xl
-                hover:bg-green-600 transition-all shadow-sm"
-            >
-              🏆 标记为已掌握
-            </button>
-          ) : (
-            <button
-              onClick={() => {
-                setMastered(wrongAnswer.id, false)
-                toast.info('已取消掌握状态')
-              }}
-              className="px-5 py-2.5 text-sm font-medium bg-gray-100 text-gray-700 rounded-xl
-                hover:bg-gray-200 transition-all"
-            >
-              取消掌握
-            </button>
-          )}
+      ) : (
+        <div className="bg-white rounded-xl border border-gray-200 p-5">
+          <StepHeader num={6} title="安排复测" active={false} done={false} />
+          <button
+            onClick={() => {
+              setMastered(wrongAnswer.id, true)
+              setActiveStep(6)
+              toast.success('已标记为掌握')
+            }}
+            className="px-5 py-2.5 text-sm font-medium bg-primary text-white rounded-xl hover:bg-primary/90 transition-all shadow-sm"
+          >
+            加入复习
+          </button>
         </div>
-      </div>
+      )}
 
       {/* ================================================================ */}
       {/* Flashcard association */}

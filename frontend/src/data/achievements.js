@@ -204,7 +204,7 @@ const ACHIEVEMENTS = [
       const totalMinutes = Object.values(state.studyTime || {}).reduce((sum, m) => sum + m, 0)
       return totalMinutes >= 600 // 10 小时 = 600 分钟
     },
-    reward: '解锁学习统计仪表盘',
+    reward: '解锁学习统计今日学习',
   },
   {
     id: 'study_time_50h',
@@ -503,7 +503,7 @@ const ACHIEVEMENTS = [
   {
     id: 'mastery_40',
     title: '初窥门径',
-    description: '任意知识节点掌握度达到40%',
+    description: '任意知识点掌握度达到40%',
     icon: '🥉',
     condition: (state) => {
       const milestones = state.masteryMilestones || []
@@ -514,7 +514,7 @@ const ACHIEVEMENTS = [
   {
     id: 'mastery_60',
     title: '登堂入室',
-    description: '任意知识节点掌握度达到60%',
+    description: '任意知识点掌握度达到60%',
     icon: '🥈',
     condition: (state) => {
       const milestones = state.masteryMilestones || []
@@ -525,7 +525,7 @@ const ACHIEVEMENTS = [
   {
     id: 'mastery_80',
     title: '融会贯通',
-    description: '任意知识节点掌握度达到80%',
+    description: '任意知识点掌握度达到80%',
     icon: '🥇',
     condition: (state) => {
       const milestones = state.masteryMilestones || []
@@ -536,7 +536,7 @@ const ACHIEVEMENTS = [
   {
     id: 'mastery_3_nodes_60',
     title: '全面进步',
-    description: '3个知识节点同时达到60%掌握度',
+    description: '3个知识点同时达到60%掌握度',
     icon: '📊',
     condition: (state) => {
       const milestones = state.masteryMilestones || []

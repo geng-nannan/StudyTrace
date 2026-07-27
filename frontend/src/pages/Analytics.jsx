@@ -28,12 +28,12 @@ const TABS = [
 
 /** 掌握度维度标签 */
 const MASTERY_DIMENSIONS = [
-  { key: 'memoryRetention', label: '记忆保持', description: '基于 FSRS-5 可提取概率' },
+  { key: 'memoryRetention', label: '记忆保持', description: '基于智能复习可提取概率' },
   { key: 'understandingDepth', label: '理解深度', description: '费曼学习评级 + 反思频率' },
   { key: 'applicationAbility', label: '应用能力', description: '错题转化闪卡率' },
   { key: 'reviewFrequency', label: '复习频率', description: '闪卡复习 + 错题复习频率' },
-  { key: 'errorRecovery', label: '错题恢复', description: '错题毕业率 + 连续答对' },
-  { key: 'learningConsistency', label: '学习持续', description: '连续学习天数 + 番茄钟' },
+  { key: 'errorRecovery', label: '错题恢复', description: '错题掌握率 + 连续答对' },
+  { key: 'learningConsistency', label: '学习持续', description: '连续学习天数 + 专注时间' },
 ]
 
 export default function Analytics() {
@@ -90,6 +90,17 @@ export default function Analytics() {
     return (totalMinutes / 60).toFixed(1)
   }, [weeklyMinutes])
 
+  // 本周各类数据统计
+  const weeklyStats = useMemo(() => {
+    const weekAgo = Date.now() - 7 * 86400000
+    const newNotes = notes.filter(n => new Date(n.createdAt || n.updatedAt).getTime() > weekAgo).length
+    const newFlashcards = flashcards.filter(f => new Date(f.createdAt || f.lastReviewedAt).getTime() > weekAgo).length
+    const weeklyReviews = (wrongAnswerReviewLog || []).filter(r => new Date(r.reviewedAt).getTime() > weekAgo).length
+    const weeklyReflections = reflections.filter(r => new Date(r.createdAt).getTime() > weekAgo).length
+    const graduatedThisWeek = wrongAnswers.filter(w => w.masteredAt && new Date(w.masteredAt).getTime() > weekAgo).length
+    return { newNotes, newFlashcards, weeklyReviews, weeklyReflections, graduatedThisWeek }
+  }, [notes, flashcards, wrongAnswerReviewLog, reflections, wrongAnswers])
+
   const currentStreak = streak?.current || 0
   const longestStreak = streak?.longest || 0
   const totalNotes = notes.length
@@ -104,7 +115,7 @@ export default function Analytics() {
     const wrongReviewLog = wrongAnswerReviewLog || []
     const totalWrong = wrongAnswers.length || 1
 
-    // 1. 记忆保持 (Memory retention) — FSRS 闪卡平均可提取概率
+    // 1. 记忆保持 (Memory retention) — 智能复习闪卡平均可提取概率
     const memoryScores = flashcards
       .filter(c => c.fsrsStability)
       .map(c => {
@@ -199,22 +210,22 @@ export default function Analytics() {
 
   // ============ 衰退预测 ============
   const decayPrediction = useMemo(() => {
-    // 基于 FSRS-5 向前预测 7/14/30 天
+    // 基于智能复习安排向前预测 7/14/30 天
     const result = { d7: 0, d14: 0, d30: 0, current: 0, totalCards: 0 }
-    const cardsWithFSRS = flashcards.filter(c => c.fsrsStability)
-    result.totalCards = cardsWithFSRS.length
+    const cardsWithStability = flashcards.filter(c => c.fsrsStability)
+    result.totalCards = stableCards.length
 
-    if (cardsWithFSRS.length === 0) return result
+    if (stableCards.length === 0) return result
 
     const now = Date.now()
     const predictRetention = (daysFromNow) => {
       let totalR = 0
-      cardsWithFSRS.forEach(c => {
+      stableCards.forEach(c => {
         const stability = c.fsrsStability || 1
         const elapsed = Math.max(0, (now - new Date(c.lastReviewedAt || c.createdAt).getTime()) / 86400000 + daysFromNow)
         totalR += Math.exp(-Math.LN2 * elapsed / Math.max(stability, 0.01))
       })
-      return Math.round((totalR / cardsWithFSRS.length) * 100)
+      return Math.round((totalR / stableCards.length) * 100)
     }
 
     result.current = predictRetention(0)
@@ -393,7 +404,7 @@ export default function Analytics() {
                   </div>
                   <div>
                     <div className="flex justify-between items-center mb-2">
-                      <span className="text-gray-700">今日番茄钟</span>
+                      <span className="text-gray-700">今日专注</span>
                       <span className="text-green-600 font-semibold">{todayPomodoro} 个</span>
                     </div>
                     <div className="w-full bg-gray-200 rounded-full h-3">
@@ -523,10 +534,10 @@ export default function Analytics() {
                   <li>• ⏰ 复习频率较低：设置每日定时复习，培养学习习惯</li>
                 )}
                 {masteryRadar.errorRecovery < 50 && (
-                  <li>• 🎯 错题恢复有空间：在错题复习中再认一次，争取连对 3 次毕业</li>
+                  <li>• 🎯 错题恢复有空间：在错题复习中再认一次，争取连对 3 次掌握</li>
                 )}
                 {masteryRadar.learningConsistency < 50 && (
-                  <li>• 📅 学习持续性待加强：保持每日学习，番茄钟帮助维持节奏</li>
+                  <li>• 📅 学习持续性待加强：保持每日学习，专注节奏很重要</li>
                 )}
                 {Object.values(masteryRadar).every(v => v >= 70) && (
                   <li>• 🏆 各项指标优秀！继续保持学习节奏，挑战更高难度</li>
@@ -542,10 +553,10 @@ export default function Analytics() {
             <div className="bg-white rounded-xl shadow-lg p-6">
               <h2 className="text-xl font-semibold text-gray-800 mb-2 flex items-center gap-2">
                 <AlertTriangle className="w-6 h-6 text-amber-600" />
-                FSRS-5 记忆衰退预测
+                记忆衰退预测
               </h2>
               <p className="text-sm text-gray-500 mb-6">
-                基于 {decayPrediction.totalCards} 张闪卡的 FSRS-5 稳定度参数，预测不复习情况下的记忆保持率变化
+                基于 {decayPrediction.totalCards} 张闪卡的智能复习稳定度参数，预测不复习情况下的记忆保持率变化
               </p>
               <div className="h-[300px]">
                 <Bar data={decayChartData} options={decayChartOptions} />
@@ -596,27 +607,91 @@ export default function Analytics() {
 
         {/* ============ TAB: 本周总结 ============ */}
         {activeTab === 'weekly' && (
-          <div className="p-6 bg-white rounded-xl border border-gray-100">
-            <h3 className="text-lg font-semibold text-gray-800 mb-4">📋 本周学习总结</h3>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-              <div className="bg-blue-50 rounded-xl p-4 text-center">
-                <p className="text-2xl font-bold text-blue-600">{weeklyTotalHours}</p>
-                <p className="text-xs text-blue-500">本周学习时长(分钟)</p>
+          <div className="space-y-6">
+            {/* 本周概览数字 */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white rounded-xl border border-gray-100 p-5">
+                <p className="text-xs text-gray-500 mb-1">📅 学习时长</p>
+                <p className="text-2xl font-bold text-indigo-600">{weeklyTotalHours}<span className="text-sm text-gray-400 font-normal"> 小时</span></p>
               </div>
-              <div className="bg-green-50 rounded-xl p-4 text-center">
-                <p className="text-2xl font-bold text-green-600">{weeklyData.reduce((s,d) => s + d.count, 0)}</p>
-                <p className="text-xs text-green-500">本周复习次数</p>
+              <div className="bg-white rounded-xl border border-gray-100 p-5">
+                <p className="text-xs text-gray-500 mb-1">🔄 错题复习</p>
+                <p className="text-2xl font-bold text-green-600">{weeklyStats.weeklyReviews}<span className="text-sm text-gray-400 font-normal"> 次</span></p>
               </div>
-              <div className="bg-purple-50 rounded-xl p-4 text-center">
-                <p className="text-2xl font-bold text-purple-600">{currentStreak}</p>
-                <p className="text-xs text-purple-500">连续学习</p>
+              <div className="bg-white rounded-xl border border-gray-100 p-5">
+                <p className="text-xs text-gray-500 mb-1">📝 新建内容</p>
+                <p className="text-2xl font-bold text-blue-600">{weeklyStats.newNotes + weeklyStats.newFlashcards}<span className="text-sm text-gray-400 font-normal"> 项</span></p>
               </div>
-              <div className="bg-amber-50 rounded-xl p-4 text-center">
-                <p className="text-2xl font-bold text-amber-600">{dueCount}</p>
-                <p className="text-xs text-amber-500">待复习闪卡</p>
+              <div className="bg-white rounded-xl border border-gray-100 p-5">
+                <p className="text-xs text-gray-500 mb-1">🏆 错题已掌握</p>
+                <p className="text-2xl font-bold text-amber-600">{weeklyStats.graduatedThisWeek}<span className="text-sm text-gray-400 font-normal"> 道</span></p>
               </div>
             </div>
-            <p className="text-xs text-gray-400 text-center">详细周报功能已合并至此页面</p>
+
+            {/* 每日学习分布 */}
+            <div className="bg-white rounded-xl border border-gray-100 p-5">
+              <h4 className="text-sm font-semibold text-gray-700 mb-4">📊 每日学习时长</h4>
+              <div className="space-y-2">
+                {weeklyData.map((data, i) => (
+                  <div key={i} className="flex items-center gap-3">
+                    <span className="w-10 text-xs text-gray-500 text-right">{data.day}</span>
+                    <div className="flex-1 bg-gray-100 rounded-full h-5 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-indigo-400 to-purple-500 transition-all"
+                        style={{ width: `${Math.min(100, (data.minutes / 120) * 100)}%` }}
+                      />
+                    </div>
+                    <span className="w-12 text-xs text-gray-500">{data.hours}h</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 本周分类统计 */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="bg-white rounded-xl border border-gray-100 p-5">
+                <h4 className="text-sm font-semibold text-gray-700 mb-3">📦 本周新增</h4>
+                <div className="space-y-3">
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm text-gray-600">📝 笔记</span>
+                    <span className="font-semibold text-indigo-600">{weeklyStats.newNotes} 篇</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm text-gray-600">🃏 闪卡</span>
+                    <span className="font-semibold text-purple-600">{weeklyStats.newFlashcards} 张</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm text-gray-600">📝 反思日记</span>
+                    <span className="font-semibold text-orange-600">{weeklyStats.weeklyReflections} 篇</span>
+                  </div>
+                </div>
+              </div>
+              <div className="bg-white rounded-xl border border-gray-100 p-5">
+                <h4 className="text-sm font-semibold text-gray-700 mb-3">📈 学习指标</h4>
+                <div className="space-y-3">
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm text-gray-600">🔥 连续学习</span>
+                    <span className="font-semibold text-red-500">{currentStreak} 天</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm text-gray-600">📋 待复习闪卡</span>
+                    <span className="font-semibold text-amber-600">{dueCount} 张</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm text-gray-600">⏱️ 今日专注</span>
+                    <span className="font-semibold text-green-600">{getTodayFocusMinutes()} 分钟</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* 习惯连锁提醒 */}
+            {currentStreak >= 3 && (
+              <div className="bg-gradient-to-r from-amber-50 to-orange-50 rounded-xl border border-amber-200 p-4">
+                <p className="text-sm font-medium text-amber-700">🔥 已连续学习 {currentStreak} 天，继续保持！</p>
+                <p className="text-xs text-amber-600 mt-1">习惯的力量正在积累，每天坚持一点就会看到改变。</p>
+              </div>
+            )}
           </div>
         )}
       </div>

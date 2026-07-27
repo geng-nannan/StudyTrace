@@ -126,6 +126,9 @@ app.use('/api', require('./routes/adaptive.js'))
 // Obsidian vault 本地笔记（读写 .md 文件）
 app.use('/api/local-notes', require('./routes/local-notes.js'))
 
+// 可配置的后端设置（vault 路径等）
+app.use('/api/config', require('./routes/config.js').router)
+
 // ==================== 404 处理 ====================
 app.use((_req, res) => {
   res.status(404).json({ error: '接口不存在' })

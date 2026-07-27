@@ -7,9 +7,13 @@ import { SkeletonBlock } from '../components/Skeleton.jsx'
 import ContextMenu, { useContextMenu } from '../components/ContextMenu.jsx'
 import SplitPane from '../components/SplitPane.jsx'
 import GlobalTagSelector from '../components/tags/GlobalTagSelector.jsx'
-import CycleProgressBar from '../components/cycle/CycleProgressBar.jsx'
-import RelatedContentCard from '../components/related/RelatedContentCard.jsx'
 import { db } from '../db/db.js'
+import useGuidance from '../hooks/useGuidance.js'
+import NextStepBanner from '../components/guidance/NextStepBanner.jsx'
+import PageGuide from '../components/guidance/PageGuide.jsx'
+import NoteCompletionGuide from '../components/notes/NoteCompletionGuide.jsx'
+import { NotePencil, MagnifyingGlass, Cards, BookOpenText, Graph, Folder, FloppyDisk, Clipboard, Link as LinkIcon } from '@phosphor-icons/react'
+const ICON = { size: 18, weight: 'bold' }
 
 const NOTE_TEMPLATES = [
   {
@@ -90,6 +94,20 @@ export default function Notes() {
   const globalTags = useStore((s) => s.globalTags)
   const graphNodes = useStore((s) => s.graphNodes)
 
+  // 首次笔记检测
+  const { completeMilestone, isMilestoneComplete, shouldShowPageGuide, dismissPageGuide } = useGuidance()
+  const [showFirstNoteBanner, setShowFirstNoteBanner] = useState(false)
+  const initialNoteCountRef = useRef(notes.length)
+
+  useEffect(() => {
+    if (localMode) return // 本地笔记不触发首次录入引导
+    const initial = initialNoteCountRef.current
+    if (initial === 0 && notes.length === 1 && !isMilestoneComplete('first_note')) {
+      completeMilestone('first_note')
+      setShowFirstNoteBanner(true)
+    }
+  }, [notes.length, localMode, completeMilestone, isMilestoneComplete])
+
   // Obsidian 本地文件模式
   const [localMode, setLocalMode] = useState(false)
   const [localNotes, setLocalNotes] = useState([])
@@ -102,6 +120,32 @@ export default function Notes() {
       if (json.success) setLocalNotes(json.data)
     } catch {}
   }, [])
+
+  /** 本地笔记保存/创建（按 id 有无判定 PUT / POST） */
+  const saveLocalNote = useCallback(async (noteId, data) => {
+    if (noteId) {
+      await fetch(`${API}/${noteId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      })
+    } else {
+      const res = await fetch(API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      })
+      const json = await res.json()
+      if (json.success) return json.data.id
+    }
+    await fetchLocalNotes()
+  }, [fetchLocalNotes])
+
+  /** 本地笔记删除 */
+  const deleteLocalNote = useCallback(async (noteId) => {
+    await fetch(`${API}/${noteId}`, { method: 'DELETE' })
+    await fetchLocalNotes()
+  }, [fetchLocalNotes])
 
   useEffect(() => {
     if (localMode) fetchLocalNotes()
@@ -134,6 +178,8 @@ export default function Notes() {
   const { contextMenu, showContextMenu, hideContextMenu } = useContextMenu()
   // ==================== 互联升级新增 ====================
   const [activeCycleId, setActiveCycleId] = useState(null)
+  const [savedNoteId, setSavedNoteId] = useState(null)
+  const [generatedCards, setGeneratedCards] = useState([])
 
   // ==================== 知识体系侧栏 ====================
   const [showKnowledgeSidebar, setShowKnowledgeSidebar] = useState(false)
@@ -152,7 +198,11 @@ export default function Notes() {
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
     autoSaveTimerRef.current = setTimeout(() => {
       if (editingNote) {
-        updateNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags })
+        if (localMode) {
+          saveLocalNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags }).catch(() => {})
+        } else {
+          updateNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags })
+        }
       }
       setLastSaved(new Date())
       setHasUnsavedChanges(false)
@@ -164,7 +214,7 @@ export default function Notes() {
         autoSaveTimerRef.current = null
       }
     }
-  }, [formTitle, formContent, formTags, editingNote, hasUnsavedChanges, updateNote, autoSaveInterval])
+  }, [formTitle, formContent, formTags, editingNote, hasUnsavedChanges, updateNote, autoSaveInterval, localMode, saveLocalNote])
 
   // 标记有未保存的更改
   const markUnsaved = useCallback(() => {
@@ -182,12 +232,22 @@ export default function Notes() {
       if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault()
         if (editingNote && hasUnsavedChanges) {
-          updateNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags })
+          if (localMode) {
+            saveLocalNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags })
+          } else {
+            updateNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags })
+          }
           setHasUnsavedChanges(false)
           setLastSaved(new Date())
         } else if (!editingNote && formTitle.trim()) {
-          const newNote = addNote({ title: formTitle.trim(), content: formContent, tags: formTags })
-          setEditingNote(newNote)
+          if (localMode) {
+            saveLocalNote(null, { title: formTitle.trim(), content: formContent, tags: formTags }).then((newId) => {
+              if (newId) setEditingNote(prev => ({ ...prev, id: newId }))
+            })
+          } else {
+            const newNote = addNote({ title: formTitle.trim(), content: formContent, tags: formTags })
+            setEditingNote(newNote)
+          }
           setHasUnsavedChanges(false)
         }
       }
@@ -327,27 +387,43 @@ export default function Notes() {
     setShowTemplatePicker(false)
   }
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!formTitle.trim()) return
-    if (editingNote) {
-      updateNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags })
+    const data = { title: formTitle.trim(), content: formContent, tags: formTags }
+    let noteId = editingNote?.id
+    if (localMode) {
+      if (editingNote) {
+        await saveLocalNote(editingNote.id, data)
+      } else {
+        const newId = await saveLocalNote(null, data)
+        if (newId) { noteId = newId; setEditingNote(prev => ({ ...prev, id: newId, ...data })) }
+      }
     } else {
-      const newNote = addNote({ title: formTitle.trim(), content: formContent, tags: formTags })
-      setEditingNote(newNote)
+      if (editingNote) {
+        updateNote(editingNote.id, data)
+      } else {
+        const newNote = addNote(data)
+        noteId = newNote.id
+        setEditingNote(newNote)
+      }
     }
     setHasUnsavedChanges(false)
     setLastSaved(new Date())
-    setShowForm(false)
+    if (noteId) setSavedNoteId(noteId)
   }
 
   const handleDelete = (id, title) => {
     setConfirmState({
       title: '删除笔记',
-      message: `确定要删除笔记"${title}"吗？\n\n（删除后可在5秒内撤销）`,
+      message: `确定要删除笔记"${title}"吗？${localMode ? '' : '\n\n（删除后可在5秒内撤销）'}`,
       danger: true,
-      onConfirm: () => {
-        const note = notes.find(n => n.id === id)
-        if (note) deleteWithUndo('note', note)
+      onConfirm: async () => {
+        if (localMode) {
+          await deleteLocalNote(id)
+        } else {
+          const note = notes.find(n => n.id === id)
+          if (note) deleteWithUndo('note', note)
+        }
         if (editingNote?.id === id) handleCloseEditor()
       },
     })
@@ -358,6 +434,8 @@ export default function Notes() {
     setEditingNote(null)
     setGenResult(null)
     setActiveCycleId(null)
+    setSavedNoteId(null)
+    setGeneratedCards([])
   }
 
   // ==================== 互联升级新增：闭环操作 ====================
@@ -376,7 +454,6 @@ export default function Notes() {
     const navMap = {
       flashcard: '/flashcards',
       review: '/review',
-      feynman: '/feynman',
       reflection: '/reflections',
     }
     if (navMap[stepName]) {
@@ -443,14 +520,14 @@ export default function Notes() {
       {/* 顶部标题栏 */}
       <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-gray-200 flex-shrink-0">
         <div>
-          <h2 className="text-2xl font-bold text-gray-800">📝 笔记</h2>
+          <h2 className="text-2xl font-bold text-gray-800 inline-flex items-center gap-2"><NotePencil size={24} weight="bold" /> 笔记</h2>
           <p className="text-sm text-gray-500 mt-0.5">记录你的学习笔记，随时回顾 · 支持 [[双向链接]]</p>
         </div>
         <div className="flex gap-2 items-center">
           {editingNote && (
             <span className="text-xs flex items-center gap-1.5 mr-2">
-              {hasUnsavedChanges && <span className="text-amber-500 animate-pulse">● 未保存</span>}
-              {lastSaved && !hasUnsavedChanges && <span className="text-green-500">✓ 已保存</span>}
+              {hasUnsavedChanges && <span className="text-amber-500 animate-pulse" title="保存失败，请勿关闭页面。内容仍保留在编辑框中。">● 未保存</span>}
+              {lastSaved && !hasUnsavedChanges && <span className="text-green-500">已自动保存</span>}
             </span>
           )}
           <button
@@ -459,7 +536,7 @@ export default function Notes() {
               localMode ? 'bg-amber-100 text-amber-700 border-amber-300' : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50'
             }`}
           >
-            {localMode ? '📁 本地文件' : '💾 云端笔记'}
+            {localMode ? <><Folder {...ICON} className="inline" /> 本地文件</> : <><FloppyDisk {...ICON} className="inline" /> 云端笔记</>}
           </button>
           <button onClick={openNew}
             className="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors font-medium text-sm">
@@ -467,6 +544,40 @@ export default function Notes() {
           </button>
         </div>
       </div>
+
+      {shouldShowPageGuide('notes') && (
+        <div className="px-6 py-2 flex-shrink-0">
+          <PageGuide
+            title="📝 知识库页面"
+            description="在这里创建和组织你的学习笔记，支持 Markdown 和 [[双向链接]]"
+            steps={[
+              '点击「+ 新建」或使用快捷键 Ctrl+N 创建笔记',
+              '使用模板快速开始（康奈尔、费曼技巧等）',
+              '关联章节和知识点，让笔记融入知识体系',
+            ]}
+            onDismiss={() => dismissPageGuide('notes')}
+          />
+        </div>
+      )}
+
+      {showFirstNoteBanner && (
+        <div className="px-6 py-2 flex-shrink-0">
+          <NextStepBanner
+            title="📝 笔记已创建！"
+            description="试试关联到章节和知识点，让内容更有组织"
+            primaryAction={{
+              label: '关联知识点',
+              onClick: () => {
+                setTimeout(() => {
+                  const el = document.querySelector('[data-knowledge-section]')
+                  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                }, 100)
+              },
+            }}
+            onDismiss={() => setShowFirstNoteBanner(false)}
+          />
+        </div>
+      )}
 
       {/* 可拖拽分栏：左侧列表 | 右侧编辑区 */}
       <div className="flex-1 overflow-hidden">
@@ -494,7 +605,7 @@ export default function Notes() {
                   )}
                 </div>
                 <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">🔍</span>
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"><MagnifyingGlass size={16} weight="bold" /></span>
                   <input type="text" placeholder="搜索笔记标题或内容..." value={search} onChange={e => setSearch(e.target.value)}
                     className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50" />
                 </div>
@@ -509,10 +620,9 @@ export default function Notes() {
                 )}
                 {/* T25: 快捷跳转按钮 */}
                 <div className="flex gap-1.5 pt-1">
-                  <button onClick={() => navigate('/flashcards')} className="px-2 py-1 rounded text-xs bg-green-50 text-green-600 hover:bg-green-100 transition-colors">🃏 闪卡</button>
-                  <button onClick={() => navigate('/review')} className="px-2 py-1 rounded text-xs bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors">📖 复习</button>
-                  <button onClick={() => navigate('/adaptive-path')} className="px-2 py-1 rounded text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors">🕸️ 图谱</button>
-                  <button onClick={() => navigate('/feynman')} className="px-2 py-1 rounded text-xs bg-violet-50 text-violet-600 hover:bg-violet-100 transition-colors">🎓 费曼</button>
+                  <button onClick={() => navigate('/flashcards')} className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-green-50 text-green-600 hover:bg-green-100 transition-colors"><Cards {...ICON} /> 闪卡</button>
+                  <button onClick={() => navigate('/review')} className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"><BookOpenText {...ICON} /> 复习</button>
+                  <button onClick={() => navigate('/adaptive-path')} className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors"><Graph {...ICON} /> 图谱</button>
                 </div>
               </div>
 
@@ -520,7 +630,7 @@ export default function Notes() {
               <div className="flex-1 flex overflow-hidden relative">
                 {/* 知识体系侧栏 */}
                 {showKnowledgeSidebar && (
-                  <div className={`${isMobile ? 'absolute inset-0 z-10 bg-white' : 'w-60 flex-shrink-0 border-r border-gray-100'} overflow-y-auto`}>
+                  <div data-knowledge-section className={`${isMobile ? 'absolute inset-0 z-10 bg-white' : 'w-60 flex-shrink-0 border-r border-gray-100'} overflow-y-auto`}>
                     <div className="p-3">
                       {isMobile && (
                         <div className="flex items-center justify-between mb-2">
@@ -606,7 +716,7 @@ export default function Notes() {
                 <div className={`flex-1 overflow-y-auto px-4 pb-4 ${showKnowledgeSidebar && !isMobile ? 'w-[calc(100%-15rem)]' : ''}`}>
                   {filteredNotes.length === 0 ? (
                     <div className="text-center text-gray-400 py-12">
-                      <p className="text-3xl mb-2">📝</p>
+                      <NotePencil size={36} weight="bold" className="mx-auto mb-2 text-gray-300" />
                       <p className="text-sm">{search || selectedTag || knowledgeFilter ? '没有找到匹配的笔记' : '还没有笔记'}</p>
                     </div>
                   ) : (
@@ -669,7 +779,7 @@ export default function Notes() {
                     {!editingNote && (
                       <button onClick={() => setShowTemplatePicker(!showTemplatePicker)}
                         className="text-xs px-2.5 py-1.5 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors">
-                        📋 模板
+                        <Clipboard {...ICON} className="inline" /> 模板
                       </button>
                     )}
                     {editingNote && formContent.trim().length > 20 && (
@@ -677,11 +787,11 @@ export default function Notes() {
                         if (!confirm('确定要根据当前笔记内容生成闪卡吗？')) return
                         try {
                           const result = await generateFlashcardsFromNote(editingNote.id)
-                          toast.success(`✅ 成功生成 ${result.length} 张闪卡！`)
+                          toast.success(`成功生成 ${result.length} 张闪卡！`)
                         } catch (err) { toast.error('生成失败：' + err.message) }
                       }}
                         className="text-xs px-2.5 py-1.5 bg-indigo-100 text-indigo-700 rounded-lg hover:bg-indigo-200 transition-colors">
-                        🃏 生成闪卡
+                        <Cards {...ICON} className="inline" /> 生成闪卡
                       </button>
                     )}
                     <button onClick={() => setPreviewMode(!previewMode)}
@@ -735,7 +845,7 @@ export default function Notes() {
                   {/* 相关笔记 */}
                   {editingNote && relatedNotes.length > 0 && (
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1">🔗 相关笔记</label>
+                      <label className="block text-xs font-medium text-gray-600 mb-1"><LinkIcon size={14} weight="bold" className="inline" /> 相关笔记</label>
                       <div className="flex flex-wrap gap-1.5">
                         {relatedNotes.map(rn => (
                           <button key={rn.id} onClick={() => openEdit(rn)}
@@ -747,54 +857,40 @@ export default function Notes() {
                     </div>
                   )}
 
-                  {/* ==================== 互联升级新增：学习闭环入口 ==================== */}
-                  {editingNote && (
-                    <div className="border border-gray-100 rounded-lg p-3 bg-gradient-to-r from-indigo-50/50 to-violet-50/50">
-                      <div className="flex items-center justify-between mb-2">
-                        <h4 className="text-xs font-semibold text-gray-700 flex items-center gap-1">
-                          🚀 学习闭环
-                        </h4>
-                        {!activeCycleId && (
-                          <button
-                            onClick={handleStartCycle}
-                            className="px-3 py-1.5 text-xs bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors font-medium"
-                          >
-                            开始闭环
-                          </button>
-                        )}
-                        {activeCycleId && (
-                          <span className="text-[10px] text-primary">进行中</span>
-                        )}
-                      </div>
-                      {activeCycleId && (() => {
-                        const cycleLog = useStore.getState().learningCycleLogs.find(c => c.id === activeCycleId)
-                        if (!cycleLog) return null
-                        return (
-                          <CycleProgressBar
-                            steps={cycleLog.steps}
-                            size="md"
-                            onStepClick={handleCycleStepClick}
-                            allowSkip={true}
-                            onSkip={handleCycleSkip}
-                          />
-                        )
-                      })()}
-                      {!activeCycleId && (
-                        <p className="text-xs text-gray-500">笔记 → 闪卡 → 复习 → 费曼 → 反思，完整学习闭环</p>
-                      )}
-                    </div>
-                  )}
-
-                  {/* ==================== 互联升级新增：关联内容卡片 ==================== */}
-                  {editingNote && (
-                    <RelatedContentCard
-                      sourceType="note"
-                      sourceId={editingNote.id}
-                      onNavigate={(type, id) => {
-                        const navMap = { notes: '/notes', flashcards: '/flashcards', nodes: '/adaptive-path', feynman: '/feynman', reflections: '/reflections' }
-                        if (type === 'notes') navigate(`/notes/${id}`)
-                        else if (navMap[type]) navigate(navMap[type])
+                  {/* 笔记完成引导 */}
+                  {savedNoteId && editingNote && (
+                    <NoteCompletionGuide
+                      noteId={savedNoteId}
+                      noteKnowledgePointIds={editingNote.knowledgePointIds || []}
+                      allKnowledgePoints={graphNodes}
+                      flashcardCount={0}
+                      generatedCards={generatedCards}
+                      onLinkKnowledge={(kpId) => {
+                        const current = editingNote.knowledgePointIds || []
+                        if (!current.includes(kpId)) {
+                          const updated = [...current, kpId]
+                          updateNote(savedNoteId, { knowledgePointIds: updated })
+                          setEditingNote(prev => ({ ...prev, knowledgePointIds: updated }))
+                          toast.success('已关联知识点')
+                        }
                       }}
+                      onGenerateCards={async (count) => {
+                        try {
+                          const cards = await generateFlashcardsFromNote(savedNoteId)
+                          setGeneratedCards(cards || [])
+                          return cards
+                        } catch (err) {
+                          toast.error('生成失败：' + err.message)
+                          return []
+                        }
+                      }}
+                      onDeleteCard={(i) => {
+                        setGeneratedCards(prev => prev.filter((_, idx) => idx !== i))
+                      }}
+                      onConfirmCards={() => {
+                        toast.success('复习卡已加入复习队列')
+                      }}
+                      onNavigateReview={() => { handleCloseEditor(); navigate('/review') }}
                     />
                   )}
                   {/* 生成结果提示 */}
@@ -803,7 +899,7 @@ export default function Notes() {
                   )}
                   {genResult && genResult.noteId === editingNote?.id && (
                     <div className={`text-xs px-3 py-2 rounded-lg ${genResult.success ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
-                      {genResult.success ? `✅ 成功生成 ${genResult.count} 张闪卡！` : `❌ 生成失败: ${genResult.error}`}
+                      {genResult.success ? `成功生成 ${genResult.count} 张闪卡！` : `生成失败: ${genResult.error}`}
                     </div>
                   )}
                 </div>
@@ -826,10 +922,12 @@ export default function Notes() {
             ) : (
               /* 右侧空状态 */
               <div className="h-full flex items-center justify-center bg-white">
-                <div className="text-center text-gray-400">
-                  <p className="text-5xl mb-4">📝</p>
-                  <p className="text-lg font-medium">选择左侧笔记开始编辑</p>
-                  <p className="text-sm mt-1">或点击"新建"创建一篇笔记</p>
+                <div className="text-center text-gray-400 max-w-sm">
+                  <NotePencil size={60} weight="bold" className="mx-auto mb-4 text-gray-300" />
+                  <p className="text-lg font-medium text-gray-600">记录第一条知识</p>
+                  <p className="text-sm mt-2 leading-relaxed">
+                    可以从课堂内容、教材章节或老师讲解中开始。写完后，系统会帮你生成复习内容。
+                  </p>
                 </div>
               </div>
             )

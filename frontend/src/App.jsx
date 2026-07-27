@@ -20,7 +20,7 @@ const ExamResultPage = () => <Suspense fallback={<LoadingSpinner />}><PageTransi
 
 const PlannerPage = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyPlanner /></ErrorBoundary></PageTransition></Suspense>
 
-// PathFlow: 自适应路径
+// PathFlow: 知识结构
 const AdaptivePathPage = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyAdaptivePath /></ErrorBoundary></PageTransition></Suspense>
 
 // 懒加载组件

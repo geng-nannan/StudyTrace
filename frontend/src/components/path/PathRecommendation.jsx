@@ -1,5 +1,5 @@
 /**
- * PathRecommendation — Recommendation card for a ZPD node
+ * PathRecommendation — Recommendation card for a learning path node
  */
 import { memo } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -23,7 +23,7 @@ function PathRecommendation({ recommendation, onStartLearning }) {
           <h4 className="font-semibold text-gray-800">{recommendation.label || recommendation.nodeId}</h4>
         </div>
         <span className="px-2 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-700">
-          ZPD {recommendation.zpdScore}分
+          推荐度 {recommendation.zpdScore}分
         </span>
       </div>
 

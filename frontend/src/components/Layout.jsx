@@ -7,13 +7,16 @@ import KeyboardShortcuts from './KeyboardShortcuts.jsx'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import AiAssistant from './ai/AiAssistant.jsx'
 import UserMenu from './UserMenu.jsx'
+import { ChartBar, Notebook, Brain, Target, ChartLineUp, MagnifyingGlass, FloppyDisk, FolderOpen, Keyboard as KeyboardIcon } from '@phosphor-icons/react'
+
+const ICON_PROPS = { size: 20, weight: 'bold' }
 
 const navItems = [
-  { path: '/dashboard', label: '今日学习', icon: '📊' },
-  { path: '/notes', label: '知识库', icon: '📝' },
-  { path: '/review', label: '今日复习', icon: '🧠' },
-  { path: '/wrong-answers', label: '错题库', icon: '📝' },
-  { path: '/analytics', label: '学习进展', icon: '📈' },
+  { path: '/dashboard', label: '今日学习', icon: ChartBar },
+  { path: '/notes', label: '知识库', icon: Notebook },
+  { path: '/review', label: '今日复习', icon: Brain },
+  { path: '/wrong-answers', label: '错题库', icon: Target },
+  { path: '/analytics', label: '学习进展', icon: ChartLineUp },
 ]
 
 export default function Layout() {
@@ -30,9 +33,6 @@ export default function Layout() {
   const showNotifications = useStore((s) => s.showNotifications)
   const getTodayGoalProgress = useStore((s) => s.getTodayGoalProgress)
   const getTodayStudyMinutes = useStore((s) => s.getTodayStudyMinutes)
-  // T33: AI助手开关状态
-  const aiAssistantEnabled = useStore((s) => s.aiAssistantEnabled)
-  const setAiAssistantEnabled = useStore((s) => s.setAiAssistantEnabled)
   const loadAllDataFromDB = useStore((s) => s.loadAllDataFromDB)
   const dataLoaded = useStore((s) => s.dataLoaded)
 
@@ -133,18 +133,6 @@ export default function Layout() {
     window.addEventListener('keydown', handleKey)
     return () => window.removeEventListener('keydown', handleKey)
   }, [])
-
-  const handleClearCache = () => {
-    setConfirmState({
-      title: '清除所有缓存',
-      message: '确定要清除所有缓存吗？\n\n这将删除：\n· 所有笔记\n· 所有闪卡\n· 知识图谱（恢复默认）\n· 复习记录\n· 番茄钟记录\n· 主题设置\n\n此操作不可撤销！',
-      danger: true,
-      onConfirm: () => {
-        clearAllCache()
-        window.location.reload()
-      },
-    })
-  }
 
   const handleExport = () => {
     const data = exportAllData()
@@ -268,7 +256,7 @@ export default function Layout() {
                   : 'text-gray-600 hover:bg-gray-100'
               }`}
             >
-              <span className="text-xl">{item.icon}</span>
+              <item.icon {...ICON_PROPS} />
               <span>{item.label}</span>
             </Link>
           ))}
@@ -282,7 +270,7 @@ export default function Layout() {
             className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
             title="键盘快捷键 (Ctrl+/)"
           >
-            <span>⌨️</span>
+            <KeyboardIcon {...ICON_PROPS} />
             <span>快捷键</span>
             <span className="ml-auto text-xs text-gray-400 border border-gray-200 rounded px-1.5">?</span>
           </button>
@@ -293,7 +281,7 @@ export default function Layout() {
             className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
             title="全局搜索 (Ctrl+K)"
           >
-            <span>🔍</span>
+            <MagnifyingGlass {...ICON_PROPS} />
             <span>全局搜索</span>
             <span className="ml-auto text-xs text-gray-400 border border-gray-200 rounded px-1.5">Ctrl K</span>
           </button>
@@ -304,7 +292,7 @@ export default function Layout() {
             className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
             title="导出所有数据为 JSON"
           >
-            <span>💾</span>
+            <FloppyDisk {...ICON_PROPS} />
             <span>导出备份</span>
           </button>
           {/* 数据导入 */}
@@ -314,32 +302,10 @@ export default function Layout() {
             className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
             title="从 JSON 文件导入数据"
           >
-            <span>📂</span>
+            <FolderOpen {...ICON_PROPS} />
             <span>导入备份</span>
           </button>
           <input ref={fileInputRef} type="file" accept=".json" className="hidden" onChange={handleImport} />
-          {/* 清除缓存 */}
-          <button
-            onClick={handleClearCache}
-            {...clearBtn.handlers} style={clearBtn.style}
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-            title="清除所有本地缓存数据"
-          >
-            <span>🗑️</span>
-            <span>清除缓存</span>
-          </button>
-          {/* T33: AI助手开关 */}
-          <button
-            onClick={() => setAiAssistantEnabled(!aiAssistantEnabled)}
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm rounded-lg transition-colors"
-            title="切换 AI 学习助手显示"
-          >
-            <span>🤖</span>
-            <span>AI助手</span>
-            <span className={`ml-auto text-xs font-medium px-1.5 py-0.5 rounded ${aiAssistantEnabled ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-400'}`}>
-              {aiAssistantEnabled ? '开' : '关'}
-            </span>
-          </button>
           {/* 用户菜单 */}
           <UserMenu />
 
@@ -391,20 +357,22 @@ export default function Layout() {
         />
       )}
 
-      {/* T29+T33: AI学习助手悬浮按钮（根据开关状态显示） */}
-      {aiAssistantEnabled && <AiAssistant />}
+      {/* AI 助手（仅限笔记/错题/图谱/复习页面） */}
+      <AiAssistant />
 
       {/* 全局搜索弹窗 */}
       {searchOpen && (
         <div className="fixed inset-0 bg-black/40 flex items-start justify-center z-50 pt-20 px-4" onClick={() => setSearchOpen(false)}>
           <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[70vh] overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="p-4 border-b border-gray-100 flex items-center gap-3">
-              <span className="text-gray-400 text-lg">🔍</span>
+              <span className="text-gray-400">
+                <MagnifyingGlass size={18} weight="bold" />
+              </span>
               <input
                 ref={searchRef}
                 autoFocus
                 type="text"
-                placeholder="搜索笔记、闪卡、知识节点、反思、费曼学习..."
+                placeholder="搜索笔记、闪卡、知识点、错题..."
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 className="flex-1 outline-none text-gray-800 placeholder-gray-400"
@@ -440,7 +408,7 @@ export default function Layout() {
                   )}
                   {searchResults.nodes.length > 0 && (
                     <div className="p-2 border-t border-gray-100">
-                      <p className="text-xs font-semibold text-gray-400 uppercase px-2 py-1">知识节点</p>
+                      <p className="text-xs font-semibold text-gray-400 uppercase px-2 py-1">知识点</p>
                       {searchResults.nodes.map(node => (
                         <button key={node.id} onClick={() => handleSearchClick('node', node)}
                           className="apple-touch w-full text-left px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors">
@@ -450,31 +418,7 @@ export default function Layout() {
                       ))}
                     </div>
                   )}
-                  {searchResults.reflections?.length > 0 && (
-                    <div className="p-2 border-t border-gray-100">
-                      <p className="text-xs font-semibold text-gray-400 uppercase px-2 py-1">📝 反思日记</p>
-                      {searchResults.reflections.map(ref => (
-                        <button key={ref.id} onClick={() => handleSearchClick('reflection', ref)}
-                          className="apple-touch w-full text-left px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors">
-                          <p className="text-sm font-medium text-gray-800 truncate">{ref.title || '无标题'}</p>
-                          <p className="text-xs text-gray-400 truncate">{(ref.content || '').slice(0, 60)}</p>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {searchResults.feynmanSessions?.length > 0 && (
-                    <div className="p-2 border-t border-gray-100">
-                      <p className="text-xs font-semibold text-gray-400 uppercase px-2 py-1">🎓 费曼学习</p>
-                      {searchResults.feynmanSessions.map(session => (
-                        <button key={session.id} onClick={() => handleSearchClick('feynman', session)}
-                          className="apple-touch w-full text-left px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors">
-                          <p className="text-sm font-medium text-gray-800 truncate">{session.concept || '未命名概念'}</p>
-                          <p className="text-xs text-gray-400 truncate">{session.finalRating || '—'} · {session.finalLevel || 0}%</p>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {searchResults.notes.length === 0 && searchResults.flashcards.length === 0 && searchResults.nodes.length === 0 && !searchResults.reflections?.length && !searchResults.feynmanSessions?.length && (
+                  {searchResults.notes.length === 0 && searchResults.flashcards.length === 0 && searchResults.nodes.length === 0 && (
                     <p className="text-center text-gray-400 py-8 text-sm">没有找到匹配的结果</p>
                   )}
                 </>
@@ -482,7 +426,7 @@ export default function Layout() {
               {!searchResults && (
                 <div className="p-6 text-center text-gray-400 text-sm">
                   <p className="mb-2">输入关键词开始搜索</p>
-                  <p>支持搜索笔记、闪卡、知识节点、反思日记、费曼学习</p>
+                  <p>可以搜索笔记标题、错题内容、知识点名称</p>
                 </div>
               )}
             </div>

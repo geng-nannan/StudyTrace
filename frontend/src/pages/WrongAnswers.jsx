@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useToast } from '../components/ToastProvider.jsx'
@@ -6,6 +6,8 @@ import { useApplePress } from '../utils/applePress.js'
 import WrongAnswerCard from '../components/wronganswer/WrongAnswerCard.jsx'
 import ScanModal from '../components/wronganswer/ScanModal.jsx'
 import ResultReviewPanel from '../components/wronganswer/ResultReviewPanel.jsx'
+import useGuidance from '../hooks/useGuidance.js'
+import NextStepBanner from '../components/guidance/NextStepBanner.jsx'
 import {
   BookOpen, CheckCircle2, XCircle, BarChart3, RefreshCw, GraduationCap,
   TrendingUp, RotateCcw, Target, Trophy, X
@@ -71,6 +73,21 @@ export default function WrongAnswers() {
   const [scanModalOpen, setScanModalOpen] = useState(false)
   const [scanResult, setScanResult] = useState(null)
   const [manualEntryOpen, setManualEntryOpen] = useState(false)
+  const [showFirstCaptureBanner, setShowFirstCaptureBanner] = useState(false)
+
+  // 首次录入检测
+  const { completeMilestone, isMilestoneComplete } = useGuidance()
+  const prevCountRef = useRef(wrongAnswers.length)
+  const [firstCaptureId, setFirstCaptureId] = useState(null)
+  useEffect(() => {
+    const prev = prevCountRef.current
+    prevCountRef.current = wrongAnswers.length
+    if (prev === 0 && wrongAnswers.length === 1 && !isMilestoneComplete('first_capture')) {
+      completeMilestone('first_capture')
+      setShowFirstCaptureBanner(true)
+      setFirstCaptureId(wrongAnswers[0]?.id || wrongAnswers[0]?._id || null)
+    }
+  }, [wrongAnswers.length, completeMilestone, isMilestoneComplete, wrongAnswers])
 
   // Handle URL capture params (from FirstRunGuide)
   useEffect(() => {
@@ -286,7 +303,7 @@ export default function WrongAnswers() {
             错题库
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            FSRS-5 智能排期复习，3 次连续答对自动毕业
+            智能复习安排，连续答对后自动标记已掌握
           </p>
         </div>
         {activeTab === 'list' && (
@@ -330,6 +347,15 @@ export default function WrongAnswers() {
         ))}
       </div>
 
+      {showFirstCaptureBanner && firstCaptureId && (
+        <NextStepBanner
+          title="✅ 错题已录入！"
+          description="接下来试试完成订正，巩固知识点"
+          primaryAction={{ label: '完成订正', onClick: () => navigate(`/wrong-answers/${firstCaptureId}`) }}
+          onDismiss={() => setShowFirstCaptureBanner(false)}
+        />
+      )}
+
       {/* ============ TAB: List ============ */}
       {activeTab === 'list' && (
         <>
@@ -349,7 +375,7 @@ export default function WrongAnswers() {
             </div>
             <div className="bg-white rounded-xl border border-gray-200 p-4">
               <p className="text-2xl font-bold text-green-600">{reviewStats.graduated}</p>
-              <p className="text-sm text-gray-500">已毕业 ({reviewStats.graduationRate}%)</p>
+              <p className="text-sm text-gray-500">已掌握 ({reviewStats.graduationRate}%)</p>
             </div>
           </div>
 
@@ -473,11 +499,11 @@ export default function WrongAnswers() {
             </div>
             <div className="bg-white rounded-xl border border-gray-200 p-4">
               <p className="text-2xl font-bold text-green-600">{reviewStats.graduated}</p>
-              <p className="text-sm text-gray-500">已毕业</p>
+              <p className="text-sm text-gray-500">已掌握</p>
             </div>
             <div className="bg-white rounded-xl border border-gray-200 p-4">
               <p className="text-2xl font-bold text-amber-600">{reviewStats.graduationRate}%</p>
-              <p className="text-sm text-gray-500">毕业率</p>
+              <p className="text-sm text-gray-500">掌握率</p>
             </div>
             <div className="bg-white rounded-xl border border-gray-200 p-4">
               <p className="text-2xl font-bold text-blue-600">{reviewStats.reviewedThisWeek}</p>
@@ -492,7 +518,7 @@ export default function WrongAnswers() {
               <h2 className="text-2xl font-bold text-gray-800 mb-2">🎉 本轮复习完成！</h2>
               <p className="text-gray-500 mb-6">
                 复习 {sessionStats.total} 题，正确 {sessionStats.correct} 题
-                {sessionStats.graduated > 0 && `，${sessionStats.graduated} 题已毕业 🎓`}
+                {sessionStats.graduated > 0 && `，${sessionStats.graduated} 题已掌握`}
               </p>
               <div className="flex items-center justify-center gap-3">
                 <button
@@ -635,7 +661,7 @@ export default function WrongAnswers() {
                 <span>本轮: {sessionStats.total} 题</span>
                 <span className="text-green-600">✓ {sessionStats.correct}</span>
                 {sessionStats.graduated > 0 && (
-                  <span className="text-amber-600">🎓 {sessionStats.graduated} 毕业</span>
+                  <span className="text-amber-600">✓ {sessionStats.graduated} 已掌握</span>
                 )}
               </div>
             </div>

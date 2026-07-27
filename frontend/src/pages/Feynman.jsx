@@ -123,7 +123,7 @@ export default function Feynman() {
   }, [startTime, step])
 
   // ==================== 概念关联数据 ====================
-  // 过滤知识节点
+  // 过滤知识点
   const filteredNodes = searchQuery.trim()
     ? graphNodes.filter(n => n.label.toLowerCase().includes(searchQuery.toLowerCase()))
     : graphNodes.slice(0, 20)

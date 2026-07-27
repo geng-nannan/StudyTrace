@@ -3,10 +3,12 @@
  * 登录状态：显示头像 + 邮箱 + 同步状态 + 退出
  * 未登录：显示登录按钮
  */
+import { User, Gear, Cloud, SignOut, FloppyDisk } from '@phosphor-icons/react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useApplePress } from '../utils/applePress.js'
 import { isOnline } from '../lib/supabase.js'
+import HelpMenu from './guidance/HelpMenu.jsx'
 
 export default function UserMenu() {
   const navigate = useNavigate()
@@ -72,8 +74,18 @@ export default function UserMenu() {
           onClick={() => navigate('/settings')}
           className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
         >
-          <span>⚙️</span>
+          <Gear size={18} weight="bold" />
           <span>设置</span>
+        </button>
+        {/* 使用帮助 */}
+        <HelpMenu />
+        {/* 数据备份 */}
+        <button
+          onClick={() => navigate('/settings?tab=data')}
+          className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+        >
+          <FloppyDisk size={18} weight="bold" />
+          <span>数据备份</span>
         </button>
         {/* 退出 */}
         <button
@@ -82,7 +94,7 @@ export default function UserMenu() {
           style={logoutBtn.style}
           className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
         >
-          <span>🚪</span>
+          <SignOut size={18} weight="bold" />
           <span>退出登录</span>
         </button>
       </div>
@@ -97,7 +109,7 @@ export default function UserMenu() {
       style={loginBtn.style}
       className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
     >
-      <span>☁️</span>
+      <Cloud size={18} weight="bold" />
       <span>登录以同步学习统计</span>
       <span className="ml-auto text-xs text-gray-400">
         {isOnline() ? '在线' : '离线'}

@@ -140,7 +140,7 @@ export default function Planner() {
     if (result?.success) {
       toast.success(`计划生成完成！共 ${result.count} 个任务${result.fallback ? '（基于模板）' : ''}`)
     } else {
-      toast.error('计划生成失败：' + (result?.error || '未知错误'))
+      toast.error('计划生成失败：' + (result?.error || '请检查数据后重试'))
     }
   }, [plannerWeekStart, generateStudyPlan, toast])
 
@@ -274,7 +274,7 @@ export default function Planner() {
             <p className="text-sm text-gray-500 mt-1">
               {activeTab === 'exams'
                 ? '管理你的考试计划，随时掌握倒计时'
-                : 'AI 基于 BKT 掌握度 + 错题 + 考试数据生成每日学习计划'}
+                : 'AI 基于知识点掌握度 + 错题 + 考试数据生成每日学习计划'}
             </p>
           </div>
           {activeTab === 'planner' && (
