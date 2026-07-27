@@ -3,6 +3,7 @@ import { useStore } from '../store/useStore.js'
 import { useNavigate } from 'react-router-dom'
 import { useApplePress } from '../utils/applePress.js'
 import { buildReviewQueue } from '../services/reviewQueue.js'
+import FirstRunGuide from '../components/onboarding/FirstRunGuide.jsx'
 
 export default memo(function Dashboard() {
   const navigate = useNavigate()
@@ -123,6 +124,10 @@ export default memo(function Dashboard() {
         {streak.current >= 30 && <p className="text-gray-500">🏆 <strong className="text-amber-500">连续 {streak.current} 天</strong>的学习记录！你已经是学习大师了，请接受我的膝盖 🙇</p>}
         {streak.current >= 100 && <p className="text-gray-500">👑 <strong className="text-rose-500">100天以上</strong>的连续学习！你不是在学习，你就是学习本身。膜拜！🐉</p>}
       </div>
+
+      {notes.length === 0 && flashcards.length === 0 && wrongAnswers.length === 0 && graphNodes.length === 0 && (
+        <FirstRunGuide />
+      )}
 
       {/* 统计卡片 */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 mb-8">

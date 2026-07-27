@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useToast } from '../components/ToastProvider.jsx'
 import { useApplePress } from '../utils/applePress.js'
@@ -44,6 +45,8 @@ const REVIEW_BUTTONS = [
 
 export default function WrongAnswers() {
   const toast = useToast()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
   const wrongAnswers = useStore(s => s.wrongAnswers)
   const loadWrongAnswersFromDB = useStore(s => s.loadWrongAnswersFromDB)
   const getDueWrongAnswerReviews = useStore(s => s.getDueWrongAnswerReviews)
@@ -68,6 +71,18 @@ export default function WrongAnswers() {
   const [scanModalOpen, setScanModalOpen] = useState(false)
   const [scanResult, setScanResult] = useState(null)
   const [manualEntryOpen, setManualEntryOpen] = useState(false)
+
+  // Handle URL capture params (from FirstRunGuide)
+  useEffect(() => {
+    const capture = searchParams.get('capture')
+    if (capture === 'scan') {
+      setScanModalOpen(true)
+      setSearchParams({}, { replace: true })
+    } else if (capture === 'manual') {
+      setManualEntryOpen(true)
+      setSearchParams({}, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
   const [manualForm, setManualForm] = useState({
     subject: '',
     questionType: 'choice',

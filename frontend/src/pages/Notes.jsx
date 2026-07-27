@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { useStore } from '../store/useStore.js'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useApplePress } from '../utils/applePress.js'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import { SkeletonBlock } from '../components/Skeleton.jsx'
@@ -69,6 +69,7 @@ const NOTE_TEMPLATES = [
 
 export default function Notes() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { noteId: urlNoteId } = useParams()
   const notes = useStore((s) => s.notes)
   const addNote = useStore((s) => s.addNote)
@@ -97,6 +98,14 @@ export default function Notes() {
   const [formContent, setFormContent] = useState('')
   const [formTags, setFormTags] = useState([])
   const [generating, setGenerating] = useState(false)
+
+  // Handle URL action params (from FirstRunGuide)
+  useEffect(() => {
+    if (searchParams.get('action') === 'new') {
+      setShowForm(true)
+      setSearchParams({}, { replace: true })
+    }
+  }, [searchParams, setSearchParams])
   const [genResult, setGenResult] = useState(null)
   const [previewMode, setPreviewMode] = useState(false)
   const [showTemplatePicker, setShowTemplatePicker] = useState(false)
