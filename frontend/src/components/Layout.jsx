@@ -10,24 +10,11 @@ import AiAssistant from './ai/AiAssistant.jsx'
 import UserMenu from './UserMenu.jsx'
 
 const navItems = [
-  { path: '/dashboard', label: '仪表盘', icon: '📊' },
-  { path: '/notes', label: '笔记', icon: '📝' },
-  { path: '/flashcards', label: '闪卡', icon: '🃏' },
-  { path: '/wrong-answers', label: '错题库', icon: '📝' },
+  { path: '/dashboard', label: '今日', icon: '📊' },
+  { path: '/notes', label: '知识库', icon: '📝' },
   { path: '/review', label: '复习', icon: '🧠' },
-  { path: '/adaptive-path', label: '知识图谱', icon: '🧭' },
-  { path: '/ai-chat', label: 'AI辅导', icon: '🤖' },
-  { path: '/planner', label: '学习计划', icon: '🗓️' },
-  { path: '/analytics', label: '学习报告', icon: '📈' },
-  { path: '/weekly-report', label: '学习周报', icon: '📋' },
-  { path: '/achievements', label: '成就', icon: '🏆' },
-  { path: '/focus', label: '专注', icon: '🧘' },
-  { path: '/focus-center', label: '专注中心', icon: '🎯' },
-  { path: '/reflections', label: '反思', icon: '📝' },
-  { path: '/feynman', label: '费曼学习', icon: '🎓' },
-  { path: '/exam-papers', label: '试卷中心', icon: '📄' },
-  { path: '/exams', label: '考试日程', icon: '📅' },
-  { path: '/settings', label: '设置', icon: '⚙️' },
+  { path: '/wrong-answers', label: '错题库', icon: '📝' },
+  { path: '/analytics', label: '学习进展', icon: '📈' },
 ]
 
 export default function Layout() {

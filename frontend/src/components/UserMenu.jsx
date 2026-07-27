@@ -67,6 +67,14 @@ export default function UserMenu() {
           </div>
         </div>
 
+        {/* 设置 */}
+        <button
+          onClick={() => navigate('/settings')}
+          className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+        >
+          <span>⚙️</span>
+          <span>设置</span>
+        </button>
         {/* 退出 */}
         <button
           onClick={handleLogout}
