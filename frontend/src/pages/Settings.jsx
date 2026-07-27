@@ -117,32 +117,17 @@ function AiSettings() {
   }
 
   const handleTest = async () => {
-    if (!draft.apiKey.trim()) {
-      toast?.error('请先填写 API Key')
-      return
-    }
     setTesting(true)
     try {
-      const res = await fetch(`${draft.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${draft.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: draft.model || 'deepseek-chat',
-          messages: [{ role: 'user', content: 'hi' }],
-          max_tokens: 10,
-        }),
-      })
-      if (res.ok) {
-        toast?.success('✅ API Key 有效，连接成功！')
+      const { default: aiClient } = await import('../services/aiClient.js')
+      const data = await aiClient.health()
+      if (data?.status === 'ok') {
+        toast?.success('✅ 服务端连接成功！')
       } else {
-        const err = await res.json().catch(() => ({}))
-        toast?.error(`❌ 连接失败：${err.error?.message || res.statusText}`)
+        toast?.error(`❌ 后端异常：${data?.message || '未知错误'}`)
       }
     } catch (e) {
-      toast?.error('❌ 无法连接，请检查网络或 Base URL')
+      toast?.error('❌ 无法连接后端，请确保服务已启动')
     } finally {
       setTesting(false)
     }

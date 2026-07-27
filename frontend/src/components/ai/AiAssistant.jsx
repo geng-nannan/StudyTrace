@@ -103,7 +103,7 @@ export default function AiAssistant() {
 
       // 通过后端 KeyPool 调用 DeepSeek，使用 env.apiBase 替代硬编码
       const apiBase = aiConfig.baseUrl || env.apiBase
-      const response = await fetch(`${apiBase}/api/ai/quiz`, {
+      const response = await fetch(`${apiBase}/ai/quiz`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

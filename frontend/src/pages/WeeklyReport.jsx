@@ -104,25 +104,15 @@ export default function WeeklyReport() {
     setAiLoading(true)
     try {
       const summaryData = `本周学习${weekData.weekMinutes}分钟，复习${weekData.weekReviews.length}次，完成${weekData.completedCycles}个闭环，新增${weekData.weekNotes.length}篇笔记和${weekData.weekCards.length}张闪卡。`
-      const response = await fetch(`${aiConfig.baseUrl || 'https://api.deepseek.com/v1'}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${aiConfig.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: aiConfig.model || 'deepseek-chat',
-          messages: [
-            { role: 'system', content: '你是一位学习教练，擅长根据学习数据给出鼓励和建议。用简洁、温暖的语言总结一周学习表现，给出下周建议。不超过200字。' },
-            { role: 'user', content: `请帮我总结本周学习情况：${summaryData} 上周数据：学习${lastWeekData.minutes}分钟，复习${lastWeekData.reviews}次。` },
-          ],
-          max_tokens: 300,
-        }),
+      const { default: aiClient } = await import('../services/aiClient.js')
+      const data = await aiClient.weeklyInsight({
+        activities: summaryData,
+        lastWeekMinutes: lastWeekData.minutes,
+        lastWeekReviews: lastWeekData.reviews,
       })
-      const data = await response.json()
-      setAiSummary(data.choices?.[0]?.message?.content || '暂无AI总结')
+      setAiSummary(data.summary || data.message || '暂无AI总结')
     } catch {
-      setAiSummary('💡 AI总结生成失败，请检查API配置')
+      setAiSummary('💡 AI总结生成失败，请检查服务端配置')
     } finally {
       setAiLoading(false)
     }
