@@ -124,8 +124,8 @@ export default function AuthPage() {
       <div className="w-full max-w-md">
         {/* 品牌区 */}
         <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-primary">智学笔记</h1>
-          <p className="text-gray-500 mt-2">AI 自学助手 · 云端同步</p>
+          <h1 className="text-3xl font-bold text-primary">StudyTrace</h1>
+          <p className="text-gray-500 mt-2">知识整理与错题复习</p>
         </div>
 
         {/* 表单卡片 */}
@@ -275,11 +275,8 @@ export default function AuthPage() {
             onClick={handleSkip}
             className="text-sm text-gray-400 hover:text-gray-600 transition-colors"
           >
-            跳过登录，使用离线模式
+            无需登录即可使用，学习内容默认保存在当前设备。
           </button>
-          <p className="text-xs text-gray-300 mt-1">
-            笔记和闪卡数据保存在本地，不会上传
-          </p>
         </div>
       </div>
     </div>

@@ -763,7 +763,7 @@ function AccountSettings() {
   if (!supabaseUser) {
     return (
       <div className="space-y-6">
-        <SettingCard title="云账户同步" desc="登录后可以将学习统计同步到云端，换设备后数据不丢失。笔记和闪卡内容仅保存在本地。">
+        <SettingCard title="云账户同步" desc="仅同步学习统计和账号信息。笔记、闪卡和错题内容仍保存在当前设备，请定期导出备份。">
           <div className="text-center py-4">
             <div className="text-5xl mb-4">☁️</div>
             <p className="text-gray-600 mb-2 font-medium">尚未登录云账户</p>
@@ -795,7 +795,7 @@ function AccountSettings() {
               <span className="text-green-500">✅</span> 每日目标和成就
             </li>
             <li className="flex items-center gap-2">
-              <span className="text-green-500">✅</span> 考试得分和心流数据
+              <span className="text-green-500">✅</span> 考试得分
             </li>
             <li className="flex items-center gap-2 mt-3 pt-3 border-t border-gray-100">
               <span className="text-gray-400">🔒</span> 笔记和闪卡内容保存在本地，不会上传

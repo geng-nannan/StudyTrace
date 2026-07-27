@@ -34,9 +34,9 @@ export default function UserMenu() {
   }
 
   const syncLabels = {
-    idle: '已同步',
-    syncing: '同步中',
-    error: '同步失败',
+    idle: '学习统计已同步',
+    syncing: '正在同步学习统计',
+    error: '学习统计同步失败',
     offline: '离线',
   }
 
@@ -98,9 +98,9 @@ export default function UserMenu() {
       className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
     >
       <span>☁️</span>
-      <span>登录 / 注册</span>
+      <span>登录以同步学习统计</span>
       <span className="ml-auto text-xs text-gray-400">
-        {isOnline() ? '云端同步' : '离线'}
+        {isOnline() ? '在线' : '离线'}
       </span>
     </button>
   )

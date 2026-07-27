@@ -9,9 +9,9 @@ import AiAssistant from './ai/AiAssistant.jsx'
 import UserMenu from './UserMenu.jsx'
 
 const navItems = [
-  { path: '/dashboard', label: '今日', icon: '📊' },
+  { path: '/dashboard', label: '今日学习', icon: '📊' },
   { path: '/notes', label: '知识库', icon: '📝' },
-  { path: '/review', label: '复习', icon: '🧠' },
+  { path: '/review', label: '今日复习', icon: '🧠' },
   { path: '/wrong-answers', label: '错题库', icon: '📝' },
   { path: '/analytics', label: '学习进展', icon: '📈' },
 ]
@@ -152,7 +152,7 @@ export default function Layout() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `智学笔记备份_${new Date().toISOString().split('T')[0]}.json`
+    a.download = `StudyTrace备份_${new Date().toISOString().split('T')[0]}.json`
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -254,8 +254,8 @@ export default function Layout() {
         className="bg-white border-r border-gray-200 flex flex-col h-screen overflow-hidden flex-shrink-0 relative"
       >
         <div className="p-6 border-b border-gray-200 flex-shrink-0">
-          <h1 className="text-2xl font-bold text-primary">智学笔记</h1>
-          <p className="text-sm text-gray-500 mt-1">AI 自学助手</p>
+          <h1 className="text-2xl font-bold text-primary">StudyTrace</h1>
+          <p className="text-sm text-gray-500 mt-1">知识整理与错题复习</p>
         </div>
         <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
           {navItems.map((item) => (
@@ -343,7 +343,7 @@ export default function Layout() {
           {/* 用户菜单 */}
           <UserMenu />
 
-          <p className="text-xs text-gray-400 text-center">v1.2.0 · 智学笔记</p>
+          <p className="text-xs text-gray-400 text-center">v2.0.0 · StudyTrace</p>
         </div>
 
         {/* 拖拽手柄 */}

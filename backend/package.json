@@ -1,7 +1,7 @@
 {
-  "name": "smartstudy-backend",
+  "name": "studytrace-backend",
   "version": "1.0.0",
-  "description": "智学笔记后端 - DeepSeek AI 代理",
+  "description": "StudyTrace 后端 - 学习 AI 与错题识别服务",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
