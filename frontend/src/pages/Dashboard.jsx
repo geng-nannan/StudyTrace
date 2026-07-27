@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, memo } from 'react'
 import { useStore } from '../store/useStore.js'
 import { useNavigate } from 'react-router-dom'
 import { useApplePress } from '../utils/applePress.js'
+import { buildReviewQueue } from '../services/reviewQueue.js'
 
 export default memo(function Dashboard() {
   const navigate = useNavigate()
@@ -25,6 +26,7 @@ export default memo(function Dashboard() {
   const exams           = useStore((s) => s.exams)
   const getUpcomingExams = useStore((s) => s.getUpcomingExams)
   const getUrgentExams   = useStore((s) => s.getUrgentExams)
+  const bktParams = useStore((s) => s.bktParams)
   const upcomingExams   = useMemo(() => getUpcomingExams(3), [exams, getUpcomingExams])
 
   // 今日复习建议各项数据
@@ -62,6 +64,15 @@ export default memo(function Dashboard() {
   }, [flashcards, reviewLog, getDueFlashcards, getDueWrongAnswers, wrongAnswers])
 
   const goalProgress = useMemo(() => getTodayGoalProgress(), [flashcards, reviewLog, notes, getTodayGoalProgress])
+
+  const queueItems = useMemo(() => buildReviewQueue({
+    flashcards,
+    wrongAnswers,
+    bktParams,
+    graphNodes,
+    plannerTasks: [],
+    exams,
+  }), [flashcards, wrongAnswers, bktParams, graphNodes, exams])
 
   // 本周学习活动（基于 reviewLog + studyTime）
   const weekData = useMemo(() => {
@@ -313,6 +324,52 @@ export default memo(function Dashboard() {
           <div className="bg-white rounded-xl p-6 text-center border border-blue-100">
             <p className="text-2xl mb-2">✨</p>
             <p className="text-sm text-gray-500">今天暂时没有待办，继续加油！😊</p>
+          </div>
+        )}
+      </div>
+
+      {/* 今日复习队列 */}
+      <div className="bg-gradient-to-br from-emerald-50 to-teal-50 p-6 rounded-xl border border-emerald-200 mb-8">
+        <h3 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
+          📋 今日复习队列
+        </h3>
+        {queueItems.length > 0 ? (
+          <div className="space-y-3">
+            {queueItems.slice(0, 3).map(item => (
+              <div key={item.id} className="bg-white rounded-xl p-4 border border-emerald-100 flex items-center gap-3 hover:shadow-md transition-shadow">
+                <div className={`w-2 h-10 rounded-full flex-shrink-0 ${
+                  item.priority === 1 ? 'bg-red-400' :
+                  item.priority === 2 ? 'bg-orange-400' :
+                  item.priority === 3 ? 'bg-emerald-400' :
+                  item.priority === 4 ? 'bg-blue-400' : 'bg-gray-300'
+                }`} />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-gray-800 truncate">{item.title}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{item.reason}</p>
+                </div>
+                <span className={`text-xs px-2 py-1 rounded-full font-medium shrink-0 ${
+                  item.priority === 1 ? 'bg-red-50 text-red-600' :
+                  item.priority === 2 ? 'bg-orange-50 text-orange-600' :
+                  item.priority === 3 ? 'bg-emerald-50 text-emerald-600' :
+                  item.priority === 4 ? 'bg-blue-50 text-blue-600' : 'bg-gray-50 text-gray-500'
+                }`}>
+                  {item.priorityLabel}
+                </span>
+              </div>
+            ))}
+            {queueItems.length > 3 && (
+              <button
+                onClick={() => navigate('/review')}
+                className="w-full py-2 text-sm text-emerald-600 hover:text-emerald-700 font-medium text-center"
+              >
+                查看全部 {queueItems.length} 项 →
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="bg-white rounded-xl p-6 text-center border border-emerald-100">
+            <p className="text-2xl mb-2">✅</p>
+            <p className="text-sm text-gray-500">队列已清空，没有待复习项目！</p>
           </div>
         )}
       </div>

@@ -4,6 +4,7 @@ import { useStore } from '../store/useStore.js'
 import { useApplePress } from '../utils/applePress.js'
 import PomodoroCyclePrompt from '../components/pomodoro/PomodoroCyclePrompt.jsx'
 import { formatTime } from '../utils/format.js'
+import { buildReviewQueue } from '../services/reviewQueue.js'
 
 export default function Review() {
   const navigate = useNavigate()
@@ -23,6 +24,10 @@ export default function Review() {
   const getTodayPomodoroCount = useStore((s) => s.getTodayPomodoroCount)
   const getTodayFocusMinutes = useStore((s) => s.getTodayFocusMinutes)
   const _recordStudyActivity = useStore((s) => s._recordStudyActivity)
+  const wrongAnswers = useStore((s) => s.wrongAnswers)
+  const bktParams = useStore((s) => s.bktParams)
+  const graphNodes = useStore((s) => s.graphNodes)
+  const exams = useStore((s) => s.exams)
 
   const [dueCards, setDueCards] = useState([])
   const [currentIndex, setCurrentIndex] = useState(0)
@@ -42,6 +47,7 @@ export default function Review() {
   const [scheduleMode, setScheduleMode] = useState(null)
   const [pomodoroTime, setPomodoroTime] = useState(25 * 60)
   const [pomodoroRunning, setPomodoroRunning] = useState(false)
+  const [reviewTab, setReviewTab] = useState('全部')
   const pomodoroTimerRef = useRef(null)
 
   const currentCard = dueCards[currentIndex]
@@ -263,6 +269,21 @@ export default function Review() {
     })
   }, [reviewLog])
 
+  const queueItems = useMemo(() => buildReviewQueue({
+    flashcards,
+    wrongAnswers,
+    bktParams,
+    graphNodes,
+    plannerTasks: [],
+    exams,
+  }), [flashcards, wrongAnswers, bktParams, graphNodes, exams])
+
+  const filteredQueueItems = useMemo(() => {
+    if (reviewTab === '全部') return queueItems
+    if (reviewTab === '知识点') return queueItems.filter(item => item.sourceType === 'weakKnowledge' || item.sourceType === 'staleKnowledge')
+    return queueItems.filter(item => item.sourceType === reviewTab)
+  }, [queueItems, reviewTab])
+
   if (sessionComplete) {
     const summary = sessionResults.reduce((acc, r) => {
       acc[r.result] = (acc[r.result] || 0) + 1
@@ -469,6 +490,67 @@ export default function Review() {
           className={`px-4 py-2 rounded-xl border text-sm font-medium transition-colors ${showCalendar ? 'bg-primary text-white border-primary' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}>
           📅 复习日历
         </button>
+      </div>
+
+      {/* 复习队列 */}
+      <div className="mb-6">
+        <div className="flex items-center gap-2 mb-4">
+          {[
+            { key: '全部', label: '全部' },
+            { key: 'flashcard', label: '闪卡' },
+            { key: 'wrongAnswer', label: '错题' },
+            { key: '知识点', label: '知识点' },
+            { key: 'exam', label: '考试' },
+          ].map(tab => (
+            <button
+              key={tab.key}
+              onClick={() => setReviewTab(tab.key)}
+              className={`px-4 py-1.5 text-sm font-medium rounded-lg transition-colors ${
+                reviewTab === tab.key
+                  ? 'bg-primary text-white shadow-sm'
+                  : 'text-gray-500 hover:bg-gray-100 border border-transparent'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {filteredQueueItems.length === 0 ? (
+          <div className="bg-white p-8 rounded-xl border border-gray-100 text-center">
+            <p className="text-3xl mb-2">📭</p>
+            <p className="text-sm text-gray-500">该分类下没有待复习项目</p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {filteredQueueItems.map(item => (
+              <div key={item.id} className="bg-white p-3 rounded-xl border border-gray-100 flex items-center gap-3 hover:shadow-sm transition-shadow">
+                <div className={`w-1.5 h-8 rounded-full flex-shrink-0 ${
+                  item.priority === 1 ? 'bg-red-400' :
+                  item.priority === 2 ? 'bg-orange-400' :
+                  item.priority === 3 ? 'bg-blue-400' : 'bg-gray-300'
+                }`} />
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-gray-800 truncate">{item.title}</p>
+                  <p className="text-xs text-gray-400 mt-0.5">{item.reason}</p>
+                </div>
+                <span className={`text-xs px-2 py-0.5 rounded-full font-medium shrink-0 ${
+                  item.priority === 1 ? 'bg-red-50 text-red-600' :
+                  item.priority === 2 ? 'bg-orange-50 text-orange-600' :
+                  item.priority === 3 ? 'bg-blue-50 text-blue-600' : 'bg-gray-50 text-gray-500'
+                }`}>
+                  {item.priorityLabel}
+                </span>
+                <button
+                  onClick={() => navigate(item.actionRoute)}
+                  className="text-xs px-3 py-1.5 bg-gray-50 text-gray-600 rounded-lg hover:bg-gray-100 transition-colors shrink-0"
+                >
+                  去复习
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* 今日统计 + T25: 精选标识 */}
