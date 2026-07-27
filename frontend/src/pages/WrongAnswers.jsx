@@ -80,14 +80,17 @@ export default function WrongAnswers() {
   const prevCountRef = useRef(wrongAnswers.length)
   const [firstCaptureId, setFirstCaptureId] = useState(null)
   useEffect(() => {
+    const len = wrongAnswers.length
     const prev = prevCountRef.current
-    prevCountRef.current = wrongAnswers.length
-    if (prev === 0 && wrongAnswers.length === 1 && !isMilestoneComplete('first_capture')) {
+    prevCountRef.current = len
+    if (prev === 0 && len === 1 && !isMilestoneComplete('first_capture')) {
       completeMilestone('first_capture')
       setShowFirstCaptureBanner(true)
-      setFirstCaptureId(wrongAnswers[0]?.id || wrongAnswers[0]?._id || null)
+      const wa = wrongAnswers[0]
+      setFirstCaptureId(wa?.id || wa?._id || null)
     }
-  }, [wrongAnswers.length, completeMilestone, isMilestoneComplete, wrongAnswers])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wrongAnswers.length])
 
   // Handle URL capture params (from FirstRunGuide)
   useEffect(() => {
