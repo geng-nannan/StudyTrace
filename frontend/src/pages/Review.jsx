@@ -49,6 +49,7 @@ export default function Review() {
   const [pomodoroRunning, setPomodoroRunning] = useState(false)
   const [reviewTab, setReviewTab] = useState('全部')
   const pomodoroTimerRef = useRef(null)
+  const [reflectionDraft, setReflectionDraft] = useState('')
 
   const currentCard = dueCards[currentIndex]
 
@@ -160,6 +161,15 @@ export default function Review() {
 
   const restartSession = () => {
     setSessionId(prev => prev + 1)
+  }
+
+  const handleSaveReflection = () => {
+    if (!reflectionDraft.trim()) return
+    const store = useStore.getState()
+    if (store.addReflection) {
+      store.addReflection({ title: '复习反思', content: reflectionDraft, type: 'review' })
+    }
+    setReflectionDraft('')
   }
 
   // 番茄钟逻辑
@@ -342,6 +352,26 @@ export default function Review() {
                 <span className={`text-xs px-2 py-0.5 rounded-full ${resultColors[r.result]}`}>{resultLabels[r.result]}</span>
               </div>
             ))}
+          </div>
+
+          <div className="mt-4 mb-6 p-4 bg-indigo-50 rounded-xl border border-indigo-200 text-left max-w-lg mx-auto">
+            <h4 className="font-semibold text-indigo-800 mb-2">📝 快速反思（可选）</h4>
+            <p className="text-sm text-indigo-600 mb-2">今天最容易混淆的点是什么？</p>
+            <textarea
+              className="w-full px-3 py-2 rounded-lg border border-indigo-200 bg-white text-sm resize-none"
+              rows={2}
+              placeholder="输入你的反思..."
+              value={reflectionDraft}
+              onChange={e => setReflectionDraft(e.target.value)}
+            />
+            <div className="flex gap-2 mt-2">
+              <button onClick={handleSaveReflection} className="px-4 py-1.5 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700">
+                保存反思
+              </button>
+              <button onClick={() => setReflectionDraft('')} className="px-4 py-1.5 text-gray-500 hover:bg-gray-100 rounded-lg text-sm">
+                跳过
+              </button>
+            </div>
           </div>
 
           <div className="flex gap-3 justify-center">

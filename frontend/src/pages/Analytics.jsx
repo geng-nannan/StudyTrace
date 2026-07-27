@@ -16,7 +16,6 @@ import {
 } from 'chart.js'
 import { Bar } from 'react-chartjs-2'
 import { BarChart3, BookOpen, Layers, Flame, Clock, TrendingUp, RadarIcon, AlertTriangle, GraduationCap } from 'lucide-react'
-import WeeklyReport from './WeeklyReport.jsx'
 
 ChartJS.register(RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend, CategoryScale, LinearScale, BarElement)
 
@@ -596,7 +595,30 @@ export default function Analytics() {
         )}
 
         {/* ============ TAB: 本周总结 ============ */}
-        {activeTab === 'weekly' && <WeeklyReport />}
+        {activeTab === 'weekly' && (
+          <div className="p-6 bg-white rounded-xl border border-gray-100">
+            <h3 className="text-lg font-semibold text-gray-800 mb-4">📋 本周学习总结</h3>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+              <div className="bg-blue-50 rounded-xl p-4 text-center">
+                <p className="text-2xl font-bold text-blue-600">{weeklyTotalHours}</p>
+                <p className="text-xs text-blue-500">本周学习时长(分钟)</p>
+              </div>
+              <div className="bg-green-50 rounded-xl p-4 text-center">
+                <p className="text-2xl font-bold text-green-600">{weeklyData.reduce((s,d) => s + d.count, 0)}</p>
+                <p className="text-xs text-green-500">本周复习次数</p>
+              </div>
+              <div className="bg-purple-50 rounded-xl p-4 text-center">
+                <p className="text-2xl font-bold text-purple-600">{currentStreak}</p>
+                <p className="text-xs text-purple-500">连续学习</p>
+              </div>
+              <div className="bg-amber-50 rounded-xl p-4 text-center">
+                <p className="text-2xl font-bold text-amber-600">{dueCount}</p>
+                <p className="text-xs text-amber-500">待复习闪卡</p>
+              </div>
+            </div>
+            <p className="text-xs text-gray-400 text-center">详细周报功能已合并至此页面</p>
+          </div>
+        )}
       </div>
     </div>
   )

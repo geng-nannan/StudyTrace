@@ -10,7 +10,6 @@ import { createGamificationSlice } from './slices/gamificationSlice'
 import { createAppSlice } from './slices/appSlice'
 import { createExamPaperSlice } from './slices/examPaperSlice'
 import { createPathSlice } from './slices/pathSlice'
-import { createFlowSlice } from './slices/flowSlice'
 import { createBktSlice } from './slices/bktSlice'
 import { createAuthSlice } from './slices/authSlice'
 import { createPlannerSlice } from './slices/plannerSlice'
@@ -28,7 +27,6 @@ const useStore = create((...a) => ({
   ...createAppSlice(...a),
   ...createExamPaperSlice(...a),
   ...createPathSlice(...a),
-  ...createFlowSlice(...a),
   ...createBktSlice(...a),
   ...createAuthSlice(...a),
   ...createPlannerSlice(...a),

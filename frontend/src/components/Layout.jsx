@@ -4,7 +4,6 @@ import { useStore } from '../store/useStore.js'
 import { useApplePress } from '../utils/applePress.js'
 import { useToast } from './ToastProvider.jsx'
 import KeyboardShortcuts from './KeyboardShortcuts.jsx'
-import AchievementNotification from './AchievementNotification.jsx'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import AiAssistant from './ai/AiAssistant.jsx'
 import UserMenu from './UserMenu.jsx'
@@ -391,9 +390,6 @@ export default function Layout() {
           onClose={() => setShowShortcuts(false)}
         />
       )}
-
-      {/* 成就解锁通知 */}
-      <AchievementNotification />
 
       {/* T29+T33: AI学习助手悬浮按钮（根据开关状态显示） */}
       {aiAssistantEnabled && <AiAssistant />}
