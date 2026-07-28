@@ -16,7 +16,7 @@ import {
   BarElement,
 } from 'chart.js'
 import { Bar } from 'react-chartjs-2'
-import { BarChart3, BookOpen, Layers, Flame, Clock, TrendingUp, RadarIcon, AlertTriangle, GraduationCap } from 'lucide-react'
+import { BarChart3, BookOpen, Layers, TrendingUp, GraduationCap } from 'lucide-react'
 
 ChartJS.register(RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend, CategoryScale, LinearScale, BarElement)
 
@@ -555,63 +555,6 @@ export default function Analytics() {
           </div>
         )}
 
-        {/* ============ TAB: 衰退预测（暂隐藏） ============ */}
-        {false && activeTab === 'decay' && (
-          <div className="space-y-6">
-            <div className="bg-white rounded-xl shadow-lg p-6">
-              <h2 className="text-xl font-semibold text-gray-800 mb-2 flex items-center gap-2">
-                <AlertTriangle className="w-6 h-6 text-amber-600" />
-                记忆衰退预测
-              </h2>
-              <p className="text-sm text-gray-500 mb-6">
-                基于 {decayPrediction.totalCards} 张闪卡的智能复习稳定度参数，预测不复习情况下的记忆保持率变化
-              </p>
-              <div className="h-[300px]">
-                <Bar data={decayChartData} options={decayChartOptions} />
-              </div>
-            </div>
-
-            {/* Status cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <DecayCard
-                label="7 天后预测"
-                value={decayPrediction.d7}
-                baseline={decayPrediction.current}
-                desc="短期间隔"
-                severity={decayPrediction.current - decayPrediction.d7 > 20 ? 'high' : decayPrediction.current - decayPrediction.d7 > 10 ? 'medium' : 'low'}
-              />
-              <DecayCard
-                label="14 天后预测"
-                value={decayPrediction.d14}
-                baseline={decayPrediction.current}
-                desc="中期间隔"
-                severity={decayPrediction.current - decayPrediction.d14 > 30 ? 'high' : decayPrediction.current - decayPrediction.d14 > 15 ? 'medium' : 'low'}
-              />
-              <DecayCard
-                label="30 天后预测"
-                value={decayPrediction.d30}
-                baseline={decayPrediction.current}
-                desc="长期间隔"
-                severity={decayPrediction.current - decayPrediction.d30 > 40 ? 'high' : decayPrediction.current - decayPrediction.d30 > 20 ? 'medium' : 'low'}
-              />
-            </div>
-
-            {/* Warning */}
-            {decayPrediction.d30 < 30 && (
-              <div className="bg-red-50 rounded-xl border border-red-200 p-4">
-                <div className="flex items-start gap-3">
-                  <AlertTriangle className="w-5 h-5 text-red-600 mt-0.5 flex-shrink-0" />
-                  <div>
-                    <p className="font-semibold text-red-800">⚠️ 30 天后记忆保持率低于 30%</p>
-                    <p className="text-sm text-red-700 mt-1">
-                      大量知识点面临遗忘风险。建议：增加每日复习量，使用错题复习闭环巩固薄弱环节。
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
 
         {/* ============ TAB: 本周总结 ============ */}
         {activeTab === 'weekly' && (
