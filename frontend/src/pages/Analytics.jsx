@@ -287,7 +287,7 @@ export default function Analytics() {
       <div className="min-h-screen bg-gradient-to-br from-indigo-50 to-purple-50 p-6 flex items-center justify-center">
         <GuidedEmptyState
           title="学习分析"
-          description="这里展示学习数据、掌握度雷达和记忆衰退预测。还没有学习数据，录入内容后自动生成。"
+          description="这里展示学习数据、掌握度趋势和复习进度。还没有学习数据，录入内容后自动生成。"
           primaryAction={{ label: '录入错题', onClick: () => navigate('/wrong-answers?capture=scan') }}
           secondaryAction={{ label: '创建笔记', onClick: () => navigate('/notes?action=new') }}
         />
@@ -304,7 +304,7 @@ export default function Analytics() {
             <BarChart3 className="w-8 h-8 text-indigo-600" />
             学习分析报告
           </h1>
-          <p className="text-gray-700 mt-2">查看学习数据、掌握度雷达和记忆衰退预测</p>
+          <p className="text-gray-700 mt-2">查看学习数据、掌握度趋势和复习进度</p>
         </div>
 
         {/* Tabs */}
@@ -563,8 +563,8 @@ export default function Analytics() {
           </div>
         )}
 
-        {/* ============ TAB: 衰退预测 ============ */}
-        {activeTab === 'decay' && (
+        {/* ============ TAB: 衰退预测（暂隐藏） ============ */}
+        {false && activeTab === 'decay' && (
           <div className="space-y-6">
             <div className="bg-white rounded-xl shadow-lg p-6">
               <h2 className="text-xl font-semibold text-gray-800 mb-2 flex items-center gap-2">

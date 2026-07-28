@@ -240,7 +240,7 @@ describe('HelpMenu', () => {
     openMenu()
     expect(screen.getByText('这个产品是做什么的')).toBeTruthy()
     expect(screen.getByText('30 秒快速开始')).toBeTruthy()
-    expect(screen.getByText('重看当前页面指引')).toBeTruthy()
+    expect(screen.getByText('重看当前页说明')).toBeTruthy()
     expect(screen.getByText('数据保存在哪里')).toBeTruthy()
     expect(screen.getByText('重置所有使用指引')).toBeTruthy()
   })
@@ -251,9 +251,9 @@ describe('HelpMenu', () => {
     expect(mockResetGuidance).toHaveBeenCalledTimes(1)
   })
 
-  it('「重看当前页面指引」在 /notes 调用 reopenPageGuide("notes")', () => {
+  it('「重看当前页说明」在 /notes 调用 reopenPageGuide("notes")', () => {
     openMenu()
-    fireEvent.click(screen.getByText('重看当前页面指引'))
+    fireEvent.click(screen.getByText('重看当前页说明'))
     expect(mockReopenPageGuide).toHaveBeenCalledTimes(1)
     expect(mockReopenPageGuide).toHaveBeenCalledWith('notes')
   })
@@ -264,17 +264,11 @@ describe('HelpMenu', () => {
     expect(screen.getByText(/StudyTrace 是面向/)).toBeTruthy()
   })
 
-  it('「数据保存在哪里」展开内容', () => {
-    openMenu()
-    fireEvent.click(screen.getByText('数据保存在哪里'))
-    expect(screen.getByText(/IndexedDB/)).toBeTruthy()
-  })
-
-  it('再次点击收起内容', () => {
+  it('「数据保存在哪里」展开并收起', () => {
     openMenu()
     fireEvent.click(screen.getByText('数据保存在哪里'))
     expect(screen.getByText(/IndexedDB/)).toBeTruthy()
     fireEvent.click(screen.getByText('数据保存在哪里'))
-    expect(screen.queryByText(/indexedDB/i)).toBeNull()
+    expect(screen.queryByText(/IndexedDB/i)).toBeNull()
   })
 })

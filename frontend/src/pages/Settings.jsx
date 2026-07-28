@@ -7,11 +7,10 @@ import { isSupabaseReady } from '../lib/supabase.js'
 import { migrateV7KnowledgeModel } from '../db/migration.js'
 
 const TABS = [
-  { id: 'profile', label: '个人信息', icon: '👤' },
-  { id: 'general', label: '学习提醒', icon: '🔔' },
   { id: 'appearance', label: '外观', icon: '🎨' },
-  { id: 'data', label: '数据备份', icon: '💾' },
-  { id: 'account', label: '账号', icon: '☁️' },
+  { id: 'data', label: '数据备份与恢复', icon: '💾' },
+  { id: 'general', label: '通知', icon: '🔔' },
+  { id: 'advanced', label: '高级设置', icon: '🔬' },
 ]
 
 // ----- 个人资料 -----
@@ -1240,11 +1239,10 @@ export default function Settings() {
 
   const renderContent = () => {
     switch (activeTab) {
-      case 'profile': return <ProfileSettings />
-      case 'general': return <GeneralSettings />
       case 'appearance': return <AppearanceSettings />
       case 'data': return <DataSettings />
-      case 'account': return <AccountSettings />
+      case 'general': return <GeneralSettings />
+      case 'advanced': return <AdvancedSettings />
       default: return null
     }
   }

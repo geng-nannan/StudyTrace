@@ -10,16 +10,10 @@ import { useLocation } from 'react-router-dom'
 import { Question } from '@phosphor-icons/react'
 import useGuidance from '../../hooks/useGuidance.js'
 
-// 路由 → 页面 key 映射（与 useGuidance 的 dismissPageGuide page 参数一致）
-const PATH_TO_PAGE_KEY = {
+// 存在 PageGuide 的页面 key 映射
+const PAGE_GUIDE_KEYS = {
   '/notes': 'notes',
   '/review': 'review',
-  '/dashboard': 'dashboard',
-  '/wrong-answers': 'wrong-answers',
-  '/adaptive-path': 'adaptive-path',
-  '/analytics': 'analytics',
-  '/settings': 'settings',
-  '/planner': 'planner',
 }
 
 const HELP_ITEMS = [
@@ -32,11 +26,6 @@ const HELP_ITEMS = [
     key: 'quickStart',
     label: '30 秒快速开始',
     content: '1. 录入一道错题或创建一篇笔记\n2. 关联到对应的章节和知识点\n3. 每天完成系统安排的复习任务\n\n就是这么简单，马上试试吧！',
-  },
-  {
-    key: 'pageGuide',
-    label: '重看当前页面指引',
-    needsPath: true,
   },
   {
     key: 'dataLocation',
@@ -55,7 +44,7 @@ export default function HelpMenu() {
   const location = useLocation()
   const { resetGuidance, reopenPageGuide } = useGuidance()
 
-  const currentPageKey = PATH_TO_PAGE_KEY[location.pathname]
+  const currentPageGuideKey = PAGE_GUIDE_KEYS[location.pathname]
 
   const handleItemClick = (key) => {
     if (key === 'resetGuidance') {
@@ -64,8 +53,8 @@ export default function HelpMenu() {
       return
     }
     if (key === 'pageGuide') {
-      if (currentPageKey) {
-        reopenPageGuide(currentPageKey)
+      if (currentPageGuideKey) {
+        reopenPageGuide(currentPageGuideKey)
       }
       setOpen(false)
       return
@@ -106,6 +95,17 @@ export default function HelpMenu() {
                 )}
               </div>
             ))}
+            {/* 仅在有 PageGuide 的页面显示"重看当前页说明" */}
+            {currentPageGuideKey && (
+              <div>
+                <button
+                  onClick={() => handleItemClick('pageGuide')}
+                  className="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+                >
+                  重看当前页说明
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
