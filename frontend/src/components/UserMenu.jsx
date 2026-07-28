@@ -1,21 +1,27 @@
 /**
  * UserMenu — 侧边栏用户菜单
- * 登录状态：显示头像 + 邮箱 + 同步状态 + 退出
- * 未登录：显示登录按钮
+ *
+ * 固定顺序：学习进展 / 使用帮助 / 导出备份 / 导入备份 / 设置 / 登录退出
  */
-import { User, Gear, Cloud, SignOut, FloppyDisk } from '@phosphor-icons/react'
+import { useRef } from 'react'
+import { User, Gear, Cloud, SignOut, ChartLineUp, FloppyDisk, FolderOpen } from '@phosphor-icons/react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useApplePress } from '../utils/applePress.js'
+import { useToast } from './ToastProvider.jsx'
 import { isOnline } from '../lib/supabase.js'
 import HelpMenu from './guidance/HelpMenu.jsx'
 
 export default function UserMenu() {
   const navigate = useNavigate()
+  const toast = useToast()
   const supabaseUser = useStore((s) => s.supabaseUser)
   const syncStatus = useStore((s) => s.syncStatus)
   const lastSyncAt = useStore((s) => s.lastSyncAt)
   const signOut = useStore((s) => s.signOut)
+  const exportAllData = useStore((s) => s.exportAllData)
+  const importAllData = useStore((s) => s.importAllData)
+  const fileInputRef = useRef(null)
 
   const loginBtn = useApplePress()
   const logoutBtn = useApplePress()
@@ -26,6 +32,35 @@ export default function UserMenu() {
 
   const handleLogin = () => {
     navigate('/auth')
+  }
+
+  const handleExport = () => {
+    const data = exportAllData()
+    const blob = new Blob([data], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `StudyTrace备份_${new Date().toISOString().split('T')[0]}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    toast.success('数据已导出')
+  }
+
+  const handleImport = (e) => {
+    const file = e.target.files[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = (ev) => {
+      const result = importAllData(ev.target.result)
+      if (result.success) {
+        toast.success('数据导入成功！页面将刷新。')
+        setTimeout(() => window.location.reload(), 800)
+      } else {
+        toast.error('导入失败：' + result.error)
+      }
+    }
+    reader.readAsText(file)
+    e.target.value = ''
   }
 
   const syncDotColors = {
@@ -42,12 +77,48 @@ export default function UserMenu() {
     offline: '离线',
   }
 
+  // ─── 通用菜单项（登录/未登录都显示） ───
+
+  const commonItems = (
+    <>
+      {/* 1. 学习进展 */}
+      <button
+        onClick={() => navigate('/analytics')}
+        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+      >
+        <ChartLineUp size={18} weight="bold" />
+        <span>学习进展</span>
+      </button>
+      {/* 2. 使用帮助 */}
+      <HelpMenu />
+      {/* 3. 导出备份 */}
+      <button
+        onClick={handleExport}
+        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+        title="导出所有数据为 JSON"
+      >
+        <FloppyDisk size={18} weight="bold" />
+        <span>导出备份</span>
+      </button>
+      {/* 4. 导入备份 */}
+      <button
+        onClick={() => fileInputRef.current?.click()}
+        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+        title="从 JSON 文件导入数据"
+      >
+        <FolderOpen size={18} weight="bold" />
+        <span>导入备份</span>
+      </button>
+      <input ref={fileInputRef} type="file" accept=".json" className="hidden" onChange={handleImport} />
+    </>
+  )
+
   // 已登录状态
   if (supabaseUser) {
     const avatarLetter = supabaseUser.email?.charAt(0).toUpperCase() || 'U'
 
     return (
-      <div className="space-y-2">
+      <div className="space-y-1">
         {/* 用户信息 */}
         <div className="flex items-center gap-3 px-3 py-2">
           <div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center text-sm font-bold flex-shrink-0">
@@ -69,7 +140,9 @@ export default function UserMenu() {
           </div>
         </div>
 
-        {/* 设置 */}
+        {commonItems}
+
+        {/* 5. 设置 */}
         <button
           onClick={() => navigate('/settings')}
           className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
@@ -77,17 +150,7 @@ export default function UserMenu() {
           <Gear size={18} weight="bold" />
           <span>设置</span>
         </button>
-        {/* 使用帮助 */}
-        <HelpMenu />
-        {/* 数据备份 */}
-        <button
-          onClick={() => navigate('/settings?tab=data')}
-          className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-        >
-          <FloppyDisk size={18} weight="bold" />
-          <span>数据备份</span>
-        </button>
-        {/* 退出 */}
+        {/* 6. 退出 */}
         <button
           onClick={handleLogout}
           {...logoutBtn.handlers}
@@ -103,18 +166,21 @@ export default function UserMenu() {
 
   // 未登录状态
   return (
-    <button
-      onClick={handleLogin}
-      {...loginBtn.handlers}
-      style={loginBtn.style}
-      className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-    >
-      <Cloud size={18} weight="bold" />
-      <span>登录以同步学习统计</span>
-      <span className="ml-auto text-xs text-gray-400">
-        {isOnline() ? '在线' : '离线'}
-      </span>
-    </button>
+    <div className="space-y-1">
+      {commonItems}
+      <button
+        onClick={handleLogin}
+        {...loginBtn.handlers}
+        style={loginBtn.style}
+        className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+      >
+        <Cloud size={18} weight="bold" />
+        <span>登录以同步学习统计</span>
+        <span className="ml-auto text-xs text-gray-400">
+          {isOnline() ? '在线' : '离线'}
+        </span>
+      </button>
+    </div>
   )
 }
 

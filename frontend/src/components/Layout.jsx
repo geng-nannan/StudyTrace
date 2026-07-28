@@ -1,22 +1,26 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
-import { useApplePress } from '../utils/applePress.js'
 import { useToast } from './ToastProvider.jsx'
 import KeyboardShortcuts from './KeyboardShortcuts.jsx'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import AiAssistant from './ai/AiAssistant.jsx'
 import UserMenu from './UserMenu.jsx'
-import { ChartBar, Notebook, Brain, Target, ChartLineUp, MagnifyingGlass, FloppyDisk, FolderOpen, Keyboard as KeyboardIcon } from '@phosphor-icons/react'
+import { ChartBar, Notebook, Target, MagnifyingGlass, Keyboard as KeyboardIcon } from '@phosphor-icons/react'
 
 const ICON_PROPS = { size: 20, weight: 'bold' }
 
 const navItems = [
-  { path: '/dashboard', label: '今日学习', icon: ChartBar },
+  { path: '/dashboard', label: '今日', icon: ChartBar },
   { path: '/notes', label: '知识库', icon: Notebook },
-  { path: '/review', label: '今日复习', icon: Brain },
   { path: '/wrong-answers', label: '错题库', icon: Target },
-  { path: '/analytics', label: '学习进展', icon: ChartLineUp },
+]
+
+// 移动端底部导航（与 navItems 同序）
+const MOBILE_NAV = [
+  { path: '/dashboard', label: '今日', icon: ChartBar },
+  { path: '/notes', label: '知识库', icon: Notebook },
+  { path: '/wrong-answers', label: '错题库', icon: Target },
 ]
 
 export default function Layout() {
@@ -25,8 +29,6 @@ export default function Layout() {
   const toast = useToast()
   const clearAllCache = useStore((s) => s.clearAllCache)
   const globalSearch = useStore((s) => s.globalSearch)
-  const exportAllData = useStore((s) => s.exportAllData)
-  const importAllData = useStore((s) => s.importAllData)
   const recentlyDeleted = useStore((s) => s.recentlyDeleted)
   const undoDelete = useStore((s) => s.undoDelete)
   const dismissUndo = useStore((s) => s.dismissUndo)
@@ -52,10 +54,8 @@ export default function Layout() {
       const minutes = getTodayStudyMinutes()
       const hour = new Date().getHours()
 
-      // 只在合理时间提醒 (9:00-21:00)
       if (hour < 9 || hour > 21) return
 
-      // 如果今天还没开始学习，早上提醒
       if (minutes === 0 && hour < 12) {
         const notif = new Notification('📚 StudyTrace 学习提醒', {
           body: '早上好！今天还没有开始学习哦，快来复习一下闪卡吧~',
@@ -66,7 +66,6 @@ export default function Layout() {
         return
       }
 
-      // 下午提醒未完成的目标
       const incomplete = []
       if (progress.review.current < progress.review.target) incomplete.push(`复习 (${progress.review.current}/${progress.review.target})`)
       if (progress.note.current < progress.note.target) incomplete.push(`笔记 (${progress.note.current}/${progress.note.target})`)
@@ -82,9 +81,7 @@ export default function Layout() {
       }
     }
 
-    // 延迟 10 秒首次检查，避免页面加载时立即弹窗
     const initTimer = setTimeout(checkAndNotify, 10000)
-    // 每小时检查一次
     const interval = setInterval(checkAndNotify, 3600000)
 
     return () => {
@@ -99,10 +96,9 @@ export default function Layout() {
   const searchTimerRef = useRef(null)
   const [searchResults, setSearchResults] = useState(null)
   const searchRef = useRef(null)
-  const fileInputRef = useRef(null)
-  const [confirmState, setConfirmState] = useState(null) // { title, message, onConfirm, danger }
+  const [confirmState, setConfirmState] = useState(null)
 
-  // 搜索防抖：300ms 后触发
+  // 搜索防抖
   useEffect(() => {
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current)
     searchTimerRef.current = setTimeout(() => {
@@ -121,7 +117,7 @@ export default function Layout() {
     }
   }, [debouncedQuery, globalSearch])
 
-  // ESC 关闭搜索
+  // ESC 关闭 / Ctrl+K 打开搜索
   useEffect(() => {
     const handleKey = (e) => {
       if (e.key === 'Escape') setSearchOpen(false)
@@ -134,95 +130,7 @@ export default function Layout() {
     return () => window.removeEventListener('keydown', handleKey)
   }, [])
 
-  const handleExport = () => {
-    const data = exportAllData()
-    const blob = new Blob([data], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `StudyTrace备份_${new Date().toISOString().split('T')[0]}.json`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
-
-  const handleImport = (e) => {
-    const file = e.target.files[0]
-    if (!file) return
-    const reader = new FileReader()
-    reader.onload = (ev) => {
-      const result = importAllData(ev.target.result)
-      if (result.success) {
-        toast.success('数据导入成功！页面将刷新。')
-        setTimeout(() => window.location.reload(), 800)
-      } else {
-        toast.error('导入失败：' + result.error)
-      }
-    }
-    reader.readAsText(file)
-    e.target.value = ''
-  }
-
-  const searchBtn  = useApplePress()
-  const exportBtn  = useApplePress()
-  const importBtn  = useApplePress()
-  const clearBtn   = useApplePress()
-  const undoBtn    = useApplePress({ spring: true })
-  const dismissBtn = useApplePress()
-
   const [showShortcuts, setShowShortcuts] = useState(false)
-
-  // ========== 侧边栏宽度拖拽 ==========
-  const SIDEBAR_MIN = 180
-  const SIDEBAR_MAX = 400
-  const SIDEBAR_KEY = 'studytrace-sidebar-width'
-  const getInitialWidth = () => {
-    try {
-      const saved = localStorage.getItem(SIDEBAR_KEY)
-      if (saved) {
-        const w = parseInt(saved, 10)
-        if (w >= SIDEBAR_MIN && w <= SIDEBAR_MAX) return w
-      }
-    } catch {}
-    return 256 // 默认 w-64 = 256px
-  }
-  const [sidebarWidth, setSidebarWidth] = useState(getInitialWidth)
-  const isDragging = useRef(false)
-  const dragStartX = useRef(0)
-  const dragStartWidth = useRef(0)
-
-  const handleDragStart = useCallback((e) => {
-    e.preventDefault()
-    isDragging.current = true
-    dragStartX.current = e.clientX
-    dragStartWidth.current = sidebarWidth
-    document.body.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-  }, [sidebarWidth])
-
-  const handleDragMove = useCallback((e) => {
-    if (!isDragging.current) return
-    const delta = e.clientX - dragStartX.current
-    const newWidth = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, dragStartWidth.current + delta))
-    setSidebarWidth(newWidth)
-  }, [])
-
-  const handleDragEnd = useCallback(() => {
-    if (!isDragging.current) return
-    isDragging.current = false
-    document.body.style.cursor = ''
-    document.body.style.userSelect = ''
-    try { localStorage.setItem(SIDEBAR_KEY, String(sidebarWidth)) } catch {}
-  }, [sidebarWidth])
-
-  useEffect(() => {
-    window.addEventListener('mousemove', handleDragMove)
-    window.addEventListener('mouseup', handleDragEnd)
-    return () => {
-      window.removeEventListener('mousemove', handleDragMove)
-      window.removeEventListener('mouseup', handleDragEnd)
-    }
-  }, [handleDragMove, handleDragEnd])
-  // ==========================================
 
   const handleSearchClick = (type, item) => {
     setSearchOpen(false)
@@ -230,28 +138,36 @@ export default function Layout() {
     if (type === 'note') navigate(`/notes/${item.id}`)
     else if (type === 'flashcard') navigate('/flashcards')
     else if (type === 'node') navigate('/adaptive-path')
-    else if (type === 'reflection') navigate('/reflections')
-    else if (type === 'feynman') navigate('/feynman')
   }
+
+  const isActive = (path) => location.pathname === path
 
   return (
     <div className="flex h-screen bg-gray-50">
-      {/* 侧边栏 */}
-      <aside
-        style={{ width: sidebarWidth }}
-        className="bg-white border-r border-gray-200 flex flex-col h-screen overflow-hidden flex-shrink-0 relative"
-      >
-        <div className="p-6 border-b border-gray-200 flex-shrink-0">
-          <h1 className="text-2xl font-bold text-primary">StudyTrace</h1>
-          <p className="text-sm text-gray-500 mt-1">知识整理与错题复习</p>
+      {/* ── 侧边栏（桌面端） ── */}
+      <aside className="hidden md:flex bg-white border-r border-gray-200 flex-col h-screen overflow-hidden flex-shrink-0 w-56">
+        <div className="p-5 border-b border-gray-200 flex-shrink-0 flex items-center justify-between">
+          <div>
+            <h1 className="text-xl font-bold text-primary">StudyTrace</h1>
+            <p className="text-xs text-gray-400 mt-0.5">知识整理与错题复习</p>
+          </div>
+          {/* 全局搜索小图标 */}
+          <button
+            onClick={() => setSearchOpen(true)}
+            className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
+            title="全局搜索 (Ctrl+K)"
+          >
+            <MagnifyingGlass size={18} weight="bold" />
+          </button>
         </div>
-        <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
+
+        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {navItems.map((item) => (
             <Link
               key={item.path}
               to={item.path}
-              className={`apple-touch flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${
-                location.pathname === item.path
+              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-sm ${
+                isActive(item.path)
                   ? 'bg-primary/10 text-primary font-semibold'
                   : 'text-gray-600 hover:bg-gray-100'
               }`}
@@ -261,86 +177,38 @@ export default function Layout() {
             </Link>
           ))}
         </nav>
-        <div className="p-4 border-t border-gray-200 space-y-2 flex-shrink-0">
-          {/* 快捷键帮助 */}
-          <button
-            onClick={() => setShowShortcuts(true)}
-            {...searchBtn.handlers}
-            style={searchBtn.style}
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-            title="键盘快捷键 (Ctrl+/)"
-          >
-            <KeyboardIcon {...ICON_PROPS} />
-            <span>快捷键</span>
-            <span className="ml-auto text-xs text-gray-400 border border-gray-200 rounded px-1.5">?</span>
-          </button>
-          {/* 全局搜索按钮 */}
-          <button
-            onClick={() => setSearchOpen(true)}
-            {...searchBtn.handlers} style={searchBtn.style}
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-            title="全局搜索 (Ctrl+K)"
-          >
-            <MagnifyingGlass {...ICON_PROPS} />
-            <span>全局搜索</span>
-            <span className="ml-auto text-xs text-gray-400 border border-gray-200 rounded px-1.5">Ctrl K</span>
-          </button>
-          {/* 数据导出 */}
-          <button
-            onClick={handleExport}
-            {...exportBtn.handlers} style={exportBtn.style}
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-            title="导出所有数据为 JSON"
-          >
-            <FloppyDisk {...ICON_PROPS} />
-            <span>导出备份</span>
-          </button>
-          {/* 数据导入 */}
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            {...importBtn.handlers} style={importBtn.style}
-            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
-            title="从 JSON 文件导入数据"
-          >
-            <FolderOpen {...ICON_PROPS} />
-            <span>导入备份</span>
-          </button>
-          <input ref={fileInputRef} type="file" accept=".json" className="hidden" onChange={handleImport} />
-          {/* 用户菜单 */}
+
+        <div className="p-3 border-t border-gray-200 space-y-1 flex-shrink-0">
           <UserMenu />
-
-          <p className="text-xs text-gray-400 text-center">v2.0.0 · StudyTrace</p>
+          <p className="text-xs text-gray-400 text-center pt-2">v2.0.0 · StudyTrace</p>
         </div>
-
-        {/* 拖拽手柄 */}
-        <div
-          onMouseDown={handleDragStart}
-          className="absolute top-0 right-0 w-[3px] h-full cursor-col-resize hover:bg-blue-400 hover:w-[4px] transition-all z-10"
-          title="拖拽调整侧边栏宽度"
-        />
       </aside>
 
-      {/* 主内容区 */}
-      <main className="flex-1 overflow-y-auto relative">
+      {/* ── 主内容区 ── */}
+      <main className="flex-1 overflow-y-auto relative pb-16 md:pb-0">
+        {/* 桌面端头部搜索/快捷键入口 */}
+        <div className="hidden md:flex items-center justify-end gap-1 px-4 py-2 border-b border-gray-100 bg-white/80 backdrop-blur-sm sticky top-0 z-30">
+          <button
+            onClick={() => setShowShortcuts(true)}
+            className="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-md transition-colors"
+            title="快捷键"
+          >
+            <KeyboardIcon size={16} weight="bold" />
+          </button>
+        </div>
+
         {/* 全局撤销提示条 */}
         {recentlyDeleted && (
-          <div className="sticky top-0 z-40 flex items-center justify-between bg-amber-50 border-b border-amber-200 px-6 py-3 animate-slide-down">
-            <div className="flex items-center gap-3">
-              <span className="text-amber-600 text-lg">🗑️</span>
-              <span className="text-sm text-amber-800">
-                已删除{recentlyDeleted.type === 'note' ? '笔记' : '闪卡'}
-                「{recentlyDeleted.item.title || recentlyDeleted.item.front || ''}」
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button onClick={undoDelete}
-                {...undoBtn.handlers} style={undoBtn.style}
-                className="px-3 py-1 text-sm bg-amber-500 text-white rounded-lg hover:bg-amber-600 transition-colors font-medium">
+          <div className="sticky top-0 z-40 flex items-center justify-between bg-amber-50 border-b border-amber-200 px-4 py-2.5 animate-slide-down md:relative">
+            <span className="text-sm text-amber-800 truncate">
+              🗑️ 已删除{recentlyDeleted.type === 'note' ? '笔记' : '闪卡'}
+              「{recentlyDeleted.item.title || recentlyDeleted.item.front || ''}」
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button onClick={undoDelete} className="px-3 py-1 text-sm bg-amber-500 text-white rounded-lg hover:bg-amber-600 font-medium">
                 ↩️ 撤销
               </button>
-              <button onClick={dismissUndo}
-                {...dismissBtn.handlers} style={dismissBtn.style}
-                className="px-2 py-1 text-xs text-amber-600 hover:text-amber-800 transition-colors">
+              <button onClick={dismissUndo} className="px-2 py-1 text-xs text-amber-600 hover:text-amber-800">
                 ✕
               </button>
             </div>
@@ -349,12 +217,25 @@ export default function Layout() {
         <Outlet />
       </main>
 
+      {/* ── 移动端底部导航 ── */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 flex items-center justify-around z-50 safe-area-bottom">
+        {MOBILE_NAV.map((item) => (
+          <Link
+            key={item.path}
+            to={item.path}
+            className={`flex flex-col items-center gap-0.5 py-2 px-3 min-w-0 flex-1 transition-colors ${
+              isActive(item.path) ? 'text-primary' : 'text-gray-400'
+            }`}
+          >
+            <item.icon size={20} weight={isActive(item.path) ? 'bold' : 'regular'} />
+            <span className="text-[10px] font-medium">{item.label}</span>
+          </Link>
+        ))}
+      </nav>
+
       {/* 快捷键帮助模态框 */}
       {showShortcuts && (
-        <KeyboardShortcuts
-          isOpen={showShortcuts}
-          onClose={() => setShowShortcuts(false)}
-        />
+        <KeyboardShortcuts isOpen={showShortcuts} onClose={() => setShowShortcuts(false)} />
       )}
 
       {/* AI 助手（仅限笔记/错题/图谱/复习页面） */}
@@ -365,9 +246,7 @@ export default function Layout() {
         <div className="fixed inset-0 bg-black/40 flex items-start justify-center z-50 pt-20 px-4" onClick={() => setSearchOpen(false)}>
           <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[70vh] overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="p-4 border-b border-gray-100 flex items-center gap-3">
-              <span className="text-gray-400">
-                <MagnifyingGlass size={18} weight="bold" />
-              </span>
+              <span className="text-gray-400"><MagnifyingGlass size={18} weight="bold" /></span>
               <input
                 ref={searchRef}
                 autoFocus
@@ -387,7 +266,7 @@ export default function Layout() {
                       <p className="text-xs font-semibold text-gray-400 uppercase px-2 py-1">笔记</p>
                       {searchResults.notes.map(note => (
                         <button key={note.id} onClick={() => handleSearchClick('note', note)}
-                          className="apple-touch w-full text-left px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors">
+                          className="w-full text-left px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors">
                           <p className="text-sm font-medium text-gray-800 truncate">{note.title}</p>
                           <p className="text-xs text-gray-400 truncate">{(note.content || '').slice(0, 60)}</p>
                         </button>
@@ -399,7 +278,7 @@ export default function Layout() {
                       <p className="text-xs font-semibold text-gray-400 uppercase px-2 py-1">闪卡</p>
                       {searchResults.flashcards.map(card => (
                         <button key={card.id} onClick={() => handleSearchClick('flashcard', card)}
-                          className="apple-touch w-full text-left px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors">
+                          className="w-full text-left px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors">
                           <p className="text-sm font-medium text-gray-800 truncate">{card.front}</p>
                           <p className="text-xs text-gray-400 truncate">{card.back.slice(0, 60)}</p>
                         </button>
@@ -411,7 +290,7 @@ export default function Layout() {
                       <p className="text-xs font-semibold text-gray-400 uppercase px-2 py-1">知识点</p>
                       {searchResults.nodes.map(node => (
                         <button key={node.id} onClick={() => handleSearchClick('node', node)}
-                          className="apple-touch w-full text-left px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors">
+                          className="w-full text-left px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors">
                           <p className="text-sm font-medium text-gray-800">{node.label}</p>
                           <p className="text-xs text-gray-400">{(node.content || '').slice(0, 60)}</p>
                         </button>
