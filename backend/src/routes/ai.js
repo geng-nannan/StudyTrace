@@ -1187,7 +1187,11 @@ router.post('/ai/weekly-insight', lightLimiter, async (req, res) => {
 
     const systemPrompt = `你是一位资深学习教练。根据学生的学习数据，生成200字以内的个性化元认知洞察。
 格式：指出最高效时段、分析错题归因模式并给1条建议、用具体数字鼓励、以一句激励的话结尾。直接返回文本。`
-    const insight = await callDeepSeek(systemPrompt, JSON.stringify(studyData).substring(0, 3000), { maxTokens: 400 })
+    const messages = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: JSON.stringify(studyData).slice(0, 3000) },
+    ]
+    const insight = await callDeepSeek(messages, { temperature: 0.3, max_tokens: 800 })
     aiCache.set(cacheKey, { response: insight, timestamp: Date.now() })
     res.json({ insight })
   } catch (err) {
