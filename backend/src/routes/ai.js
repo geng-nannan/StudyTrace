@@ -3,6 +3,7 @@ require('dotenv').config()
 
 const DEEPSEEK_API_URL = process.env.DEEPSEEK_API_URL || 'https://api.deepseek.com'
 const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash'
+const { normalizeRequestOptions, isAiParallelMode } = require('../utils/aiPolicy.js')
 
 // ==================== AI 响应缓存（减少重复请求）====================
 const aiCache = new Map()
@@ -186,7 +187,11 @@ console.log(`[KeyPool] 初始化完成：${keyPool.total} 个 API Key 可用`)
  * - 失败自动标记冷却 + 重试拿另一个 Key
  */
 async function callDeepSeek(messages, options = {}) {
-  const { temperature = 0.7, max_tokens = 65536, maxRetries = API_KEYS.length * 2, model } = options
+  const policy = normalizeRequestOptions('default', { maxTokens: options.max_tokens })
+  const temperature = options.temperature ?? policy.temperature
+  const max_tokens = policy.maxTokens
+  const maxRetries = options.maxRetries || API_KEYS.length
+  const model = options.model
   const requestModel = model || DEEPSEEK_MODEL
   let lastError = null
 
@@ -283,7 +288,7 @@ async function parallelGenerateGraph(topic) {
 }`
       },
       { role: 'user', content: `主题：「${topic}」—— 请生成该主题的基础概念（8-12个），id 用 a1~a15 格式。必须直接输出 JSON，不要任何解释。` }
-    ], { temperature: 0.3, max_tokens: 32768, maxRetries: 1 })
+    ], normalizeRequestOptions("generate-graph"))
 
     const task2 = callDeepSeek([
       {
@@ -299,7 +304,7 @@ async function parallelGenerateGraph(topic) {
 }`
       },
       { role: 'user', content: `主题：「${topic}」—— 请生成该主题的中级知识点（8-12个），id 用 b1~b15 格式。必须直接输出 JSON，不要任何解释。` }
-    ], { temperature: 0.3, max_tokens: 32768, maxRetries: 1 })
+    ], normalizeRequestOptions("generate-graph"))
 
     const task3 = callDeepSeek([
       {
@@ -315,7 +320,7 @@ async function parallelGenerateGraph(topic) {
 }`
       },
       { role: 'user', content: `主题：「${topic}」—— 请生成该主题的高级和应用知识点（8-12个），id 用 c1~c15 格式。必须直接输出 JSON，不要任何解释。` }
-    ], { temperature: 0.3, max_tokens: 32768, maxRetries: 1 })
+    ], normalizeRequestOptions("generate-graph"))
 
     try {
       const [result1, result2, result3] = await Promise.all([task1, task2, task3])
@@ -382,7 +387,7 @@ async function parallelGenerateGraph(topic) {
 }`
     },
     { role: 'user', content: `主题：「${topic}」—— 请生成该主题的基础和中级知识点（15-25个），id 用 a1~a30 格式。必须直接输出 JSON，不要任何解释。` }
-  ], { temperature: 0.3, max_tokens: 32768, maxRetries: 1 })
+  ], normalizeRequestOptions("generate-graph"))
 
   const task2 = callDeepSeek([
     {
@@ -398,7 +403,7 @@ async function parallelGenerateGraph(topic) {
 }`
     },
     { role: 'user', content: `主题：「${topic}」—— 请生成该主题的高级和应用知识点（15-25个），id 用 b1~b30 格式。必须直接输出 JSON，不要任何解释。` }
-  ], { temperature: 0.3, max_tokens: 32768, maxRetries: 1 })
+  ], normalizeRequestOptions("generate-graph"))
 
   try {
     const [result1, result2] = await Promise.all([task1, task2])
@@ -476,7 +481,7 @@ async function parallelGenerateFlashcards(noteTitle, noteContent) {
 如果该部分内容太短或没有实质信息，返回空数组 []。`
         },
         { role: 'user', content: `笔记：${noteTitle}\n\n${content}\n\n请从${partLabel}内容中生成闪卡。` }
-      ], { temperature: 0.5, max_tokens: 32768, maxRetries: 1 })
+      ], normalizeRequestOptions("flashcards"))
     })
 
     try {
@@ -514,7 +519,7 @@ async function parallelGenerateFlashcards(noteTitle, noteContent) {
 输出纯 JSON 数组：[{"front":"问题","back":"答案"},...]`
     },
     { role: 'user', content: `笔记：${noteTitle}\n\n${noteContent}\n\n请从前半部分内容中生成闪卡。` }
-  ], { temperature: 0.5, max_tokens: 16384, maxRetries: 1 })
+  ], normalizeRequestOptions("flashcards"))
 
   const task2 = callDeepSeek([
     {
@@ -523,7 +528,7 @@ async function parallelGenerateFlashcards(noteTitle, noteContent) {
 输出纯 JSON 数组：[{"front":"问题","back":"答案"},...]`
     },
     { role: 'user', content: `笔记：${noteTitle}\n\n${noteContent}\n\n请从后半部分内容中生成闪卡。` }
-  ], { temperature: 0.5, max_tokens: 16384, maxRetries: 1 })
+  ], normalizeRequestOptions("flashcards"))
 
   try {
     const [result1, result2] = await Promise.all([task1, task2])
@@ -584,10 +589,9 @@ router.post('/ai/quiz', async (req, res) => {
       ...(context ? [{ role: 'system', content: `相关知识：${context}` }] : []),
       { role: 'user', content: question },
     ]
-    const answer = await callDeepSeekWithDedupe(messages, {
+    const answer = await callDeepSeekWithDedupe(messages, normalizeRequestOptions("quiz", {
       temperature: isCreative ? 0.9 : 0.7,
-      max_tokens: isCreative ? 32768 : 16384,
-    })
+    }))
     res.json({ answer })
   } catch (err) {
     console.error('[/ai/quiz]', err.message)
@@ -630,7 +634,7 @@ router.post('/ai/generate-graph', async (req, res) => {
       },
       { role: 'user', content: `请为主题"${topic}"生成知识图谱数据。` },
     ]
-    const content = await callDeepSeekWithDedupe(messages, { temperature: 0.3, max_tokens: 65536 })
+    const content = await callDeepSeekWithDedupe(messages, normalizeRequestOptions("generate-graph"))
 
     const jsonMatch = content.match(/\{[\s\S]*\}/)
     if (!jsonMatch) throw new Error('AI 返回格式错误')
@@ -674,7 +678,7 @@ router.post('/ai/flashcards', async (req, res) => {
       },
       { role: 'user', content: `笔记标题：${noteTitle || '无标题'}\n\n笔记内容：\n${noteContent}` },
     ]
-    const content = await callDeepSeekWithDedupe(messages, { temperature: 0.5, max_tokens: 32768 })
+    const content = await callDeepSeekWithDedupe(messages, normalizeRequestOptions("flashcards"))
 
     const jsonMatch = content.match(/\[[\s\S]*\]/)
     if (!jsonMatch) throw new Error('AI 返回格式错误')
@@ -721,7 +725,7 @@ router.post('/ai/mindmap', async (req, res) => {
         content: `笔记标题：${noteTitle || '无标题'}\n\n笔记内容：\n${noteContent}`,
       },
     ]
-    const content = await callDeepSeekWithDedupe(messages, { temperature: 0.3, max_tokens: 65536 })
+    const content = await callDeepSeekWithDedupe(messages, normalizeRequestOptions("mindmap"))
 
     const jsonMatch = content.match(/\{[\s\S]*\}/)
     if (!jsonMatch) throw new Error('AI 返回格式错误')
@@ -792,7 +796,7 @@ ${gapContext}
       },
     ]
 
-    const content = await callDeepSeekWithDedupe(messages, { temperature: 0.3, max_tokens: 32768 })
+    const content = await callDeepSeekWithDedupe(messages, normalizeRequestOptions("generate-exam"))
     const jsonMatch = content.match(/\{[\s\S]*\}/)
     if (!jsonMatch) throw new Error('AI 返回格式错误')
 
@@ -896,9 +900,10 @@ router.post('/ai/wrong-answer', async (req, res) => {
     ]
 
     console.log(`[/ai/wrong-answer] 开始识别：${images.length} 张图片，科目：${subject}`)
+    const policy = normalizeRequestOptions("wrong-answer")
     const content = await callDeepSeekWithDedupe(messages, {
-      temperature: 0.1,
-      max_tokens: 65536,
+      temperature: policy.temperature,
+      max_tokens: policy.maxTokens,
       model: process.env.DEEPSEEK_VISION_MODEL || 'deepseek-vl2',
     })
 
@@ -1007,10 +1012,7 @@ router.post('/ai/generate-exam', async (req, res) => {
       { role: 'user', content: `${userPrompt}\n\n请生成 ${count} 道题目。` },
     ]
 
-    const content = await callDeepSeekWithDedupe(messages, {
-      max_tokens: 32768,
-      temperature: 0.7,
-    })
+    const content = await callDeepSeekWithDedupe(messages, normalizeRequestOptions("feynman-review"))
 
     // 解析 JSON 响应
     let parsed
@@ -1098,10 +1100,7 @@ router.post('/ai/grade-exam', async (req, res) => {
       { role: 'user', content: userPrompt },
     ]
 
-    const content = await callDeepSeekWithDedupe(messages, {
-      max_tokens: 16384,
-      temperature: 0.3,
-    })
+    const content = await callDeepSeekWithDedupe(messages, normalizeRequestOptions("feynman-review"))
 
     // 解析 JSON 响应
     let parsed
@@ -1159,7 +1158,7 @@ router.get('/ai/health', async (req, res) => {
   try {
     const content = await callDeepSeekWithDedupe(
       [{ role: 'user', content: '回复"OK"' }],
-      { temperature: 0, max_tokens: 10, timeout: 10000 }
+      { ...normalizeRequestOptions("health"), timeout: 10000 }
     )
     res.json({ success: true, message: 'DeepSeek API 连接正常', test: content.substring(0, 20) })
   } catch (err) {

@@ -7,19 +7,18 @@ const {
   AI_POLICY,
   MAX_TOKENS_ANY,
   getPolicy,
+  normalizeRequestOptions,
   setAiParallelMode,
   isAiParallelMode,
 } = require('../src/utils/aiPolicy.js')
 
 describe('AI_POLICY', () => {
-  it('定义了所有端点策略', () => {
-    assert.ok(AI_POLICY.default)
-    assert.ok(AI_POLICY.assistant)
-    assert.ok(AI_POLICY['weekly-insight'])
-    assert.ok(AI_POLICY.flashcards)
-    assert.ok(AI_POLICY.ocr)
-    assert.ok(AI_POLICY.graph)
-    assert.ok(AI_POLICY.exam)
+  const REQUIRED = ['health', 'weekly-insight', 'assistant', 'quiz', 'feynman-review', 'grade-exam', 'flashcards', 'mindmap', 'wrong-answer', 'generate-graph', 'generate-exam', 'default']
+
+  it('定义了所有必需端点策略', () => {
+    for (const key of REQUIRED) {
+      assert.ok(AI_POLICY[key], `缺少端点: ${key}`)
+    }
   })
 
   it('所有 maxTokens 不超过 MAX_TOKENS_ANY', () => {
@@ -36,8 +35,36 @@ describe('AI_POLICY', () => {
     assert.equal(AI_POLICY['weekly-insight'].maxTokens, 800)
   })
 
-  it('ocr maxTokens = 8000', () => {
-    assert.equal(AI_POLICY.ocr.maxTokens, 8000)
+  it('wrong-answer maxTokens = 8000', () => {
+    assert.equal(AI_POLICY['wrong-answer'].maxTokens, 8000)
+  })
+
+  it('generate-graph maxTokens = 12000', () => {
+    assert.equal(AI_POLICY['generate-graph'].maxTokens, 12000)
+  })
+})
+
+describe('normalizeRequestOptions', () => {
+  it('99999 被截断到 MAX_TOKENS_ANY', () => {
+    const r = normalizeRequestOptions('default', { maxTokens: 99999 })
+    assert.equal(r.maxTokens, MAX_TOKENS_ANY)
+  })
+
+  it('已知端点使用策略值', () => {
+    const r = normalizeRequestOptions('weekly-insight')
+    assert.equal(r.maxTokens, 800)
+    assert.equal(r.temperature, 0.3)
+  })
+
+  it('未知端点回退到 default', () => {
+    const r = normalizeRequestOptions('nonexistent')
+    assert.equal(r.maxTokens, 4096)
+  })
+
+  it('温度可被覆盖', () => {
+    const r = normalizeRequestOptions('assistant', { temperature: 0.1 })
+    assert.equal(r.temperature, 0.1)
+    assert.equal(r.maxTokens, 2048)
   })
 })
 
