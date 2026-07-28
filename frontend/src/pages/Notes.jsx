@@ -13,7 +13,7 @@ import NextStepBanner from '../components/guidance/NextStepBanner.jsx'
 import PageGuide from '../components/guidance/PageGuide.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import NoteCompletionGuide from '../components/notes/NoteCompletionGuide.jsx'
-import { NotePencil, MagnifyingGlass, Cards, BookOpenText, Graph, Folder, FloppyDisk, Clipboard, Link as LinkIcon } from '@phosphor-icons/react'
+import { NotePencil, MagnifyingGlass, Cards, BookOpenText, Graph, Link as LinkIcon } from '@phosphor-icons/react'
 const ICON = { size: 18, weight: 'bold' }
 
 const NOTE_TEMPLATES = [
@@ -87,7 +87,6 @@ export default function Notes() {
   const getRelatedNotes = useStore((s) => s.getRelatedNotes)
   const parseNoteLinks = useStore((s) => s.parseNoteLinks)
   const exportNoteAsMarkdown = useStore((s) => s.exportNoteAsMarkdown)
-  const autoSaveInterval = useStore((s) => s.autoSaveInterval)
   // ==================== 互联升级新增 ====================
   const startLearningCycle = useStore((s) => s.startLearningCycle)
   const getNoteCycleProgress = useStore((s) => s.getNoteCycleProgress)
@@ -193,29 +192,40 @@ export default function Notes() {
   const [knowledgeFilter, setKnowledgeFilter] = useState(null)
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768)
 
-  // 自动保存：根据设置间隔防抖
+  const [saveFailed, setSaveFailed] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+
+  // 自动保存：停止输入 1000ms 后保存
   useEffect(() => {
     if (!hasUnsavedChanges || !formTitle.trim()) return
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
-    autoSaveTimerRef.current = setTimeout(() => {
-      if (editingNote) {
-        if (localMode) {
-          saveLocalNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags }).catch(() => {})
-        } else {
-          updateNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags })
+    autoSaveTimerRef.current = setTimeout(async () => {
+      setIsSaving(true)
+      try {
+        if (editingNote) {
+          if (localMode) {
+            await saveLocalNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags })
+          } else {
+            updateNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags })
+          }
         }
+        setLastSaved(new Date())
+        setHasUnsavedChanges(false)
+        setSaveFailed(false)
+      } catch {
+        setSaveFailed(true)
+      } finally {
+        setIsSaving(false)
       }
-      setLastSaved(new Date())
-      setHasUnsavedChanges(false)
       autoSaveTimerRef.current = null
-    }, autoSaveInterval * 1000)
+    }, 1000)
     return () => {
       if (autoSaveTimerRef.current) {
         clearTimeout(autoSaveTimerRef.current)
         autoSaveTimerRef.current = null
       }
     }
-  }, [formTitle, formContent, formTags, editingNote, hasUnsavedChanges, updateNote, autoSaveInterval, localMode, saveLocalNote])
+  }, [formTitle, formContent, formTags, editingNote, hasUnsavedChanges, updateNote, localMode, saveLocalNote])
 
   // 标记有未保存的更改
   const markUnsaved = useCallback(() => {
@@ -527,18 +537,17 @@ export default function Notes() {
         <div className="flex gap-2 items-center">
           {editingNote && (
             <span className="text-xs flex items-center gap-1.5 mr-2">
-              {hasUnsavedChanges && <span className="text-amber-500 animate-pulse" title="保存失败，请勿关闭页面。内容仍保留在编辑框中。">● 未保存</span>}
-              {lastSaved && !hasUnsavedChanges && <span className="text-green-500">已自动保存</span>}
+              {saveFailed && (
+                <span className="text-red-500" title="当前内容仍保留在编辑框中，请不要关闭页面。">
+                  ● 保存失败
+                </span>
+              )}
+              {isSaving && <span className="text-gray-400 animate-pulse">正在保存</span>}
+              {lastSaved && !hasUnsavedChanges && !isSaving && !saveFailed && (
+                <span className="text-green-600">已保存</span>
+              )}
             </span>
           )}
-          <button
-            onClick={() => setLocalMode(!localMode)}
-            className={`text-xs px-3 py-1.5 rounded-lg border transition-colors ${
-              localMode ? 'bg-amber-100 text-amber-700 border-amber-300' : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50'
-            }`}
-          >
-            {localMode ? <><Folder {...ICON} className="inline" /> 本地文件</> : <><FloppyDisk {...ICON} className="inline" /> 云端笔记</>}
-          </button>
           <button onClick={openNew}
             className="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors font-medium text-sm">
             ＋ 新建
@@ -786,24 +795,6 @@ export default function Notes() {
                 <div className="flex items-center justify-between px-6 py-3 border-b border-gray-100 flex-shrink-0">
                   <h3 className="text-base font-semibold text-gray-800">{editingNote ? '✏️ 编辑笔记' : '＋ 新建笔记'}</h3>
                   <div className="flex items-center gap-2">
-                    {!editingNote && (
-                      <button onClick={() => setShowTemplatePicker(!showTemplatePicker)}
-                        className="text-xs px-2.5 py-1.5 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors">
-                        <Clipboard {...ICON} className="inline" /> 模板
-                      </button>
-                    )}
-                    {editingNote && formContent.trim().length > 20 && (
-                      <button onClick={async () => {
-                        if (!confirm('确定要根据当前笔记内容生成闪卡吗？')) return
-                        try {
-                          const result = await generateFlashcardsFromNote(editingNote.id)
-                          toast.success(`成功生成 ${result.length} 张闪卡！`)
-                        } catch (err) { toast.error('生成失败：' + err.message) }
-                      }}
-                        className="text-xs px-2.5 py-1.5 bg-indigo-100 text-indigo-700 rounded-lg hover:bg-indigo-200 transition-colors">
-                        <Cards {...ICON} className="inline" /> 生成闪卡
-                      </button>
-                    )}
                     <button onClick={() => setPreviewMode(!previewMode)}
                       className="text-xs px-2.5 py-1.5 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors">
                       {previewMode ? '✏️ 编辑' : '👁️ 预览'}
@@ -813,33 +804,12 @@ export default function Notes() {
                   </div>
                 </div>
 
-                {/* 模板选择器 */}
-                {showTemplatePicker && (
-                  <div className="px-6 py-2 bg-gray-50 border-b border-gray-100 flex gap-2 overflow-x-auto">
-                    {NOTE_TEMPLATES.map(tpl => (
-                      <button key={tpl.name} onClick={() => applyTemplate(tpl)}
-                        className="shrink-0 px-3 py-1.5 text-xs bg-white rounded-lg border border-gray-200 hover:border-primary hover:text-primary transition-all">
-                        {tpl.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
                 {/* 编辑表单（可滚动区） */}
                 <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
                   <div>
                     <label className="block text-xs font-medium text-gray-600 mb-1">标题</label>
                     <input type="text" value={formTitle} onChange={e => { setFormTitle(e.target.value); markUnsaved() }} placeholder="输入笔记标题..."
                       className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">标签</label>
-                    <GlobalTagSelector
-                      mode="multi"
-                      selected={formTags}
-                      onChange={(tags) => { setFormTags(tags); markUnsaved() }}
-                      allowCreate={true}
-                    />
                   </div>
                   <div className="flex-1 flex flex-col min-h-0">
                     <label className="block text-xs font-medium text-gray-600 mb-1">{previewMode ? '内容预览' : '内容（支持 Markdown 和 [[双向链接]]）'}</label>
@@ -852,6 +822,40 @@ export default function Notes() {
                         className="flex-1 min-h-[300px] px-4 py-3 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 resize-none font-mono" />
                     )}
                   </div>
+
+                  {/* 更多选项（折叠） */}
+                  <details className="group">
+                    <summary className="text-xs text-gray-400 hover:text-gray-600 cursor-pointer select-none py-1">
+                      更多选项
+                    </summary>
+                    <div className="pt-3 space-y-4">
+                      {/* 模板选择器 */}
+                      {!editingNote && (
+                        <div>
+                          <label className="block text-xs font-medium text-gray-600 mb-2">模板</label>
+                          <div className="flex flex-wrap gap-2">
+                            {NOTE_TEMPLATES.map(tpl => (
+                              <button key={tpl.name} onClick={() => applyTemplate(tpl)}
+                                className="px-3 py-1.5 text-xs bg-white rounded-lg border border-gray-200 hover:border-primary hover:text-primary transition-all">
+                                {tpl.name}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {/* 标签 */}
+                      <div>
+                        <label className="block text-xs font-medium text-gray-600 mb-1">标签</label>
+                        <GlobalTagSelector
+                          mode="multi"
+                          selected={formTags}
+                          onChange={(tags) => { setFormTags(tags); markUnsaved() }}
+                          allowCreate={true}
+                        />
+                      </div>
+                    </div>
+                  </details>
+
                   {/* 相关笔记 */}
                   {editingNote && relatedNotes.length > 0 && (
                     <div>
@@ -900,7 +904,7 @@ export default function Notes() {
                       onConfirmCards={() => {
                         toast.success('复习卡已加入复习队列')
                       }}
-                      onNavigateReview={() => { handleCloseEditor(); navigate('/review') }}
+                      onNavigateReview={() => { handleCloseEditor(); navigate('/dashboard') }}
                     />
                   )}
                   {/* 生成结果提示 */}
