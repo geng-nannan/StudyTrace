@@ -63,9 +63,6 @@ export default function Review() {
   })
 
   const [showAnswer, setShowAnswer] = useState(false)
-  const [sessionComplete, setSessionComplete] = useState(false)
-
-  // Initialize session from resolvedQueue
   const initializedRef = useRef(false)
   useEffect(() => {
     if (initializedRef.current) return
@@ -96,6 +93,7 @@ export default function Review() {
   const completedCount = session?.completedIds?.length || 0
   const totalCount = session?.items?.length || 0
   const remainingCount = totalCount - completedCount
+  const sessionComplete = isSessionComplete(session)
 
   // After returning from wrong-answer retest, advance to next item
   useEffect(() => {
@@ -108,7 +106,7 @@ export default function Review() {
       // Clean URL params
       setSearchParams({}, { replace: true })
     }
-  }, [urlReturnFrom, urlSessionId, session, setSearchParams])
+  }, [urlReturnFrom, urlSessionId, urlItemId, session, setSearchParams])
 
   // ── Handlers ──
 
@@ -117,11 +115,9 @@ export default function Review() {
     const card = flashcards.find(c => c.id === currentItem.sourceId)
     if (!card) return
     processReview(card.id, rating)
-    const next = completeItem(session, currentItem.id)
-    setSession(next)
+    setSession(prev => completeItem(prev, currentItem.id))
     setShowAnswer(false)
-    if (isSessionComplete(next)) setSessionComplete(true)
-  }, [currentItem, flashcards, processReview, session])
+  }, [currentItem, flashcards, processReview])
 
   const handlePause = useCallback(() => {
     navigate('/dashboard')
@@ -129,10 +125,8 @@ export default function Review() {
 
   const handleMarkLearned = useCallback(() => {
     if (!currentItem) return
-    const next = completeItem(session, currentItem.id)
-    setSession(next)
-    if (isSessionComplete(next)) setSessionComplete(true)
-  }, [currentItem, session])
+    setSession(prev => completeItem(prev, currentItem.id))
+  }, [currentItem])
 
   // ── Stats for completion ──
   const sessionStats = useMemo(() => {
