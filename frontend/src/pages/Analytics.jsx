@@ -476,14 +476,6 @@ export default function Analytics() {
                   <Layers className="w-6 h-6 text-purple-600 mb-2" />
                   <p className="font-medium text-gray-800">复习闪卡</p>
                 </button>
-                <button onClick={() => navigate('/focus')} className="p-4 bg-green-50 rounded-lg hover:bg-green-100 transition-colors text-left">
-                  <Clock className="w-6 h-6 text-green-600 mb-2" />
-                  <p className="font-medium text-gray-800">专注模式</p>
-                </button>
-                <button onClick={() => navigate('/reflections')} className="p-4 bg-orange-50 rounded-lg hover:bg-orange-100 transition-colors text-left">
-                  <BarChart3 className="w-6 h-6 text-orange-600 mb-2" />
-                  <p className="font-medium text-gray-800">写反思日记</p>
-                </button>
               </div>
             </div>
           </>
