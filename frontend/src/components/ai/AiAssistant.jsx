@@ -9,7 +9,7 @@ import { useLocation } from 'react-router-dom'
 import { useStore } from '../../store/useStore.js'
 import { env } from '../../config/env.js'
 
-const ALLOWED_PAGES = /^\/(notes|wrong-answers\/[^/]+|adaptive-path|review)(\?|$)/
+const ALLOWED_PAGES = /^\/(notes(\/[^?]*)?|wrong-answers\/[^/]+|adaptive-path|review)(\?|$)/
 
 const QUICK_QUESTIONS = {
   notes: [

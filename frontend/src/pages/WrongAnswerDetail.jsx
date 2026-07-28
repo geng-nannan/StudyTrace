@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useToast } from '../components/ToastProvider.jsx'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
@@ -33,7 +33,11 @@ const ERROR_TYPES = [
 export default function WrongAnswerDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const toast = useToast()
+
+  const retestSessionId = searchParams.get('sessionId')
+  const retestReturnTo = searchParams.get('returnTo')
 
   // Store
   const wrongAnswer = useStore(s => s.wrongAnswers.find(w => w.id === id))
@@ -487,10 +491,17 @@ export default function WrongAnswerDetail() {
             这道题以后会再次出现，直到你能独立答对。
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
-            <button onClick={() => navigate('/dashboard')}
-              className="px-5 py-2.5 bg-green-600 text-white rounded-xl font-medium hover:bg-green-700 transition-colors text-sm">
-              返回今日
-            </button>
+            {retestReturnTo === '/review' && retestSessionId ? (
+              <button onClick={() => navigate(`/review?sessionId=${retestSessionId}&returnFrom=wrong-answer`)}
+                className="px-5 py-2.5 bg-green-600 text-white rounded-xl font-medium hover:bg-green-700 transition-colors text-sm">
+                返回复习
+              </button>
+            ) : (
+              <button onClick={() => navigate('/dashboard')}
+                className="px-5 py-2.5 bg-green-600 text-white rounded-xl font-medium hover:bg-green-700 transition-colors text-sm">
+                返回今日
+              </button>
+            )}
             <button onClick={() => navigate('/wrong-answers?capture=scan')}
               className="px-5 py-2.5 bg-white text-gray-700 border border-gray-200 rounded-xl font-medium hover:bg-gray-50 transition-colors text-sm">
               继续录入下一题

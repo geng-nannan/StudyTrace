@@ -182,7 +182,6 @@ export default memo(function Dashboard() {
                   else if (item.type === 'exam' || item.type === 'plannerTask')
                     navigate('/planner')
                 }}
-                onItemSkip={() => {}}
               />
               {totalQueue > 5 && (
                 <button
