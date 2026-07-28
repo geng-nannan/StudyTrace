@@ -120,6 +120,69 @@ describe('checkFileSafety', () => {
   })
 })
 
+// ─── Vault directory safety ────────────────────────────────────
+
+describe('vault directory safety', () => {
+  it('StudyTrace 根目录为符号链接时拒绝', () => {
+    // 先移除真实 StudyTrace 目录，创建符号链接替代
+    const notesDir = path.join(VAULT_DIR, 'StudyTrace')
+    const backupDir = path.join(TMP_DIR, 'backup')
+    fs.rmSync(notesDir, { recursive: true, force: true })
+    fs.mkdirSync(backupDir, { recursive: true })
+    fs.symlinkSync(backupDir, notesDir, 'dir')
+
+    const r = resolveSafeNotePath(VAULT_DIR, 'test-note')
+    assert.equal(r.ok, false)
+    assert.ok(r.error.includes('符号链接'))
+
+    // 恢复真实目录
+    fs.rmSync(notesDir, { recursive: true, force: true })
+    fs.mkdirSync(notesDir, { recursive: true })
+  })
+
+  it('vaultPath 为数字时拒绝', () => {
+    const r = resolveSafeNotePath(12345, 'test')
+    assert.equal(r.ok, false)
+  })
+
+  it('vaultPath 为对象时拒绝', () => {
+    const r = resolveSafeNotePath({}, 'test')
+    assert.equal(r.ok, false)
+  })
+
+  it('vaultPath 为空值时拒绝', () => {
+    assert.equal(resolveSafeNotePath('', 'test').ok, false)
+    assert.equal(resolveSafeNotePath(null, 'test').ok, false)
+    assert.equal(resolveSafeNotePath(undefined, 'test').ok, false)
+  })
+})
+
+// ─── safeFmValue ───────────────────────────────────────────────
+
+describe('safeFmValue', () => {
+  const { safeFmValue } = require('../src/utils/safeNotePath.js')
+
+  it('普通字符串正常转义', () => {
+    const r = safeFmValue('hello world')
+    assert.equal(r, '"hello world"')
+  })
+
+  it('包含换行时替换为空格', () => {
+    const r = safeFmValue('line1\nline2\r\nline3')
+    assert.equal(r, '"line1 line2 line3"')
+  })
+
+  it('包含双引号时转义', () => {
+    const r = safeFmValue('他说"你好"')
+    assert.equal(r, '"他说\\"你好\\""')
+  })
+
+  it('null/undefined 返回空串', () => {
+    assert.equal(safeFmValue(null), '""')
+    assert.equal(safeFmValue(undefined), '""')
+  })
+})
+
 // Cleanup after all tests
 after(() => {
   try { fs.rmSync(TMP_DIR, { recursive: true, force: true }) } catch {}

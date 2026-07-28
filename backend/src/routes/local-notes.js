@@ -8,7 +8,7 @@ const fs = require('fs')
 const path = require('path')
 const router = express.Router()
 const { getVaultPath } = require('./config.js')
-const { validateNoteId, resolveSafeNotePath, checkFileSafety } = require('../utils/safeNotePath.js')
+const { validateNoteId, resolveSafeNotePath, checkFileSafety, safeFmValue } = require('../utils/safeNotePath.js')
 
 function getNotesDir() {
   const vaultPath = getVaultPath()
@@ -62,13 +62,7 @@ function parseNote(filepath) {
   return { frontmatter, body, raw: content }
 }
 
-/** 构建 frontmatter 字符串（值含换行时安全转义） */
-function safeFmValue(val) {
-  if (val === null || val === undefined) return '""'
-  const s = String(val).replace(/\n/g, ' ').replace(/"/g, '\\"')
-  return `"${s}"`
-}
-
+/** 构建 frontmatter 字符串 */
 function buildFrontmatter(meta) {
   let fm = '---\n'
   if (meta.title) fm += `title: ${safeFmValue(meta.title)}\n`
@@ -148,17 +142,20 @@ router.get('/:id', (req, res) => {
   }
 })
 
-/** 创建笔记 */
+/** 创建笔记（原子写入：临时文件 → rename） */
 router.post('/', (req, res) => {
   if (!getVaultPath()) return res.status(400).json({ success: false, error: 'Vault 路径未配置' })
   if (!ensureDir()) return res.status(400).json({ success: false, error: 'Vault 目录不可用' })
 
   const { id, title, content, tags, knowledgePointIds, subject } = req.body
 
+  // 客户端传了 id 但非法 → 400，不得静默替换
+  if (id !== undefined && id !== null && !validateNoteId(id).valid) {
+    return res.status(400).json({ success: false, error: 'client id 格式无效' })
+  }
+
   // 优先由服务端生成 ID
-  const noteId = id && typeof id === 'string' && validateNoteId(id).valid
-    ? id
-    : `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+  const noteId = id ? id : `note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 
   const safer = resolveSafeNotePath(getVaultPath(), noteId)
   if (!safer.ok) return res.status(safer.status || 400).json({ success: false, error: safer.error })
@@ -176,8 +173,17 @@ router.post('/', (req, res) => {
     createdAt: new Date().toISOString(),
   })
   const fullContent = fm + (content || '')
-  fs.writeFileSync(safer.filepath, fullContent, 'utf-8')
-  res.json({ success: true, data: { id: noteId } })
+
+  // 原子写入：同目录临时文件 → rename，防止写入中断产生残缺文件
+  const tmpPath = safer.filepath + '.tmp.' + Date.now()
+  try {
+    fs.writeFileSync(tmpPath, fullContent, 'utf-8')
+    fs.renameSync(tmpPath, safer.filepath)
+    res.json({ success: true, data: { id: noteId } })
+  } catch (err) {
+    try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath) } catch {}
+    res.status(500).json({ success: false, error: err.message })
+  }
 })
 
 /** 更新笔记（原子写入：同目录临时文件 → rename） */

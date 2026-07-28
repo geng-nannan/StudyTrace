@@ -44,7 +44,7 @@ router.get('/vault', (_req, res) => {
 /** 更新 vault 路径 — 必须真实存在且为目录 */
 router.put('/vault', (req, res) => {
   const { vaultPath } = req.body
-  if (vaultPath === undefined || !vaultPath.trim()) {
+  if (typeof vaultPath !== 'string' || !vaultPath.trim()) {
     return res.status(400).json({ success: false, error: 'vaultPath 是必填项' })
   }
   const resolved = path.resolve(vaultPath.trim())

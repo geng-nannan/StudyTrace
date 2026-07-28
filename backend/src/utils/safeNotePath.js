@@ -25,7 +25,6 @@ function validateNoteId(id) {
   if (!NOTE_ID_RE.test(id)) {
     return { valid: false, reason: 'id 只允许字母、数字、下划线、连字符' }
   }
-  // 拒绝仅由分隔符组成的 id
   if (/^[_-]+$/.test(id)) {
     return { valid: false, reason: 'id 不能仅由分隔符组成' }
   }
@@ -38,43 +37,56 @@ function validateNoteId(id) {
  *
  * @param {string} vaultPath - vault 根路径
  * @param {string} noteId - 笔记 ID
- * @returns {{ ok: true, filepath: string } | { ok: false, error: string, status?: number }}
+ * @returns {{ ok: true, filepath: string, notesDir: string } | { ok: false, error: string, status?: number }}
  */
 function resolveSafeNotePath(vaultPath, noteId) {
-  // 1. 校验 vaultPath
   if (!vaultPath || typeof vaultPath !== 'string') {
     return { ok: false, error: 'Vault 路径未配置', status: 400 }
   }
 
-  // 2. 校验 noteId
   const idCheck = validateNoteId(noteId)
   if (!idCheck.valid) {
     return { ok: false, error: `无效的笔记 ID: ${idCheck.reason}`, status: 400 }
   }
 
-  // 3. 用 path.resolve 解析绝对路径
-  const notesDir = path.resolve(vaultPath, 'StudyTrace')
+  // resolve 到绝对路径
+  const vaultReal = path.resolve(vaultPath)
+  const notesDir = path.resolve(vaultReal, 'StudyTrace')
   const fullPath = path.resolve(notesDir, `${noteId}.md`)
 
-  // 4. 检查最终路径仍在 StudyTrace 目录内
+  // 检查最终路径仍在 StudyTrace 目录内
   if (path.relative(notesDir, fullPath).startsWith('..')) {
     return { ok: false, error: '路径越界', status: 400 }
   }
 
-  // 5. 检查文件是否以 .md 结尾
+  // 检查文件以 .md 结尾
   if (!fullPath.endsWith('.md')) {
     return { ok: false, error: '仅支持 .md 文件', status: 400 }
   }
 
-  return { ok: true, filepath: fullPath }
+  // 验证 StudyTrace 目录（如果存在）不是符号链接
+  if (fs.existsSync(notesDir)) {
+    const notesStat = fs.lstatSync(notesDir)
+    if (notesStat.isSymbolicLink()) {
+      return { ok: false, error: 'StudyTrace 目录不能是符号链接', status: 400 }
+    }
+    // realpath 后仍须在 vault 内
+    try {
+      const vaultResolved = fs.realpathSync(vaultReal)
+      const notesResolved = fs.realpathSync(notesDir)
+      if (!notesResolved.startsWith(vaultResolved + path.sep) && notesResolved !== vaultResolved) {
+        return { ok: false, error: 'StudyTrace 真实路径不在 vault 内', status: 400 }
+      }
+    } catch {
+      // realpath 失败时继续使用 resolve 结果
+    }
+  }
+
+  return { ok: true, filepath: fullPath, notesDir }
 }
 
 /**
  * 检查文件是否存在且不是符号链接。
- * 用于读/写前的安全确认。
- *
- * @param {string} filepath
- * @returns {{ exists: boolean, isSymlink: boolean }}
  */
 function checkFileSafety(filepath) {
   try {
@@ -85,4 +97,11 @@ function checkFileSafety(filepath) {
   }
 }
 
-module.exports = { validateNoteId, resolveSafeNotePath, checkFileSafety, NOTE_ID_RE }
+/** 安全转义 frontmatter 值（清理 \r\n 和双引号） */
+function safeFmValue(val) {
+  if (val === null || val === undefined) return '""'
+  const s = String(val).replace(/[\r\n]+/g, ' ').replace(/"/g, '\\"')
+  return `"${s}"`
+}
+
+module.exports = { validateNoteId, resolveSafeNotePath, checkFileSafety, safeFmValue, NOTE_ID_RE }
