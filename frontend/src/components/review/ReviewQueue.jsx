@@ -25,8 +25,10 @@ export default function ReviewQueue({ items = [], onItemAction, onItemSkip }) {
     return items
       .filter(filter)
       .sort((a, b) => {
-        const pDiff = (b.priority || 4) - (a.priority || 4)
-        if (pDiff !== 0) return pDiff
+        // Ascending priority: P1 before P2 before P3
+        const pa = a.priority || 5
+        const pb = b.priority || 5
+        if (pa !== pb) return pa - pb
         if (a.dueAt && b.dueAt) return new Date(a.dueAt) - new Date(b.dueAt)
         if (a.dueAt) return -1
         if (b.dueAt) return 1
@@ -54,15 +56,11 @@ export default function ReviewQueue({ items = [], onItemAction, onItemSkip }) {
       {/* Tab bar */}
       <div className="flex gap-1 rounded-xl bg-gray-100 p-1">
         {TABS.map(({ key, label }) => (
-          <button
-            key={key}
+          <button key={key}
             className={`flex-1 rounded-lg py-2 text-sm font-medium transition-colors ${
-              activeTab === key
-                ? 'bg-white text-gray-800 shadow-sm'
-                : 'text-gray-500 hover:text-gray-700'
+              activeTab === key ? 'bg-white text-gray-800 shadow-sm' : 'text-gray-500 hover:text-gray-700'
             }`}
-            onClick={() => setActiveTab(key)}
-          >
+            onClick={() => setActiveTab(key)}>
             {label}
           </button>
         ))}

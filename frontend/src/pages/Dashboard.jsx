@@ -217,7 +217,7 @@ export default memo(function Dashboard() {
       <div className="grid grid-cols-3 gap-3 pt-2 border-t border-gray-100">
         <div className="text-center">
           <p className="text-lg font-bold text-gray-800">{progress.weeklyReviews}</p>
-          <p className="text-xs text-gray-500">本周已完成复习</p>
+          <p className="text-xs text-gray-500">本周错题复习</p>
         </div>
         <div className="text-center">
           <p className="text-lg font-bold text-gray-800">{progress.knowledgeCount}</p>
@@ -225,7 +225,7 @@ export default memo(function Dashboard() {
         </div>
         <div className="text-center">
           <p className="text-lg font-bold text-amber-600">{progress.dueWrongCount}</p>
-          <p className="text-xs text-gray-500">待复习错题</p>
+          <p className="text-xs text-gray-500">待复习内容</p>
         </div>
       </div>
     </div>

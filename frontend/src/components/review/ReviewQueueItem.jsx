@@ -10,12 +10,13 @@ const TYPE_ICONS = {
   staleKnowledge: '🔄',
 }
 
-const PRIORITY_COLORS = {
-  1: 'bg-red-500 text-white',
-  2: 'bg-orange-500 text-white',
-  3: 'bg-blue-500 text-white',
-  4: 'bg-gray-400 text-white',
-  5: 'bg-gray-200 text-gray-500',
+// Labels instead of P1/P2/P3
+const PRIORITY_LABELS = {
+  1: { label: '建议优先', color: 'bg-red-100 text-red-700 border-red-200' },
+  2: { label: '今天完成', color: 'bg-orange-100 text-orange-700 border-orange-200' },
+  3: { label: '可以稍后', color: 'bg-gray-100 text-gray-600 border-gray-200' },
+  4: { label: '可以稍后', color: 'bg-gray-50 text-gray-400 border-gray-100' },
+  5: { label: '可以稍后', color: 'bg-gray-50 text-gray-400 border-gray-100' },
 }
 
 export default function ReviewQueueItem({ item, onAction, onSkip }) {
@@ -23,7 +24,7 @@ export default function ReviewQueueItem({ item, onAction, onSkip }) {
   const skipPress = useApplePress({ scale: 0.88 })
 
   const typeIcon = useMemo(() => TYPE_ICONS[item.type] || '❓', [item.type])
-  const priorityClass = useMemo(() => PRIORITY_COLORS[item.priority] || PRIORITY_COLORS[4], [item.priority])
+  const priorityMeta = useMemo(() => PRIORITY_LABELS[item.priority] || PRIORITY_LABELS[3], [item.priority])
 
   return (
     <div className="flex items-center gap-3 rounded-xl bg-white px-4 py-3 shadow-sm ring-1 ring-black/5">
@@ -36,8 +37,8 @@ export default function ReviewQueueItem({ item, onAction, onSkip }) {
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex items-center gap-2">
           <span className="truncate text-sm font-medium text-gray-800">{item.title}</span>
-          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ${priorityClass}`}>
-            P{item.priority}
+          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none border ${priorityMeta.color}`}>
+            {priorityMeta.label}
           </span>
         </div>
 
@@ -52,7 +53,7 @@ export default function ReviewQueueItem({ item, onAction, onSkip }) {
         </div>
       </div>
 
-      {/* Actions */}
+      {/* Action button only (skip is hidden unless explicitly needed) */}
       <div className="flex shrink-0 items-center gap-2">
         <button
           className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-700 active:bg-blue-800"
@@ -61,14 +62,6 @@ export default function ReviewQueueItem({ item, onAction, onSkip }) {
           onClick={onAction}
         >
           去复习
-        </button>
-        <button
-          className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:bg-gray-200 active:bg-gray-300"
-          style={skipPress.style}
-          {...skipPress.handlers}
-          onClick={onSkip}
-        >
-          跳过
         </button>
       </div>
     </div>
