@@ -37,6 +37,7 @@ export default function WrongAnswerDetail() {
   const toast = useToast()
 
   const retestSessionId = searchParams.get('sessionId')
+  const retestItemId = searchParams.get('itemId')
   const retestReturnTo = searchParams.get('returnTo')
 
   // Store
@@ -491,8 +492,8 @@ export default function WrongAnswerDetail() {
             这道题以后会再次出现，直到你能独立答对。
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
-            {retestReturnTo === '/review' && retestSessionId ? (
-              <button onClick={() => navigate(`/review?sessionId=${retestSessionId}&returnFrom=wrong-answer`)}
+            {retestReturnTo === '/review' && retestSessionId && retestItemId ? (
+              <button onClick={() => navigate(`/review?sessionId=${retestSessionId}&itemId=${retestItemId}&returnFrom=wrong-answer`)}
                 className="px-5 py-2.5 bg-green-600 text-white rounded-xl font-medium hover:bg-green-700 transition-colors text-sm">
                 返回复习
               </button>

@@ -8,44 +8,11 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { buildReviewQueue } from '../services/reviewQueue.js'
+import { createSession, completeItem, getCurrentItem, restoreSession, saveSession, clearSession, isSessionComplete } from '../services/reviewSession.js'
 import useGuidance from '../hooks/useGuidance.js'
 import WhyRecommended from '../components/guidance/WhyRecommended.jsx'
 import PageGuide from '../components/guidance/PageGuide.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
-
-// ─── Session helpers ───────────────────────────────────────────
-
-const SESSION_KEY = 'studytrace-review-snapshot-v1'
-const SESSION_TTL = 24 * 3600 * 1000
-
-function loadSession() {
-  try {
-    const raw = sessionStorage.getItem(SESSION_KEY)
-    if (!raw) return null
-    const s = JSON.parse(raw)
-    if (Date.now() - new Date(s.startedAt).getTime() > SESSION_TTL) {
-      sessionStorage.removeItem(SESSION_KEY)
-      return null
-    }
-    return s
-  } catch { return null }
-}
-
-function saveSession(s) {
-  try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)) } catch {}
-}
-
-function clearSession() {
-  try { sessionStorage.removeItem(SESSION_KEY) } catch {}
-}
-
-function buildSessionId() {
-  return `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-}
-
-function buildItemId(item, idx) {
-  return item.id || `${item.sourceType}-${item.sourceId || idx}`
-}
 
 // ─── Component ─────────────────────────────────────────────────
 
@@ -68,6 +35,7 @@ export default function Review() {
   const urlId = searchParams.get('id')
   const urlSessionId = searchParams.get('sessionId')
   const urlReturnFrom = searchParams.get('returnFrom')
+  const urlItemId = searchParams.get('itemId')
 
   // Build live queue (for initial snapshot only)
   const queueItems = useMemo(() => buildReviewQueue({
@@ -86,7 +54,7 @@ export default function Review() {
 
   // ── Session state ──
   const [session, setSession] = useState(() => {
-    const existing = loadSession()
+    const existing = restoreSession()
     // If returning from wrong-answer with matching sessionId, restore
     if (existing && urlSessionId && existing.sessionId === urlSessionId) {
       return existing
@@ -108,23 +76,7 @@ export default function Review() {
       return
     }
     // Create new session
-    const items = resolvedQueue.map((item, idx) => ({
-      id: buildItemId(item, idx),
-      sourceType: item.sourceType,
-      sourceId: item.sourceId,
-      title: item.title || item.questionText || item.front || '',
-      priority: item.priority || 3,
-      reason: item.reason || '',
-      estimatedMinutes: item.estimatedMinutes || 0,
-    }))
-    const newSession = {
-      sessionId: buildSessionId(),
-      items,
-      currentItemId: items[0]?.id || null,
-      completedIds: [],
-      skippedIds: [],
-      startedAt: new Date().toISOString(),
-    }
+    const newSession = createSession(resolvedQueue)
     saveSession(newSession)
     setSession(newSession)
     initializedRef.current = true
@@ -145,29 +97,13 @@ export default function Review() {
   const totalCount = session?.items?.length || 0
   const remainingCount = totalCount - completedCount
 
-  // ── Progress helper ──
-  const getNextUncompleted = (sess) => {
-    if (!sess) return null
-    for (const item of sess.items) {
-      if (!sess.completedIds.includes(item.id) && !sess.skippedIds.includes(item.id)) {
-        return item
-      }
-    }
-    return null
-  }
-
   // After returning from wrong-answer retest, advance to next item
   useEffect(() => {
     if (!urlReturnFrom || !session || !urlSessionId) return
     if (urlReturnFrom === 'wrong-answer' && urlSessionId === session.sessionId) {
-      // Mark current item as completed (the wrong answer was corrected)
-      const current = session.currentItemId
-      if (current && !session.completedIds.includes(current)) {
-        setSession(prev => ({
-          ...prev,
-          completedIds: [...prev.completedIds, current],
-          currentItemId: getNextUncompleted({ ...prev, completedIds: [...prev.completedIds, current] })?.id || null,
-        }))
+      // Complete the item specified by urlItemId (must belong to this session)
+      if (urlItemId) {
+        setSession(prev => completeItem(prev, urlItemId))
       }
       // Clean URL params
       setSearchParams({}, { replace: true })
@@ -181,37 +117,21 @@ export default function Review() {
     const card = flashcards.find(c => c.id === currentItem.sourceId)
     if (!card) return
     processReview(card.id, rating)
-    setSession(prev => ({
-      ...prev,
-      completedIds: [...(prev?.completedIds || []), currentItem.id],
-      currentItemId: getNextUncompleted({ ...prev, completedIds: [...(prev?.completedIds || []), currentItem.id] })?.id || null,
-    }))
+    const next = completeItem(session, currentItem.id)
+    setSession(next)
     setShowAnswer(false)
-    // Check if done
-    const next = getNextUncompleted({
-      ...session,
-      completedIds: [...(session?.completedIds || []), currentItem.id]
-    })
-    if (!next) setSessionComplete(true)
+    if (isSessionComplete(next)) setSessionComplete(true)
   }, [currentItem, flashcards, processReview, session])
 
   const handlePause = useCallback(() => {
-    // Pausing just means navigating away; session is preserved
     navigate('/dashboard')
   }, [navigate])
 
   const handleMarkLearned = useCallback(() => {
     if (!currentItem) return
-    setSession(prev => ({
-      ...prev,
-      completedIds: [...(prev?.completedIds || []), currentItem.id],
-      currentItemId: getNextUncompleted({ ...prev, completedIds: [...(prev?.completedIds || []), currentItem.id] })?.id || null,
-    }))
-    const next = getNextUncompleted({
-      ...session,
-      completedIds: [...(session?.completedIds || []), currentItem.id]
-    })
-    if (!next) setSessionComplete(true)
+    const next = completeItem(session, currentItem.id)
+    setSession(next)
+    if (isSessionComplete(next)) setSessionComplete(true)
   }, [currentItem, session])
 
   // ── Stats for completion ──
@@ -240,7 +160,6 @@ export default function Review() {
 
   // Session complete summary
   if (sessionComplete) {
-    clearSession()
     return (
       <div className="p-8 max-w-xl mx-auto">
         <div className="bg-gradient-to-br from-green-50 to-emerald-50 rounded-2xl border border-green-200 p-8 text-center">
@@ -251,11 +170,11 @@ export default function Review() {
             <p className="text-xs text-gray-500">已完成 / 共 {sessionStats.total} 项</p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3">
-            <button onClick={() => navigate('/dashboard')}
+            <button onClick={() => { clearSession(); navigate('/dashboard') }}
               className="px-5 py-2.5 bg-green-600 text-white rounded-xl font-medium hover:bg-green-700 transition-colors text-sm">
               返回今日学习
             </button>
-            <button onClick={() => navigate('/notes?action=new')}
+            <button onClick={() => { clearSession(); navigate('/notes?action=new') }}
               className="px-5 py-2.5 bg-white text-gray-700 border border-gray-200 rounded-xl font-medium hover:bg-gray-50 transition-colors text-sm">
               继续整理新知识
             </button>
@@ -285,7 +204,7 @@ export default function Review() {
           <p className="text-xs text-gray-400 mb-6">{currentItem.title}</p>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button
-              onClick={() => navigate(`/wrong-answers/${currentItem.sourceId}?mode=retest&sessionId=${session.sessionId}&returnTo=/review`)}
+              onClick={() => navigate(`/wrong-answers/${currentItem.sourceId}?mode=retest&sessionId=${session.sessionId}&itemId=${currentItem.id}&returnTo=/review`)}
               className="px-5 py-2.5 bg-primary text-white rounded-xl font-medium hover:bg-primary/90 transition-colors">
               开始重做
             </button>

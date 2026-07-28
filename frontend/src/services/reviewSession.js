@@ -1,0 +1,176 @@
+/**
+ * reviewSession — 复习会话纯函数
+ *
+ * sessionStorage 保存的队列快照，不受 store 实时变化影响。
+ * 全部操作为纯函数，便于测试。
+ */
+const SESSION_KEY = 'studytrace-review-snapshot-v1'
+const SESSION_TTL = 24 * 3600 * 1000
+
+// ─── Types ────────────────────────────────────────────────────
+
+/**
+ * @typedef {{ id: string, sourceType: string, sourceId: string, title: string, priority: number, reason: string, estimatedMinutes: number }} SessionItem
+ * @typedef {{ sessionId: string, items: SessionItem[], currentItemId: string|null, completedIds: string[], skippedIds: string[], startedAt: string, completed: boolean }} ReviewSession
+ */
+
+// ─── Load / Save ──────────────────────────────────────────────
+
+function loadSession() {
+  try {
+    const raw = sessionStorage.getItem(SESSION_KEY)
+    if (!raw) return null
+    const s = JSON.parse(raw)
+    if (isSessionExpired(s)) {
+      sessionStorage.removeItem(SESSION_KEY)
+      return null
+    }
+    return s
+  } catch {
+    return null
+  }
+}
+
+function saveSession(s) {
+  try {
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(s))
+  } catch {}
+}
+
+function clearSession() {
+  try { sessionStorage.removeItem(SESSION_KEY) } catch {}
+}
+
+// ─── Pure functions ───────────────────────────────────────────
+
+function buildSessionId() {
+  return `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+}
+
+function buildItemId(item, idx) {
+  return item.id || `${item.sourceType}-${item.sourceId || idx}`
+}
+
+/**
+ * 从原始队列创建固定快照。
+ * @param {Array} rawItems - buildReviewQueue 返回的原始项
+ * @returns {ReviewSession}
+ */
+function createSession(rawItems) {
+  const items = rawItems.map((item, idx) => ({
+    id: buildItemId(item, idx),
+    sourceType: item.sourceType,
+    sourceId: item.sourceId,
+    title: item.title || item.questionText || item.front || '',
+    priority: item.priority || 3,
+    reason: item.reason || '',
+    estimatedMinutes: item.estimatedMinutes || 0,
+  }))
+  return {
+    sessionId: buildSessionId(),
+    items,
+    currentItemId: items[0]?.id || null,
+    completedIds: [],
+    skippedIds: [],
+    startedAt: new Date().toISOString(),
+    completed: false,
+  }
+}
+
+/**
+ * 从 sessionStorage 恢复 session。
+ * 过期时返回 null。
+ * @returns {ReviewSession|null}
+ */
+function restoreSession() {
+  return loadSession()
+}
+
+/**
+ * 标记指定 itemId 为已完成，推进到下一未完成项。
+ * 去重：重复传入同 itemId 不改变数组。
+ * @param {ReviewSession} session
+ * @param {string} itemId - 要完成的项
+ * @returns {ReviewSession} 新的 session 对象（不修改原对象）
+ */
+function completeItem(session, itemId) {
+  if (!session) return session
+
+  // 去重：已完成的 itemId 不再重复计数
+  if (session.completedIds.includes(itemId)) {
+    return { ...session, currentItemId: getNextUncompleted(session)?.id || session.currentItemId }
+  }
+
+  // itemId 必须属于该 session
+  const belongs = session.items.some(i => i.id === itemId)
+  if (!belongs) return session
+
+  const newSession = {
+    ...session,
+    completedIds: [...session.completedIds, itemId],
+  }
+
+  const next = getNextUncompleted(newSession)
+  if (!next) {
+    return { ...newSession, currentItemId: null, completed: true }
+  }
+  return { ...newSession, currentItemId: next.id }
+}
+
+/**
+ * 获取当前项。
+ * @param {ReviewSession} session
+ * @returns {SessionItem|null}
+ */
+function getCurrentItem(session) {
+  if (!session) return null
+  return session.items.find(i => i.id === session.currentItemId) || null
+}
+
+/**
+ * 获取下一未完成项。
+ * @param {ReviewSession} session
+ * @returns {SessionItem|null}
+ */
+function getNextUncompleted(session) {
+  if (!session) return null
+  for (const item of session.items) {
+    if (!session.completedIds.includes(item.id) && !session.skippedIds.includes(item.id)) {
+      return item
+    }
+  }
+  return null
+}
+
+/**
+ * 检查 session 是否所有项都已完成。
+ * @param {ReviewSession} session
+ * @returns {boolean}
+ */
+function isSessionComplete(session) {
+  if (!session) return false
+  return session.completed || getNextUncompleted(session) === null
+}
+
+/**
+ * 检查 session 是否已过期（超过 24 小时）。
+ * @param {ReviewSession} session
+ * @returns {boolean}
+ */
+function isSessionExpired(session) {
+  if (!session || !session.startedAt) return true
+  return Date.now() - new Date(session.startedAt).getTime() > SESSION_TTL
+}
+
+export {
+  createSession,
+  completeItem,
+  getCurrentItem,
+  getNextUncompleted,
+  restoreSession,
+  saveSession,
+  clearSession,
+  isSessionComplete,
+  isSessionExpired,
+  buildSessionId,
+}
