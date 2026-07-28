@@ -1,5 +1,5 @@
 {
-  "name": "wisdom-kb",
+  "name": "studytrace",
   "private": true,
   "scripts": {
     "dev": "concurrently \"npm run dev:frontend\" \"npm run dev:backend\"",

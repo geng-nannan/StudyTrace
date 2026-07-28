@@ -14,7 +14,7 @@ import { createBktSlice } from './slices/bktSlice'
 import { createAuthSlice } from './slices/authSlice'
 import { createPlannerSlice } from './slices/plannerSlice'
 
-/** StudyTrace 全局 Store — 15 Slice 组合入口 */
+/** StudyTrace 全局 Store — 14 Slice 组合入口 */
 const useStore = create((...a) => ({
   ...createNotesSlice(...a),
   ...createFlashcardSlice(...a),
