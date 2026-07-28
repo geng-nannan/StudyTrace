@@ -19,9 +19,8 @@ const PRIORITY_LABELS = {
   5: { label: '可以稍后', color: 'bg-gray-50 text-gray-400 border-gray-100' },
 }
 
-export default function ReviewQueueItem({ item, onAction, onSkip }) {
+export default function ReviewQueueItem({ item, onAction }) {
   const actionPress = useApplePress({ spring: true })
-  const skipPress = useApplePress({ scale: 0.88 })
 
   const typeIcon = useMemo(() => TYPE_ICONS[item.type] || '❓', [item.type])
   const priorityMeta = useMemo(() => PRIORITY_LABELS[item.priority] || PRIORITY_LABELS[3], [item.priority])

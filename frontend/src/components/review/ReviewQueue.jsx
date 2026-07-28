@@ -17,7 +17,7 @@ const TAB_FILTERS = {
   exam: (item) => item.type === 'exam' || item.type === 'plannerTask',
 }
 
-export default function ReviewQueue({ items = [], onItemAction, onItemSkip }) {
+export default function ReviewQueue({ items = [], onItemAction }) {
   const [activeTab, setActiveTab] = useState('all')
 
   const filtered = useMemo(() => {
@@ -86,7 +86,6 @@ export default function ReviewQueue({ items = [], onItemAction, onItemSkip }) {
               key={item.id ?? index}
               item={item}
               onAction={() => onItemAction?.(item)}
-              onSkip={() => onItemSkip?.(item)}
             />
           ))}
         </div>
