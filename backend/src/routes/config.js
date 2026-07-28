@@ -41,14 +41,22 @@ router.get('/vault', (_req, res) => {
   })
 })
 
-/** 更新 vault 路径 */
+/** 更新 vault 路径 — 必须真实存在且为目录 */
 router.put('/vault', (req, res) => {
   const { vaultPath } = req.body
-  if (vaultPath === undefined) {
+  if (vaultPath === undefined || !vaultPath.trim()) {
     return res.status(400).json({ success: false, error: 'vaultPath 是必填项' })
   }
+  const resolved = path.resolve(vaultPath.trim())
+  // 路径必须真实存在且为目录
+  if (!fs.existsSync(resolved)) {
+    return res.status(400).json({ success: false, error: '路径不存在' })
+  }
+  if (!fs.statSync(resolved).isDirectory()) {
+    return res.status(400).json({ success: false, error: '路径不是目录' })
+  }
   const cfg = readConfig()
-  cfg.vaultPath = vaultPath.trim()
+  cfg.vaultPath = resolved
   writeConfig(cfg)
   res.json({ success: true, data: { vaultPath: cfg.vaultPath } })
 })
