@@ -11,11 +11,11 @@ import { URGENT, HIGH, MEDIUM, LOW, NONE } from './reviewQueue.js'
 // ─── Route Map ────────────────────────────────────────────────
 
 const ROUTE_MAP = {
-  wrongAnswer:      (id) => `/wrong-answers/${id}`,
-  flashcard:        (id) => `/review?type=flashcard&id=${id}`,
+  wrongAnswer:      (id) => id ? `/wrong-answers/${id}` : '/wrong-answers',
+  flashcard:        (id) => id ? `/review?type=flashcard&id=${id}` : '/review',
   exam:             ()   => '/planner?tab=exams',
   plannerTask:      ()   => '/planner',
-  weakKnowledge:    (id) => `/adaptive-path?node=${id}`,
+  weakKnowledge:    (id) => id ? `/adaptive-path?node=${id}` : '/adaptive-path',
   firstCapture:     ()   => '/wrong-answers?capture=scan',
   collectKnowledge: ()   => '/notes?action=new',
 }

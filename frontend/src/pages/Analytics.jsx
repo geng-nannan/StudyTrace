@@ -213,19 +213,19 @@ export default function Analytics() {
     // 基于智能复习安排向前预测 7/14/30 天
     const result = { d7: 0, d14: 0, d30: 0, current: 0, totalCards: 0 }
     const cardsWithStability = flashcards.filter(c => c.fsrsStability)
-    result.totalCards = stableCards.length
+    result.totalCards = cardsWithStability.length
 
-    if (stableCards.length === 0) return result
+    if (cardsWithStability.length === 0) return result
 
     const now = Date.now()
     const predictRetention = (daysFromNow) => {
       let totalR = 0
-      stableCards.forEach(c => {
+      cardsWithStability.forEach(c => {
         const stability = c.fsrsStability || 1
         const elapsed = Math.max(0, (now - new Date(c.lastReviewedAt || c.createdAt).getTime()) / 86400000 + daysFromNow)
         totalR += Math.exp(-Math.LN2 * elapsed / Math.max(stability, 0.01))
       })
-      return Math.round((totalR / stableCards.length) * 100)
+      return Math.round((totalR / cardsWithStability.length) * 100)
     }
 
     result.current = predictRetention(0)

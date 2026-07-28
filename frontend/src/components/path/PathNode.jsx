@@ -45,9 +45,13 @@ const CATEGORY_ICONS = {
 }
 
 function PathNode({ data, selected }) {
-  const { label, status, difficultyLevel, isZPD, zpdHighlight } = data
+  const label = data?.label || '未命名知识点'
+  const status = data?.status || 'unlocked'
+  const difficultyLevel = data?.difficultyLevel || 3
+  const isZPD = data?.isZPD
+  const zpdHighlight = data?.zpdHighlight
   const style = STATUS_STYLES[status] || STATUS_STYLES.unlocked
-  const categoryIcon = CATEGORY_ICONS[data.category] || '📘'
+  const categoryIcon = CATEGORY_ICONS[data?.category] || '📘'
 
   const width = 160
   const height = 72

@@ -4,6 +4,7 @@
  * Tab 2: 浏览全图 — D3 力导向知识图谱，自由探索
  */
 import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { shallow } from 'zustand/shallow'
 import DAGCanvas from '../components/path/DAGCanvas.jsx'
@@ -23,6 +24,7 @@ export default function AdaptivePath() {
   const [guideKey, setGuideKey] = useState(0)
 
   // ==================== 路径规划 Tab 状态 ====================
+  const [searchParams] = useSearchParams()
   const graphNodes = useStore(s => s.graphNodes)
   const graphLinks = useStore(s => s.graphLinks)
   const pathRecommendations = useStore(s => s.pathRecommendations)
@@ -88,11 +90,25 @@ export default function AdaptivePath() {
   }, [graphNodes, bktParams])
 
   // ==================== 路径规划 — 节点详情 ====================
+  const dagSelectedNodeId = useStore(s => s.dagSelectedNodeId)
+  const selectDagNode = useStore(s => s.selectDagNode)
+
+  // 响应 Dashboard 跳转过来的 ?node=<id> 参数：进入时自动选中对应知识点
+  useEffect(() => {
+    const nodeParam = searchParams.get('node')
+    if (nodeParam && graphNodes.length > 0) {
+      const exists = graphNodes.find(n => String(n.id) === String(nodeParam))
+      if (exists && !dagSelectedNodeId) {
+        selectDagNode(String(nodeParam))
+        setActiveTab('path')
+      }
+    }
+  }, [searchParams, graphNodes, dagSelectedNodeId, selectDagNode])
+
   const selectedNode = useMemo(() => {
-    const id = useStore.getState().dagSelectedNodeId
-    if (!id) return null
-    return graphNodes.find(n => String(n.id) === String(id))
-  }, [])
+    if (!dagSelectedNodeId) return null
+    return graphNodes.find(n => String(n.id) === String(dagSelectedNodeId))
+  }, [dagSelectedNodeId, graphNodes])
 
   const handleStartLearning = useCallback((nodeId) => {
     startFlowSession('25min', nodeId, getCurrentEnergyLevel ? getCurrentEnergyLevel() : 3)

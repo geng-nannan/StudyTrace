@@ -216,7 +216,7 @@ describe('resolveNextAction', () => {
     expect(result.route).toContain('/adaptive-path?node=')
   })
 
-  it('sourceId 缺失时 route 仍有兜底', () => {
+  it('sourceId 缺失时 route 不会产生 id=null', () => {
     const reviewQueue = [
       {
         id: 'flashcard-fc-x',
@@ -232,10 +232,11 @@ describe('resolveNextAction', () => {
       flashcards: [{ id: 'fc-x', nextReviewDate: '2026-07-20T10:00:00.000Z', front: '?' }],
       reviewQueue,
     })
-    // Missing sourceId → route should still be valid (null id)
     expect(result.type).toBe('flashcard')
-    expect(result.route).toBe('/review?type=flashcard&id=null')
-    // Not a crash — test documents current behaviour; consumers should validate
+    // sourceId 缺失时应回退到泛化路由，不生成 id=null
+    expect(result.route).toBe('/review')
+    expect(result.route).not.toContain('id=null')
+    expect(result.route).not.toContain('id=undefined')
   })
 
   it('同一 task 去重：相同 sourceType+sourceId 只计一次', () => {

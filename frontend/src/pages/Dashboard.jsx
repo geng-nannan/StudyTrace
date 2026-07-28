@@ -57,12 +57,14 @@ export default memo(function Dashboard() {
     })
     const prev = prevActionRef.current
     prevActionRef.current = next
+    let timer
     // If top action changed, user may have completed something
     if (prev && next && prev.type !== next.type && prev.priority >= 1 && prev.priority <= 7) {
       setJustCompleted(true)
-      setTimeout(() => setJustCompleted(false), 3000)
+      timer = setTimeout(() => setJustCompleted(false), 3000)
     }
     setAction(next)
+    return () => { if (timer) clearTimeout(timer) }
   }, [notes, wrongAnswers, flashcards, graphNodes, studyTasks, exams, queueItems])
 
   const totalQueue = queueItems.length

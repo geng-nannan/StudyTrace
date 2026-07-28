@@ -9,7 +9,7 @@ import { useLocation } from 'react-router-dom'
 import { useStore } from '../../store/useStore.js'
 import { env } from '../../config/env.js'
 
-const ALLOWED_PAGES = /^\/(notes|wrong-answers\/\w+|adaptive-path|review)(\?|$)/
+const ALLOWED_PAGES = /^\/(notes|wrong-answers\/[^/]+|adaptive-path|review)(\?|$)/
 
 const QUICK_QUESTIONS = {
   notes: [
@@ -77,16 +77,29 @@ export default function AiAssistant() {
   )
   const quickQuestions = useMemo(() => QUICK_QUESTIONS[pageType] || [], [pageType])
 
-  // 不在允许页面则不渲染
-  if (!pageType || !ALLOWED_PAGES.test(location.pathname)) return null
+  // 是否允许页面（仅用于决定最终是否渲染 UI，绝不能提前 return，否则 hooks 数量随路由变化导致白屏）
+  const isAllowedPage = !!pageType && ALLOWED_PAGES.test(location.pathname)
+
+  // 路由变化到不允许页面时关闭抽屉并清理上下文（直接在 effect 内判断，不依赖 render 闭包的值）
+  useEffect(() => {
+    const newPath = location.pathname
+    const newPageType = detectPage(newPath)
+    const allowed = !!newPageType && ALLOWED_PAGES.test(newPath)
+    if (!allowed) {
+      setOpen(false)
+      setMessages([])
+    }
+  }, [location.pathname])
 
   useEffect(() => {
+    if (!isAllowedPage) return
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+  }, [messages, isAllowedPage])
 
   useEffect(() => {
+    if (!isAllowedPage) return
     if (open) inputRef.current?.focus()
-  }, [open])
+  }, [open, isAllowedPage])
 
   const handleSubmit = async (e) => {
     e.preventDefault()
@@ -125,6 +138,9 @@ export default function AiAssistant() {
   }
 
   const handleClear = () => setMessages([])
+
+  // 非允许页面：所有 hooks 已无条件执行，这里再决定是否渲染 UI
+  if (!isAllowedPage) return null
 
   return (
     <>

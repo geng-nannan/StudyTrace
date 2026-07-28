@@ -311,9 +311,9 @@ export default function Feynman() {
 
   // 自动聚焦
   useEffect(() => {
-    if (step === 'explain' && explainRef.current) {
-      setTimeout(() => explainRef.current?.focus(), 300)
-    }
+    if (step !== 'explain' || !explainRef.current) return
+    const timer = setTimeout(() => explainRef.current?.focus(), 300)
+    return () => clearTimeout(timer)
   }, [step])
 
   const stats = getFeynmanStats()

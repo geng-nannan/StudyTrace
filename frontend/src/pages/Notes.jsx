@@ -99,6 +99,11 @@ export default function Notes() {
   const [showFirstNoteBanner, setShowFirstNoteBanner] = useState(false)
   const initialNoteCountRef = useRef(notes.length)
 
+  // Obsidian 本地文件模式（必须声明在下方首次笔记检测 useEffect 之前，否则 TDZ 崩溃）
+  const [localMode, setLocalMode] = useState(false)
+  const [localNotes, setLocalNotes] = useState([])
+  const API = '/api/local-notes'
+
   useEffect(() => {
     if (localMode) return // 本地笔记不触发首次录入引导
     const initial = initialNoteCountRef.current
@@ -107,11 +112,6 @@ export default function Notes() {
       setShowFirstNoteBanner(true)
     }
   }, [notes.length, localMode, completeMilestone, isMilestoneComplete])
-
-  // Obsidian 本地文件模式
-  const [localMode, setLocalMode] = useState(false)
-  const [localNotes, setLocalNotes] = useState([])
-  const API = '/api/local-notes'
 
   const fetchLocalNotes = useCallback(async () => {
     try {

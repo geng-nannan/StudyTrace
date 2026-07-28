@@ -107,13 +107,15 @@ export default function D3KnowledgeGraph({
   const [renderError, setRenderError] = useState(null)
   const [nodeLimitWarning, setNodeLimitWarning] = useState(false)
 
-  // 性能保护：检查节点数量
+  // 性能保护：检查节点数量（在 useMemo 调用 setState 违背 React 规则，改用 useEffect）
+  useEffect(() => {
+    setNodeLimitWarning(nodes.length > MAX_NODES)
+  }, [nodes])
+
   const safeNodes = useMemo(() => {
     if (nodes.length > MAX_NODES) {
-      setNodeLimitWarning(true)
       return nodes.slice(0, MAX_NODES)
     }
-    setNodeLimitWarning(false)
     return nodes
   }, [nodes])
   const safeLinks = useMemo(() => {
