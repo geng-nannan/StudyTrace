@@ -31,31 +31,14 @@ function truncate(text, maxLen = 60) {
 export default function WrongAnswerCard({ data, onDelete }) {
   const navigate = useNavigate()
   const toast = useToast()
-  const convertToFlashcard = useStore(s => s.convertToFlashcard)
   const deleteWrongAnswer = useStore(s => s.deleteWrongAnswer)
-  const flashcardId = data.flashcardId
 
   const [confirmOpen, setConfirmOpen] = useState(false)
   const cardPress = useApplePress({ spring: true })
-  const flashcardPress = useApplePress()
   const deletePress = useApplePress()
 
   const handleViewDetail = () => {
     navigate(`/wrong-answers/${data.id}`)
-  }
-
-  const handleConvertToFlashcard = (e) => {
-    e.stopPropagation()
-    if (flashcardId) {
-      toast.info('已关联闪卡')
-      return
-    }
-    const result = convertToFlashcard(data.id)
-    if (result) {
-      toast.success('已转为闪卡 ✅')
-    } else {
-      toast.error('转换失败')
-    }
   }
 
   const handleDelete = () => {
@@ -82,15 +65,22 @@ export default function WrongAnswerCard({ data, onDelete }) {
         className="bg-white rounded-xl border border-gray-200 p-4 hover:shadow-md hover:border-gray-300
           transition-all cursor-pointer group relative"
       >
-        {/* Pending review badge */}
-        {!data.reviewed && (
+        {/* 待复习 / 已掌握 标记 */}
+        {!data.reviewed ? (
           <div className="absolute -top-2 -right-2 z-10">
             <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium
               bg-orange-100 text-orange-700 rounded-full border border-orange-200 shadow-sm">
-              ⚠️ 待确认
+              ⚠️ 待复习
             </span>
           </div>
-        )}
+        ) : data.graduated ? (
+          <div className="absolute -top-2 -right-2 z-10">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-xs font-medium
+              bg-green-100 text-green-700 rounded-full border border-green-200 shadow-sm">
+              ✅ 已掌握
+            </span>
+          </div>
+        ) : null}
 
         {/* Header: subject + type + correctness */}
         <div className="flex items-center gap-2 mb-2">
@@ -106,9 +96,6 @@ export default function WrongAnswerCard({ data, onDelete }) {
           <span className={`text-sm ${data.isCorrect ? 'text-green-500' : 'text-red-500'}`}>
             {data.isCorrect ? '✅' : '❌'}
           </span>
-          {flashcardId && (
-            <span className="text-xs ml-auto" title="已关联闪卡">🃏</span>
-          )}
         </div>
 
         {/* Question text */}
@@ -120,55 +107,27 @@ export default function WrongAnswerCard({ data, onDelete }) {
         {tags.length > 0 && (
           <div className="flex flex-wrap gap-1 mb-2">
             {displayTags.map((tag, i) => (
-              <span
-                key={i}
-                className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-600"
-              >
-                {tag}
-              </span>
+              <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-600">{tag}</span>
             ))}
             {extraCount > 0 && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-400">
-                +{extraCount}
-              </span>
+              <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-400">+{extraCount}</span>
             )}
           </div>
         )}
 
-        {/* Footer: date + actions */}
+        {/* Footer */}
         <div className="flex items-center justify-between mt-2">
-          <span className="text-xs text-gray-400">
-            {formatDate(data.createdAt)}
-          </span>
+          <span className="text-xs text-gray-400">{formatDate(data.createdAt)}</span>
 
-          {/* Hover actions */}
           <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-            <button
-              onClick={(e) => { e.stopPropagation(); handleViewDetail() }}
-              className="text-xs px-2 py-1 text-gray-500 hover:text-gray-700 hover:bg-gray-100
-                rounded-lg transition-colors"
-              title="查看详情"
-            >
+            <button onClick={(e) => { e.stopPropagation(); handleViewDetail() }}
+              className="text-xs px-2 py-1 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors">
               查看详情
             </button>
-            {!flashcardId && (
-              <button
-                onClick={handleConvertToFlashcard}
-                {...flashcardPress.handlers}
-                style={flashcardPress.style}
-                className="text-xs px-2 py-1 text-primary hover:bg-primary/5 rounded-lg transition-colors"
-                title="转为闪卡"
-              >
-                转闪卡
-              </button>
-            )}
-            <button
-              onClick={(e) => { e.stopPropagation(); handleDelete() }}
+            <button onClick={(e) => { e.stopPropagation(); handleDelete() }}
               {...deletePress.handlers}
               style={deletePress.style}
-              className="text-xs px-2 py-1 text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-              title="删除"
-            >
+              className="text-xs px-2 py-1 text-red-500 hover:bg-red-50 rounded-lg transition-colors">
               🗑️
             </button>
           </div>
