@@ -1,18 +1,15 @@
-import { useState, useEffect, useMemo, memo, useCallback, useRef } from 'react'
+import { useState, useMemo, memo } from 'react'
 import { useStore } from '../store/useStore.js'
 import { useNavigate } from 'react-router-dom'
 import { buildReviewQueue } from '../services/reviewQueue.js'
 import { resolveNextAction } from '../services/nextAction.js'
 import FirstRunGuide from '../components/onboarding/FirstRunGuide.jsx'
-import { useToast } from '../components/ToastProvider.jsx'
-import { NotePencil, Camera, CaretDown, CheckCircle } from '@phosphor-icons/react'
-import ReviewQueueItem from '../components/review/ReviewQueueItem.jsx'
+import ReviewQueue from '../components/review/ReviewQueue.jsx'
+import { CaretDown } from '@phosphor-icons/react'
 
 export default memo(function Dashboard() {
   const navigate = useNavigate()
-  const [showSecondary, setShowSecondary] = useState(false)
-  const [justCompleted, setJustCompleted] = useState(false)
-  const toast = useToast()
+  const [queueExpanded, setQueueExpanded] = useState(false)
 
   // Store data
   const notes = useStore((s) => s.notes)
@@ -22,14 +19,13 @@ export default memo(function Dashboard() {
   const exams = useStore((s) => s.exams)
   const studyTasks = useStore((s) => s.studyTasks || [])
   const bktParams = useStore((s) => s.bktParams)
-  const streak = useStore((s) => s.streak)
+  const getDueWrongAnswerReviews = useStore((s) => s.getDueWrongAnswerReviews)
+  const wrongAnswerReviewLog = useStore((s) => s.wrongAnswerReviewLog || [])
   const getDueFlashcards = useStore((s) => s.getDueFlashcards)
-  const getDueWrongAnswers = useStore((s) => s.getDueWrongAnswers)
-  const getDisplayStreak = useStore((s) => s.getDisplayStreak)
 
   const isEmpty = notes.length === 0 && flashcards.length === 0 && wrongAnswers.length === 0 && graphNodes.length === 0
 
-  // Build review queue with real studyTasks
+  // Build review queue
   const queueItems = useMemo(() => buildReviewQueue({
     flashcards,
     wrongAnswers,
@@ -39,140 +35,161 @@ export default memo(function Dashboard() {
     exams,
   }), [flashcards, wrongAnswers, bktParams, graphNodes, studyTasks, exams])
 
-  // Resolve next action
-  const [action, setAction] = useState(null)
-  const prevActionRef = useRef(null)
-  useEffect(() => {
-    const next = resolveNextAction({
-      notes,
-      wrongAnswers,
-      flashcards,
-      graphNodes,
-      studyTasks,
-      exams,
+  const totalQueue = queueItems.length
+  const totalMinutes = useMemo(() =>
+    queueItems.reduce((sum, item) => sum + (item.estimatedMinutes || 0), 0),
+  [queueItems])
+
+  // Top action from resolver
+  const action = useMemo(() => {
+    if (isEmpty) return null
+    return resolveNextAction({
+      notes, wrongAnswers, flashcards, graphNodes, studyTasks, exams,
       reviewQueue: queueItems,
     })
-    const prev = prevActionRef.current
-    prevActionRef.current = next
-    let timer
-    // If top action changed, user may have completed something
-    if (prev && next && prev.type !== next.type && prev.priority >= 1 && prev.priority <= 7) {
-      setJustCompleted(true)
-      timer = setTimeout(() => setJustCompleted(false), 3000)
+  }, [notes, wrongAnswers, flashcards, graphNodes, studyTasks, exams, queueItems, isEmpty])
+
+  // Simplified progress
+  const progress = useMemo(() => {
+    const dueWrongAnswers = getDueWrongAnswerReviews?.() || []
+    const dueFlashcards = getDueFlashcards?.() || []
+    // 本周已完成复习：错题复习日志中的记录数（取最近 7 天）
+    const weekAgo = Date.now() - 7 * 86400000
+    const weeklyReviews = wrongAnswerReviewLog.filter(r => {
+      const t = new Date(r.reviewedAt || 0).getTime()
+      return t > weekAgo
+    }).length
+    return {
+      weeklyReviews,
+      dueWrongCount: dueWrongAnswers.length + dueFlashcards.filter(c => c.id).length,
+      knowledgeCount: graphNodes.filter(n => {
+        // 检测是否有掌握度 > 0.7 的节点作为已掌握标志
+        return n.mastery && n.mastery > 0.7
+      }).length,
+      totalKnowledge: graphNodes.length,
     }
-    setAction(next)
-    return () => { if (timer) clearTimeout(timer) }
-  }, [notes, wrongAnswers, flashcards, graphNodes, studyTasks, exams, queueItems])
+  }, [getDueWrongAnswerReviews, getDueFlashcards, wrongAnswerReviewLog, graphNodes])
 
-  const totalQueue = queueItems.length
-  const hasContent = !isEmpty
-  const streakDisplay = getDisplayStreak?.() || {}
+  // ── Completely empty → FirstRunGuide ──
+  if (isEmpty) {
+    return (
+      <div className="p-6 max-w-3xl mx-auto">
+        <FirstRunGuide />
+      </div>
+    )
+  }
 
-  // Subtitle
-  const subtitle = (() => {
-    if (isEmpty) return '从一道错题或一篇笔记开始。'
-    if (totalQueue > 0) return `今天有 ${totalQueue} 项需要巩固，先完成最重要的一项。`
-    return '今天没有到期内容，可以整理一条新知识。'
-  })()
-
-  const handleNavigate = useCallback((route) => {
-    if (route) navigate(route)
-  }, [navigate])
+  // ── Has content ──
+  const hasQueue = totalQueue > 0
 
   return (
-    <div className="p-6 max-w-4xl mx-auto">
-      {/* ── Header ── */}
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-800">今日学习</h1>
-        <p className="text-sm text-gray-500 mt-1">{subtitle}</p>
-        {!isEmpty && streak.current > 0 && (
-          <p className="text-xs text-gray-400 mt-1">
-            🔥 已连续学习 {streakDisplay.displayCurrent ?? streak.current} 天
-          </p>
-        )}
-      </div>
+    <div className="p-6 max-w-3xl mx-auto space-y-6">
+      {/* ════════ 1. 今日主任务 ════════ */}
+      {hasQueue ? (
+        <>
+          <div>
+            <h1 className="text-2xl font-bold text-gray-800">
+              今天需要完成 {totalQueue} 项
+            </h1>
+          </div>
 
-      {/* ── Completed Toast ── */}
-      {justCompleted && (
-        <div className="mb-4 flex items-center gap-2 text-sm text-green-700 bg-green-50 border border-green-200 rounded-xl px-4 py-3 animate-pulse">
-          <CheckCircle size={18} weight="fill" className="text-green-500" />
-          已完成，下一项已经准备好了
-        </div>
-      )}
+          {/* 主操作卡：建议先完成 */}
+          {action && action.priority >= 1 && action.priority <= 7 && (
+            <div className="bg-gradient-to-br from-indigo-50 to-purple-50 rounded-xl border border-indigo-200 p-5">
+              <p className="text-xs text-gray-500 font-medium mb-1">建议先完成</p>
+              <h2 className="text-base font-semibold text-gray-800 mb-0.5">
+                {action.title}
+              </h2>
+              {action.reason && (
+                <p className="text-xs text-gray-500">
+                  原因：{action.reason}
+                </p>
+              )}
+            </div>
+          )}
 
-      {/* ── First Run Guide ── */}
-      {isEmpty && <FirstRunGuide />}
+          {/* 开始复习按钮 */}
+          <button
+            onClick={() => navigate('/review')}
+            className="w-full py-3.5 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700 transition-colors text-base shadow-sm"
+          >
+            开始今天的复习
+          </button>
+          {totalMinutes > 0 && (
+            <p className="text-xs text-gray-400 text-center -mt-3">
+              预计约 {totalMinutes} 分钟
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <div>
+            <h1 className="text-2xl font-bold text-gray-800">
+              今天没有到期内容
+            </h1>
+          </div>
 
-      {/* ── Main Action Card ── */}
-      {!isEmpty && action && (
-        <div className="mb-6">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">接下来做这个</p>
-          <div className="bg-gradient-to-br from-indigo-50 to-purple-50 rounded-2xl border border-indigo-200 p-6 shadow-sm">
-            <h2 className="text-lg font-bold text-gray-800 mb-1">{action.title}</h2>
-            <p className="text-sm text-gray-600 mb-2">{action.description}</p>
-            <p className="text-xs text-gray-400 mb-4">{action.reason}</p>
+          {/* 主按钮 */}
+          <button
+            onClick={() => navigate('/notes?action=new')}
+            className="w-full py-3.5 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700 transition-colors text-base shadow-sm"
+          >
+            整理一条新知识
+          </button>
+
+          {/* 次文字按钮 */}
+          <div className="text-center">
             <button
-              onClick={() => {
-                handleNavigate(action.route)
-                setJustCompleted(false)
-              }}
-              className="w-full sm:w-auto px-6 py-3 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700 transition-colors text-sm shadow-sm"
+              onClick={() => navigate('/wrong-answers?capture=scan')}
+              className="text-sm text-gray-500 hover:text-gray-700 hover:underline transition-colors"
             >
-              {action.buttonLabel || '开始'}
+              录入一道错题
             </button>
           </div>
-        </div>
+        </>
       )}
 
-      {/* ── Secondary Queue ── */}
-      {!isEmpty && action && action.remainingCount > 0 && (
-        <div className="mb-6">
+      {/* ════════ 2/3. 完整队列 + 快速录入 ════════ */}
+
+      {/* 完整队列（仅 when hasQueue） */}
+      {hasQueue && (
+        <div>
           <button
-            onClick={() => setShowSecondary(!showSecondary)}
-            className="flex items-center gap-2 text-sm text-gray-500 hover:text-gray-700 transition-colors"
+            onClick={() => setQueueExpanded(!queueExpanded)}
+            className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-700 transition-colors"
           >
-            <CaretDown size={16} className={`transition-transform ${showSecondary ? '' : '-rotate-90'}`} />
-            之后还有 {action.remainingCount} 项
+            <CaretDown size={15} className={`transition-transform ${queueExpanded ? '' : '-rotate-90'}`} />
+            查看今天的全部任务
           </button>
-          {showSecondary && (
-            <div className="mt-3 space-y-2">
-              {action.remainingItems.slice(0, 5).map((item, i) => {
-                const qItem = {
-                  id: item.id || `${item.sourceType}-${item.sourceId || i}`,
-                  type: item.sourceType,
-                  title: item.title || item.questionText || item.label || '待办项',
-                  priority: item.priority || 3,
-                  priorityLabel: item.reason || item.description || '',
-                  estimatedMinutes: item.estimatedMinutes,
-                  sourceId: item.sourceId,
-                }
-                return (
-                  <ReviewQueueItem
-                    key={qItem.id}
-                    item={qItem}
-                    onAction={() => {
-                      if (qItem.type === 'wrongAnswer' && qItem.sourceId) {
-                        navigate(`/wrong-answers/${qItem.sourceId}`)
-                      } else if (qItem.type === 'flashcard' && qItem.sourceId) {
-                        navigate(`/review?type=flashcard&id=${qItem.sourceId}`)
-                      } else if (qItem.type === 'weakKnowledge' || qItem.type === 'staleKnowledge') {
-                        navigate(`/adaptive-path?node=${qItem.sourceId || ''}`)
-                      } else if (qItem.type === 'exam') {
-                        navigate('/planner?tab=exams')
-                      } else if (qItem.type === 'plannerTask') {
-                        navigate('/planner')
-                      }
-                    }}
-                    onSkip={() => {}}
-                  />
-                )
-              })}
-              {action.remainingCount > 5 && (
+          {queueExpanded && (
+            <div className="mt-3">
+              <ReviewQueue items={queueItems.slice(0, 5).map((item, i) => ({
+                id: item.id || `${item.sourceType}-${item.sourceId || i}`,
+                type: item.sourceType,
+                title: item.title || item.questionText || item.front || '',
+                priority: item.priority || 3,
+                priorityLabel: item.reason || '',
+                estimatedMinutes: item.estimatedMinutes,
+                sourceId: item.sourceId,
+              }))}
+                onItemAction={(item) => {
+                  if (item.type === 'wrongAnswer' && item.sourceId)
+                    navigate(`/wrong-answers/${item.sourceId}`)
+                  else if (item.type === 'flashcard' && item.sourceId)
+                    navigate(`/review?type=flashcard&id=${item.sourceId}`)
+                  else if ((item.type === 'weakKnowledge' || item.type === 'staleKnowledge') && item.sourceId)
+                    navigate(`/adaptive-path?node=${item.sourceId}`)
+                  else if (item.type === 'exam' || item.type === 'plannerTask')
+                    navigate('/planner')
+                }}
+                onItemSkip={() => {}}
+              />
+              {totalQueue > 5 && (
                 <button
                   onClick={() => navigate('/review')}
-                  className="w-full py-2 text-sm text-primary hover:underline text-center"
+                  className="w-full py-2 text-sm text-primary hover:underline text-center mt-2"
                 >
-                  查看全部 {action.remainingCount} 项 →
+                  查看全部 {totalQueue} 项 →
                 </button>
               )}
             </div>
@@ -180,25 +197,37 @@ export default memo(function Dashboard() {
         </div>
       )}
 
-      {/* ── Bottom Quick Collect ── */}
-      {!isEmpty && (
-        <div className="flex items-center gap-3 pt-4 border-t border-gray-100">
-          <button
-            onClick={() => navigate('/wrong-answers?capture=scan')}
-            className="flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-700 hover:bg-gray-50 transition-colors"
-          >
-            <Camera size={18} weight="bold" />
-            扫描错题
-          </button>
-          <button
-            onClick={() => navigate('/notes?action=new')}
-            className="flex items-center gap-2 px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-700 hover:bg-gray-50 transition-colors"
-          >
-            <NotePencil size={18} weight="bold" />
-            新建笔记
-          </button>
+      {/* 快速录入（有内容时才显示） */}
+      <div className="flex items-center gap-3 pt-2">
+        <button
+          onClick={() => navigate('/wrong-answers?capture=scan')}
+          className="px-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+        >
+          📸 扫描错题
+        </button>
+        <button
+          onClick={() => navigate('/notes?action=new')}
+          className="px-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-700 hover:bg-gray-50 transition-colors"
+        >
+          📝 新建笔记
+        </button>
+      </div>
+
+      {/* ════════ 4. 简化进度摘要 ════════ */}
+      <div className="grid grid-cols-3 gap-3 pt-2 border-t border-gray-100">
+        <div className="text-center">
+          <p className="text-lg font-bold text-gray-800">{progress.weeklyReviews}</p>
+          <p className="text-xs text-gray-500">本周已完成复习</p>
         </div>
-      )}
+        <div className="text-center">
+          <p className="text-lg font-bold text-gray-800">{progress.knowledgeCount}</p>
+          <p className="text-xs text-gray-500">已掌握知识点</p>
+        </div>
+        <div className="text-center">
+          <p className="text-lg font-bold text-amber-600">{progress.dueWrongCount}</p>
+          <p className="text-xs text-gray-500">待复习错题</p>
+        </div>
+      </div>
     </div>
   )
 })
