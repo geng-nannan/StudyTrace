@@ -3,7 +3,7 @@ require('dotenv').config()
 
 const DEEPSEEK_API_URL = process.env.DEEPSEEK_API_URL || 'https://api.deepseek.com'
 const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash'
-const { normalizeRequestOptions, isAiParallelMode } = require('../utils/aiPolicy.js')
+const { normalizeRequestOptions, isAiParallelMode, parallelBranchBudget } = require('../utils/aiPolicy.js')
 
 // ==================== AI 响应缓存（减少重复请求）====================
 const aiCache = new Map()
@@ -187,9 +187,9 @@ console.log(`[KeyPool] 初始化完成：${keyPool.total} 个 API Key 可用`)
  * - 失败自动标记冷却 + 重试拿另一个 Key
  */
 async function callDeepSeek(messages, options = {}) {
-  const policy = normalizeRequestOptions('default', { maxTokens: options.max_tokens })
+  const policy = normalizeRequestOptions('default', options)
   const temperature = options.temperature ?? policy.temperature
-  const max_tokens = policy.maxTokens
+  const max_tokens = policy.max_tokens
   const maxRetries = options.maxRetries || API_KEYS.length
   const model = options.model
   const requestModel = model || DEEPSEEK_MODEL
@@ -288,7 +288,7 @@ async function parallelGenerateGraph(topic) {
 }`
       },
       { role: 'user', content: `主题：「${topic}」—— 请生成该主题的基础概念（8-12个），id 用 a1~a15 格式。必须直接输出 JSON，不要任何解释。` }
-    ], normalizeRequestOptions("generate-graph"))
+    ], { max_tokens: parallelBranchBudget('generate-graph', 3) })
 
     const task2 = callDeepSeek([
       {
@@ -304,7 +304,7 @@ async function parallelGenerateGraph(topic) {
 }`
       },
       { role: 'user', content: `主题：「${topic}」—— 请生成该主题的中级知识点（8-12个），id 用 b1~b15 格式。必须直接输出 JSON，不要任何解释。` }
-    ], normalizeRequestOptions("generate-graph"))
+    ], { max_tokens: parallelBranchBudget('generate-graph', 3) })
 
     const task3 = callDeepSeek([
       {
@@ -320,7 +320,7 @@ async function parallelGenerateGraph(topic) {
 }`
       },
       { role: 'user', content: `主题：「${topic}」—— 请生成该主题的高级和应用知识点（8-12个），id 用 c1~c15 格式。必须直接输出 JSON，不要任何解释。` }
-    ], normalizeRequestOptions("generate-graph"))
+    ], { max_tokens: parallelBranchBudget('generate-graph', 3) })
 
     try {
       const [result1, result2, result3] = await Promise.all([task1, task2, task3])
@@ -387,7 +387,7 @@ async function parallelGenerateGraph(topic) {
 }`
     },
     { role: 'user', content: `主题：「${topic}」—— 请生成该主题的基础和中级知识点（15-25个），id 用 a1~a30 格式。必须直接输出 JSON，不要任何解释。` }
-  ], normalizeRequestOptions("generate-graph"))
+  ], { max_tokens: parallelBranchBudget('generate-graph', 2) })
 
   const task2 = callDeepSeek([
     {
@@ -403,7 +403,7 @@ async function parallelGenerateGraph(topic) {
 }`
     },
     { role: 'user', content: `主题：「${topic}」—— 请生成该主题的高级和应用知识点（15-25个），id 用 b1~b30 格式。必须直接输出 JSON，不要任何解释。` }
-  ], normalizeRequestOptions("generate-graph"))
+  ], { max_tokens: parallelBranchBudget('generate-graph', 2) })
 
   try {
     const [result1, result2] = await Promise.all([task1, task2])
@@ -481,7 +481,7 @@ async function parallelGenerateFlashcards(noteTitle, noteContent) {
 如果该部分内容太短或没有实质信息，返回空数组 []。`
         },
         { role: 'user', content: `笔记：${noteTitle}\n\n${content}\n\n请从${partLabel}内容中生成闪卡。` }
-      ], normalizeRequestOptions("flashcards"))
+      ], { max_tokens: parallelBranchBudget('flashcards', 3) })
     })
 
     try {
@@ -509,8 +509,9 @@ async function parallelGenerateFlashcards(noteTitle, noteContent) {
     }
   }
 
-  // 🔥 双线并行（keyCount == 2）
-  console.log(`[Parallel] 启动双 Key 并行闪卡生成`)
+  // 两路并行
+  console.log(`[Parallel] 启动双路并行闪卡生成`)
+  const fc2Budget = { max_tokens: parallelBranchBudget('flashcards', 2) }
 
   const task1 = callDeepSeek([
     {
@@ -519,7 +520,7 @@ async function parallelGenerateFlashcards(noteTitle, noteContent) {
 输出纯 JSON 数组：[{"front":"问题","back":"答案"},...]`
     },
     { role: 'user', content: `笔记：${noteTitle}\n\n${noteContent}\n\n请从前半部分内容中生成闪卡。` }
-  ], normalizeRequestOptions("flashcards"))
+  ], fc2Budget)
 
   const task2 = callDeepSeek([
     {
@@ -528,7 +529,7 @@ async function parallelGenerateFlashcards(noteTitle, noteContent) {
 输出纯 JSON 数组：[{"front":"问题","back":"答案"},...]`
     },
     { role: 'user', content: `笔记：${noteTitle}\n\n${noteContent}\n\n请从后半部分内容中生成闪卡。` }
-  ], normalizeRequestOptions("flashcards"))
+  ], fc2Budget)
 
   try {
     const [result1, result2] = await Promise.all([task1, task2])
@@ -607,8 +608,11 @@ router.post('/ai/generate-graph', async (req, res) => {
   }
 
   try {
-    // 🔥 优先尝试双 Key 并行生成
-    const parallelResult = await parallelGenerateGraph(topic.trim())
+    // 仅在并行模式启用时尝试
+    let parallelResult = null
+    if (isAiParallelMode()) {
+      parallelResult = await parallelGenerateGraph(topic.trim())
+    }
     if (parallelResult) {
       console.log(`[/ai/generate-graph] 并行模式完成：${parallelResult.nodes.length} 节点，${parallelResult.links.length} 连线`)
       return res.json({ success: true, data: parallelResult, mode: 'parallel' })
@@ -659,8 +663,10 @@ router.post('/ai/flashcards', async (req, res) => {
   }
 
   try {
-    // 🔥 优先尝试双 Key 并行生成
-    const parallelCards = await parallelGenerateFlashcards(noteTitle || '无标题', noteContent)
+    let parallelCards = null
+    if (isAiParallelMode()) {
+      parallelCards = await parallelGenerateFlashcards(noteTitle || '无标题', noteContent)
+    }
     if (parallelCards) {
       console.log(`[/ai/flashcards] 并行模式完成：${parallelCards.length} 张闪卡`)
       return res.json({ success: true, cards: parallelCards, mode: 'parallel' })
@@ -900,10 +906,8 @@ router.post('/ai/wrong-answer', async (req, res) => {
     ]
 
     console.log(`[/ai/wrong-answer] 开始识别：${images.length} 张图片，科目：${subject}`)
-    const policy = normalizeRequestOptions("wrong-answer")
     const content = await callDeepSeekWithDedupe(messages, {
-      temperature: policy.temperature,
-      max_tokens: policy.maxTokens,
+      ...normalizeRequestOptions("wrong-answer"),
       model: process.env.DEEPSEEK_VISION_MODEL || 'deepseek-vl2',
     })
 

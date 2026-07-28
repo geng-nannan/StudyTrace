@@ -6,8 +6,8 @@ const assert = require('node:assert')
 const {
   AI_POLICY,
   MAX_TOKENS_ANY,
-  getPolicy,
   normalizeRequestOptions,
+  parallelBranchBudget,
   setAiParallelMode,
   isAiParallelMode,
 } = require('../src/utils/aiPolicy.js')
@@ -27,78 +27,105 @@ describe('AI_POLICY', () => {
     }
   })
 
-  it('default maxTokens = 4096', () => {
-    assert.equal(AI_POLICY.default.maxTokens, 4096)
+  it('generate-exam maxTokens = 12000', () => {
+    assert.equal(AI_POLICY['generate-exam'].maxTokens, 12000)
   })
 
-  it('weekly-insight maxTokens = 800', () => {
-    assert.equal(AI_POLICY['weekly-insight'].maxTokens, 800)
+  it('feynman-review maxTokens = 4000', () => {
+    assert.equal(AI_POLICY['feynman-review'].maxTokens, 4000)
   })
 
-  it('wrong-answer maxTokens = 8000', () => {
-    assert.equal(AI_POLICY['wrong-answer'].maxTokens, 8000)
-  })
-
-  it('generate-graph maxTokens = 12000', () => {
-    assert.equal(AI_POLICY['generate-graph'].maxTokens, 12000)
+  it('grade-exam maxTokens = 4000', () => {
+    assert.equal(AI_POLICY['grade-exam'].maxTokens, 4000)
   })
 })
 
 describe('normalizeRequestOptions', () => {
+  it('返回 { max_tokens, temperature }', () => {
+    const r = normalizeRequestOptions('default')
+    assert.ok('max_tokens' in r)
+    assert.ok('temperature' in r)
+    assert.equal(r.max_tokens, 4096)
+  })
+
   it('99999 被截断到 MAX_TOKENS_ANY', () => {
+    const r = normalizeRequestOptions('default', { max_tokens: 99999 })
+    assert.equal(r.max_tokens, MAX_TOKENS_ANY)
+  })
+
+  it('兼容旧 maxTokens 参数名', () => {
     const r = normalizeRequestOptions('default', { maxTokens: 99999 })
-    assert.equal(r.maxTokens, MAX_TOKENS_ANY)
+    assert.equal(r.max_tokens, MAX_TOKENS_ANY)
   })
 
   it('已知端点使用策略值', () => {
     const r = normalizeRequestOptions('weekly-insight')
-    assert.equal(r.maxTokens, 800)
+    assert.equal(r.max_tokens, 800)
     assert.equal(r.temperature, 0.3)
   })
 
   it('未知端点回退到 default', () => {
     const r = normalizeRequestOptions('nonexistent')
-    assert.equal(r.maxTokens, 4096)
+    assert.equal(r.max_tokens, 4096)
   })
 
   it('温度可被覆盖', () => {
     const r = normalizeRequestOptions('assistant', { temperature: 0.1 })
     assert.equal(r.temperature, 0.1)
-    assert.equal(r.maxTokens, 2048)
+    assert.equal(r.max_tokens, 2048)
+  })
+
+  it('generate-exam 返回 12000', () => {
+    const r = normalizeRequestOptions('generate-exam')
+    assert.equal(r.max_tokens, 12000)
+  })
+
+  it('feynman-review 返回 4000', () => {
+    const r = normalizeRequestOptions('feynman-review')
+    assert.equal(r.max_tokens, 4000)
+  })
+
+  it('grade-exam 返回 4000', () => {
+    const r = normalizeRequestOptions('grade-exam')
+    assert.equal(r.max_tokens, 4000)
   })
 })
 
-describe('getPolicy', () => {
-  it('未知端点返回 default', () => {
-    const p = getPolicy('unknown')
-    assert.equal(p.maxTokens, AI_POLICY.default.maxTokens)
-    assert.equal(p.temperature, AI_POLICY.default.temperature)
+describe('parallelBranchBudget', () => {
+  it('图谱三路每路最多 4000', () => {
+    const b = parallelBranchBudget('generate-graph', 3)
+    assert.equal(b, 4000)
   })
 
-  it('已知端点返回对应策略', () => {
-    const p = getPolicy('weekly-insight')
-    assert.equal(p.maxTokens, 800)
-    assert.equal(p.temperature, 0.3)
+  it('图谱两路每路最多 6000', () => {
+    const b = parallelBranchBudget('generate-graph', 2)
+    assert.equal(b, 6000)
   })
 
-  it('overrides 生效但不超过 MAX_TOKENS_ANY', () => {
-    const p = getPolicy('default', { maxTokens: 99999 })
-    assert.equal(p.maxTokens, MAX_TOKENS_ANY)
+  it('闪卡三路每路最多 2000', () => {
+    const b = parallelBranchBudget('flashcards', 3)
+    assert.equal(b, 2000)
   })
 
-  it('overrides 覆盖 temperature', () => {
-    const p = getPolicy('assistant', { temperature: 0.1 })
-    assert.equal(p.maxTokens, 2048)
-    assert.equal(p.temperature, 0.1)
+  it('闪卡两路每路最多 3000', () => {
+    const b = parallelBranchBudget('flashcards', 2)
+    assert.equal(b, 3000)
+  })
+
+  it('所有并行分支总预算不超过端点预算', () => {
+    assert.equal(parallelBranchBudget('generate-graph', 3) * 3, 12000)
+    assert.equal(parallelBranchBudget('flashcards', 3) * 3, 6000)
+    assert.equal(parallelBranchBudget('generate-graph', 2) * 2, 12000)
+    assert.equal(parallelBranchBudget('flashcards', 2) * 2, 6000)
   })
 })
 
 describe('aiParallelMode', () => {
   it('默认关闭', () => {
-    assert.equal(isAiParallelMode(), false)
+    assert.equal(isAiParallelMode(), process.env.AI_PARALLEL_MODE === 'on')
   })
 
-  it('set true 后开启', () => {
+  it('setAiParallelMode 控制', () => {
     setAiParallelMode(true)
     assert.equal(isAiParallelMode(), true)
     setAiParallelMode(false)
