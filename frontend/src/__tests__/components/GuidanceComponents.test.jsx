@@ -19,6 +19,28 @@ vi.mock('@phosphor-icons/react', () => ({
   Question: () => null,
 }))
 
+// ─── HelpMenu needs its own mocks (useGuidance + useLocation) ──────
+
+const mockReopenPageGuide = vi.fn()
+const mockResetGuidance = vi.fn()
+
+vi.mock('react-router-dom', async () => {
+  const actual = await vi.importActual('react-router-dom')
+  return {
+    ...actual,
+    useLocation: () => ({ pathname: '/notes' }),
+  }
+})
+
+vi.mock('../../hooks/useGuidance.js', () => ({
+  default: () => ({
+    resetGuidance: mockResetGuidance,
+    reopenPageGuide: mockReopenPageGuide,
+  }),
+}))
+
+import HelpMenu from '../../components/guidance/HelpMenu.jsx'
+
 // ─── PageGuide ────────────────────────────────────────────────
 
 describe('PageGuide', () => {
@@ -198,5 +220,61 @@ describe('WhyRecommended', () => {
     expect(screen.getByText('详细原因')).toBeTruthy()
     fireEvent.click(screen.getByText('收起'))
     expect(screen.queryByText('详细原因')).toBeNull()
+  })
+})
+
+// ─── HelpMenu ─────────────────────────────────────────────────
+
+describe('HelpMenu', () => {
+  beforeEach(() => {
+    mockReopenPageGuide.mockClear()
+    mockResetGuidance.mockClear()
+  })
+
+  const openMenu = () => {
+    render(<HelpMenu />)
+    fireEvent.click(screen.getByText('使用帮助'))
+  }
+
+  it('点击「使用帮助」显示菜单', () => {
+    openMenu()
+    expect(screen.getByText('这个产品是做什么的')).toBeTruthy()
+    expect(screen.getByText('30 秒快速开始')).toBeTruthy()
+    expect(screen.getByText('重看当前页面指引')).toBeTruthy()
+    expect(screen.getByText('数据保存在哪里')).toBeTruthy()
+    expect(screen.getByText('重置所有使用指引')).toBeTruthy()
+  })
+
+  it('「重置所有使用指引」调用 resetGuidance 并关闭菜单', () => {
+    openMenu()
+    fireEvent.click(screen.getByText('重置所有使用指引'))
+    expect(mockResetGuidance).toHaveBeenCalledTimes(1)
+  })
+
+  it('「重看当前页面指引」在 /notes 调用 reopenPageGuide("notes")', () => {
+    openMenu()
+    fireEvent.click(screen.getByText('重看当前页面指引'))
+    expect(mockReopenPageGuide).toHaveBeenCalledTimes(1)
+    expect(mockReopenPageGuide).toHaveBeenCalledWith('notes')
+  })
+
+  it('「这个产品是做什么的」展开内容', () => {
+    openMenu()
+    fireEvent.click(screen.getByText('这个产品是做什么的'))
+    expect(screen.getByText(/StudyTrace 是面向/)).toBeTruthy()
+  })
+
+  it('「数据保存在哪里」展开内容', () => {
+    openMenu()
+    fireEvent.click(screen.getByText('数据保存在哪里'))
+    expect(screen.getByText(/IndexedDB/)).toBeTruthy()
+  })
+
+  it('再次点击收起内容', () => {
+    openMenu()
+    fireEvent.click(screen.getByText('数据保存在哪里'))
+    expect(screen.getByText(/IndexedDB/)).toBeTruthy()
+    fireEvent.click(screen.getByText('数据保存在哪里'))
+    expect(screen.queryByText(/indexedDB/i)).toBeNull()
   })
 })

@@ -13,6 +13,9 @@ import { buildReviewQueue } from '../services/reviewQueue.js'
 import useGuidance from '../hooks/useGuidance.js'
 import PageGuide from '../components/guidance/PageGuide.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
+import WhyRecommended from '../components/guidance/WhyRecommended.jsx'
+import ReviewQueue from '../components/review/ReviewQueue.jsx'
+import ReviewQueueItem from '../components/review/ReviewQueueItem.jsx'
 
 export default function Review() {
   const navigate = useNavigate()
@@ -179,7 +182,7 @@ export default function Review() {
   if (paused) {
     return (
       <div className="p-8 max-w-xl mx-auto">
-        <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center">
+        <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center mb-6">
           <p className="text-4xl mb-3">⏸️</p>
           <h2 className="text-xl font-bold text-gray-800 mb-2">复习已暂停</h2>
           <p className="text-sm text-gray-500 mb-6">
@@ -198,6 +201,32 @@ export default function Review() {
             返回今日学习
           </button>
         </div>
+        {/* 显示剩余队列 */}
+        {resolvedQueue.length > 0 && (
+          <div>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">剩余复习项</p>
+            <ReviewQueue
+              items={resolvedQueue.slice(currentIndex).map((item, i) => ({
+                id: item.id || `${item.sourceType}-${item.sourceId}-${i}`,
+                type: item.sourceType,
+                title: item.title || item.questionText || item.front || '',
+                priority: item.priority || 3,
+                priorityLabel: item.reason || '',
+                estimatedMinutes: item.estimatedMinutes,
+              }))}
+              onItemAction={(item) => {
+                if (item.type === 'wrongAnswer' && item.sourceId) {
+                  navigate(`/wrong-answers/${item.sourceId}`)
+                } else if ((item.type === 'weakKnowledge' || item.type === 'staleKnowledge') && item.sourceId) {
+                  navigate(`/adaptive-path?node=${item.sourceId}`)
+                } else if (item.type === 'flashcard') {
+                  navigate(`/review?type=flashcard&id=${item.sourceId}`)
+                }
+              }}
+              onItemSkip={() => {}}
+            />
+          </div>
+        )}
       </div>
     )
   }
@@ -248,8 +277,12 @@ export default function Review() {
             <button onClick={() => navigate('/dashboard')} className="text-xs text-gray-400 hover:text-gray-600">退出</button>
           </div>
           <h2 className="text-lg font-bold text-gray-800 mb-1">{currentItem.title}</h2>
-          <p className="text-sm text-gray-600 mb-4">为什么需要复习该知识点</p>
-          <p className="text-xs text-gray-500 mb-6">{currentItem.reason || '掌握度偏低或长期未复习'}</p>
+          <div className="mb-4">
+            <WhyRecommended
+              reasonKey={currentItem.sourceType === 'staleKnowledge' ? 'staleKnowledge' : 'lowMastery'}
+              detail={currentItem.reason || '掌握度偏低或长期未复习'}
+            />
+          </div>
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => navigate('/notes')}
@@ -297,7 +330,13 @@ export default function Review() {
           {/* Progress header */}
           <div className="flex items-center justify-between mb-6">
             <span className="text-xs text-gray-500">第 {currentIndex + 1} / {totalCount} 项</span>
-            <button onClick={() => navigate('/dashboard')} className="text-xs text-gray-400 hover:text-gray-600">退出</button>
+            <div className="flex items-center gap-2">
+              <WhyRecommended
+                reasonKey={currentItem.reason?.includes('逾期') ? 'overdue' : 'dueToday'}
+                detail={currentItem.reason}
+              />
+              <button onClick={() => navigate('/dashboard')} className="text-xs text-gray-400 hover:text-gray-600">退出</button>
+            </div>
           </div>
 
           {/* Status message */}

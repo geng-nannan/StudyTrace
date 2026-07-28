@@ -86,50 +86,6 @@ export default function FirstRunGuide() {
 }
 
 /**
- * NextStepBanner — 首次保存成功后显示的下一步引导条
+ * @deprecated NextStepBanner 已迁移至 ../components/guidance/NextStepBanner.jsx
+ * 请统一导入该路径。此文件不再导出 NextStepBanner，以避免重复实现。
  */
-export function NextStepBanner({ type, sourceId, onDismiss }) {
-  const navigate = useNavigate()
-
-  if (type === 'wrongAnswer' && sourceId) {
-    return (
-      <div className="bg-gradient-to-r from-green-50 to-emerald-50 rounded-xl border border-green-200 p-5 mb-6 flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <p className="text-sm font-semibold text-green-800">✅ 错题已录入！</p>
-          <p className="text-xs text-green-600 mt-0.5">接下来试试完成订正，巩固知识点</p>
-        </div>
-        <button
-          onClick={() => { navigate(`/wrong-answers/${sourceId}`); onDismiss?.() }}
-          className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 transition-colors shrink-0"
-        >
-          完成订正
-        </button>
-      </div>
-    )
-  }
-
-  if (type === 'note') {
-    return (
-      <div className="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border border-blue-200 p-5 mb-6 flex items-center justify-between flex-wrap gap-3">
-        <div>
-          <p className="text-sm font-semibold text-blue-800">📝 笔记已创建！</p>
-          <p className="text-xs text-blue-600 mt-0.5">试试关联到章节和知识点，让内容更有组织</p>
-        </div>
-        <button
-          onClick={() => {
-            setTimeout(() => {
-              const el = document.querySelector('[data-knowledge-section]')
-              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-            }, 100)
-            onDismiss?.()
-          }}
-          className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors shrink-0"
-        >
-          关联知识点
-        </button>
-      </div>
-    )
-  }
-
-  return null
-}

@@ -12,6 +12,7 @@ import PathRecommendation from '../components/path/PathRecommendation.jsx'
 import PathGuide, { resetGuide } from '../components/path/PathGuide.jsx'
 import D3KnowledgeGraph from '../components/D3KnowledgeGraph.jsx'
 import ErrorBoundary from '../components/ErrorBoundary.jsx'
+import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 
 const TABS = [
   { key: 'path', label: '路径规划', icon: '🧭', desc: '告诉我该学什么' },
@@ -369,15 +370,11 @@ export default function AdaptivePath() {
           <div style={{ height: 'calc(100vh - 260px)' }} className="rounded-xl overflow-hidden border border-gray-200">
             <ErrorBoundary darkMode={darkMode}>
               {graphNodes.length === 0 ? (
-                <div className="flex items-center justify-center h-full bg-gray-50">
-                  <div className="text-center">
-                    <div className="text-6xl mb-4">📐</div>
-                    <div className="text-lg font-medium text-gray-600 mb-2">暂无知识点</div>
-                    <p className="text-sm text-gray-400 mb-4">
-                      切换到「路径规划」Tab 导入学习材料<br />或在上方搜索已有知识点
-                    </p>
-                  </div>
-                </div>
+                <GuidedEmptyState
+                  title="知识图谱"
+                  description="在这里查看所有知识点及其关联。还没有知识点，录入笔记或错题后会自动生成。"
+                  primaryAction={{ label: '去录入错题', onClick: () => window.location.href = '/wrong-answers?capture=scan' }}
+                />
               ) : (
                 <D3KnowledgeGraph
                   nodes={graphNodes}

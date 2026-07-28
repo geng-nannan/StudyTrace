@@ -8,6 +8,7 @@ import ScanModal from '../components/wronganswer/ScanModal.jsx'
 import ResultReviewPanel from '../components/wronganswer/ResultReviewPanel.jsx'
 import useGuidance from '../hooks/useGuidance.js'
 import NextStepBanner from '../components/guidance/NextStepBanner.jsx'
+import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import {
   BookOpen, CheckCircle2, XCircle, BarChart3, RefreshCw, GraduationCap,
   TrendingUp, RotateCcw, Target, Trophy, X
@@ -424,29 +425,18 @@ export default function WrongAnswers() {
               ))}
             </div>
           ) : (
-            <div className="text-center py-16">
-              <p className="text-6xl mb-4">📭</p>
-              {wrongAnswers.length === 0 ? (
-                <>
-                  <p className="text-lg text-gray-600 font-medium mb-2">还没有错题记录</p>
-                  <p className="text-sm text-gray-400 mb-4">
-                    点击「扫描试卷」按钮，拍照上传试卷，AI 自动识别错题
-                  </p>
-                  <button
-                    onClick={() => setScanModalOpen(true)}
-                    className="px-5 py-2.5 bg-primary text-white font-medium rounded-xl
-                      hover:bg-primary/90 transition-all shadow-sm"
-                  >
-                    📸 开始扫描
-                  </button>
-                </>
-              ) : (
-                <>
-                  <p className="text-lg text-gray-600 font-medium mb-2">没有匹配的错题</p>
-                  <p className="text-sm text-gray-400">试试调整搜索条件或切换科目筛选</p>
-                </>
-              )}
-            </div>
+            wrongAnswers.length === 0 ? (
+              <GuidedEmptyState
+                title="错题库"
+                description="在这里管理练习和考试中的错题。还没有记录，扫描试卷开始。"
+                primaryAction={{ label: '📸 开始扫描', onClick: () => setScanModalOpen(true) }}
+              />
+            ) : (
+              <div className="flex flex-col items-center justify-center py-16 text-gray-400">
+                <p className="text-lg text-gray-600 font-medium mb-2">没有匹配的错题</p>
+                <p className="text-sm text-gray-400">试试调整搜索条件或切换科目筛选</p>
+              </div>
+            )
           )}
 
           {/* Pagination */}

@@ -7,7 +7,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import FirstRunGuide, { NextStepBanner } from '../../components/onboarding/FirstRunGuide.jsx'
+import FirstRunGuide from '../../components/onboarding/FirstRunGuide.jsx'
+import NextStepBanner from '../../components/guidance/NextStepBanner.jsx'
 
 // Mock useGuidance
 const mockDismissWelcome = vi.fn()
@@ -23,6 +24,11 @@ vi.mock('../../hooks/useGuidance.js', () => ({
 vi.mock('../../utils/applePress.js', () => ({
   useApplePress: () => ({ handlers: {}, style: {} }),
   default: () => ({ handlers: {}, style: {} }),
+}))
+
+vi.mock('@phosphor-icons/react', () => ({
+  X: () => null,
+  Lightbulb: () => null,
 }))
 
 beforeEach(() => {
@@ -89,52 +95,87 @@ describe('FirstRunGuide', () => {
 // ─── Tests: NextStepBanner ────────────────────────────────────
 
 describe('NextStepBanner', () => {
-  it('wrongAnswer 类型显示订正按钮', () => {
+  it('渲染标题和描述', () => {
     render(
       <MemoryRouter>
-        <NextStepBanner type="wrongAnswer" sourceId="wa-123" />
+        <NextStepBanner title="测试标题" description="测试描述" />
       </MemoryRouter>
     )
-    expect(screen.getByText('完成订正')).toBeTruthy()
-    expect(screen.getByText(/错题已录入/)).toBeTruthy()
+    expect(screen.getByText('测试标题')).toBeTruthy()
+    expect(screen.getByText('测试描述')).toBeTruthy()
   })
 
-  it('note 类型显示关联知识点按钮', () => {
+  it('主按钮渲染并可点击', () => {
+    const onClick = vi.fn()
     render(
       <MemoryRouter>
-        <NextStepBanner type="note" />
+        <NextStepBanner
+          title="测试"
+          primaryAction={{ label: '完成订正', onClick }}
+        />
       </MemoryRouter>
     )
-    expect(screen.getByText('关联知识点')).toBeTruthy()
-    expect(screen.getByText(/笔记已创建/)).toBeTruthy()
+    fireEvent.click(screen.getByText('完成订正'))
+    expect(onClick).toHaveBeenCalledTimes(1)
   })
 
-  it('未知类型返回空', () => {
-    const { container } = render(
+  it('次按钮渲染', () => {
+    render(
       <MemoryRouter>
-        <NextStepBanner type="unknown" />
+        <NextStepBanner
+          title="测试"
+          primaryAction={{ label: '主操作', onClick: () => {} }}
+          secondaryAction={{ label: '次操作', onClick: () => {} }}
+        />
       </MemoryRouter>
     )
-    expect(container.innerHTML).toBe('')
+    expect(screen.getByText('主操作')).toBeTruthy()
+    expect(screen.getByText('次操作')).toBeTruthy()
   })
 
-  it('wrongAnswer 缺少 sourceId 返回空', () => {
-    const { container } = render(
-      <MemoryRouter>
-        <NextStepBanner type="wrongAnswer" />
-      </MemoryRouter>
-    )
-    expect(container.innerHTML).toBe('')
-  })
-
-  it('onDismiss 在按钮点击后调用', () => {
+  it('dismissible 关闭按钮调用 onDismiss', () => {
     const onDismiss = vi.fn()
     render(
       <MemoryRouter>
-        <NextStepBanner type="note" onDismiss={onDismiss} />
+        <NextStepBanner title="测试" onDismiss={onDismiss} />
       </MemoryRouter>
     )
-    fireEvent.click(screen.getByText('关联知识点'))
+    fireEvent.click(screen.getByLabelText('关闭'))
     expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
+
+  it('dismissible=false 不显示关闭按钮', () => {
+    render(
+      <MemoryRouter>
+        <NextStepBanner title="测试" dismissible={false} />
+      </MemoryRouter>
+    )
+    expect(screen.queryByLabelText('关闭')).toBeNull()
+  })
+
+  it('dismissed 后返回 null', () => {
+    const { container, rerender } = render(
+      <MemoryRouter>
+        <NextStepBanner title="测试" />
+      </MemoryRouter>
+    )
+    expect(screen.getByText('测试')).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('关闭'))
+    // After dismissing via internal state, the component should return null
+    expect(screen.queryByText('测试')).toBeNull()
+  })
+
+  it('navigate 路由可通过 primaryAction 触发', () => {
+    const onClick = vi.fn()
+    render(
+      <MemoryRouter>
+        <NextStepBanner
+          title="测试"
+          primaryAction={{ label: '跳转', onClick }}
+        />
+      </MemoryRouter>
+    )
+    fireEvent.click(screen.getByText('跳转'))
+    expect(onClick).toHaveBeenCalledTimes(1)
   })
 })

@@ -8,6 +8,7 @@ import FirstRunGuide from '../components/onboarding/FirstRunGuide.jsx'
 import useGuidance from '../hooks/useGuidance.js'
 import { useToast } from '../components/ToastProvider.jsx'
 import { NotePencil, Camera, CaretDown, CheckCircle } from '@phosphor-icons/react'
+import ReviewQueueItem from '../components/review/ReviewQueueItem.jsx'
 
 export default memo(function Dashboard() {
   const navigate = useNavigate()
@@ -152,31 +153,37 @@ export default memo(function Dashboard() {
           </button>
           {showSecondary && (
             <div className="mt-3 space-y-2">
-              {action.remainingItems.slice(0, 5).map((item, i) => (
-                <div
-                  key={item.id || i}
-                  className="bg-white rounded-xl border border-gray-100 p-4 flex items-center gap-3 hover:shadow-sm transition-shadow cursor-pointer"
-                  onClick={() => {
-                    if (item.sourceType === 'wrongAnswer' && item.sourceId) {
-                      navigate(`/wrong-answers/${item.sourceId}`)
-                    } else if (item.sourceType === 'flashcard' && item.sourceId) {
-                      navigate(`/review?type=flashcard&id=${item.sourceId}`)
-                    } else if (item.sourceType === 'weakKnowledge' || item.sourceType === 'staleKnowledge') {
-                      navigate(`/adaptive-path?node=${item.sourceId || ''}`)
-                    } else if (item.sourceType === 'exam') {
-                      navigate('/planner?tab=exams')
-                    } else if (item.sourceType === 'plannerTask') {
-                      navigate('/planner')
-                    }
-                  }}
-                >
-                  <div className="w-1.5 h-8 rounded-full bg-gray-300 flex-shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-800 truncate">{item.title || item.label || item.questionText || '待办项'}</p>
-                    <p className="text-xs text-gray-400 mt-0.5">{item.reason || item.description || ''}</p>
-                  </div>
-                </div>
-              ))}
+              {action.remainingItems.slice(0, 5).map((item, i) => {
+                const qItem = {
+                  id: item.id || `${item.sourceType}-${item.sourceId || i}`,
+                  type: item.sourceType,
+                  title: item.title || item.questionText || item.label || '待办项',
+                  priority: item.priority || 3,
+                  priorityLabel: item.reason || item.description || '',
+                  estimatedMinutes: item.estimatedMinutes,
+                  sourceId: item.sourceId,
+                }
+                return (
+                  <ReviewQueueItem
+                    key={qItem.id}
+                    item={qItem}
+                    onAction={() => {
+                      if (qItem.type === 'wrongAnswer' && qItem.sourceId) {
+                        navigate(`/wrong-answers/${qItem.sourceId}`)
+                      } else if (qItem.type === 'flashcard' && qItem.sourceId) {
+                        navigate(`/review?type=flashcard&id=${qItem.sourceId}`)
+                      } else if (qItem.type === 'weakKnowledge' || qItem.type === 'staleKnowledge') {
+                        navigate(`/adaptive-path?node=${qItem.sourceId || ''}`)
+                      } else if (qItem.type === 'exam') {
+                        navigate('/planner?tab=exams')
+                      } else if (qItem.type === 'plannerTask') {
+                        navigate('/planner')
+                      }
+                    }}
+                    onSkip={() => {}}
+                  />
+                )
+              })}
               {action.remainingCount > 5 && (
                 <button
                   onClick={() => navigate('/review')}

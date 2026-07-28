@@ -11,6 +11,7 @@ import { db } from '../db/db.js'
 import useGuidance from '../hooks/useGuidance.js'
 import NextStepBanner from '../components/guidance/NextStepBanner.jsx'
 import PageGuide from '../components/guidance/PageGuide.jsx'
+import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import NoteCompletionGuide from '../components/notes/NoteCompletionGuide.jsx'
 import { NotePencil, MagnifyingGlass, Cards, BookOpenText, Graph, Folder, FloppyDisk, Clipboard, Link as LinkIcon } from '@phosphor-icons/react'
 const ICON = { size: 18, weight: 'bold' }
@@ -715,10 +716,19 @@ export default function Notes() {
                 {/* 笔记列表（可滚动区） */}
                 <div className={`flex-1 overflow-y-auto px-4 pb-4 ${showKnowledgeSidebar && !isMobile ? 'w-[calc(100%-15rem)]' : ''}`}>
                   {filteredNotes.length === 0 ? (
-                    <div className="text-center text-gray-400 py-12">
-                      <NotePencil size={36} weight="bold" className="mx-auto mb-2 text-gray-300" />
-                      <p className="text-sm">{search || selectedTag || knowledgeFilter ? '没有找到匹配的笔记' : '还没有笔记'}</p>
-                    </div>
+                    notes.length === 0 && !search && !selectedTag && !knowledgeFilter ? (
+                      <GuidedEmptyState
+                        icon={<NotePencil size={48} weight="thin" />}
+                        title="知识库"
+                        description="在这里创建和组织学习笔记。还没有笔记，创建一个来开始。"
+                        primaryAction={{ label: '新建笔记', onClick: openNew }}
+                        secondaryAction={{ label: '去扫描错题', onClick: () => navigate('/wrong-answers?capture=scan') }}
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center py-12 text-gray-400">
+                        <p className="text-sm">{search || selectedTag || knowledgeFilter ? '没有找到匹配的笔记' : '还没有笔记'}</p>
+                      </div>
+                    )
                   ) : (
                     <div className="space-y-1">
                       {filteredNotes.map(note => {

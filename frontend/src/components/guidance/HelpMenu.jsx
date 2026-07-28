@@ -3,10 +3,24 @@
  *
  * 放入 UserMenu，提供产品说明、快速开始、页面指引重置等功能。
  * "重置使用指引"只重置 guidance 状态，不删除学习数据。
+ * "重看当前页面指引"通过 useGuidance.reopenPageGuide 重新显示当前页面的 PageGuide。
  */
 import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { Question } from '@phosphor-icons/react'
 import useGuidance from '../../hooks/useGuidance.js'
+
+// 路由 → 页面 key 映射（与 useGuidance 的 dismissPageGuide page 参数一致）
+const PATH_TO_PAGE_KEY = {
+  '/notes': 'notes',
+  '/review': 'review',
+  '/dashboard': 'dashboard',
+  '/wrong-answers': 'wrong-answers',
+  '/adaptive-path': 'adaptive-path',
+  '/analytics': 'analytics',
+  '/settings': 'settings',
+  '/planner': 'planner',
+}
 
 const HELP_ITEMS = [
   {
@@ -22,6 +36,7 @@ const HELP_ITEMS = [
   {
     key: 'pageGuide',
     label: '重看当前页面指引',
+    needsPath: true,
   },
   {
     key: 'dataLocation',
@@ -37,7 +52,10 @@ const HELP_ITEMS = [
 export default function HelpMenu() {
   const [open, setOpen] = useState(false)
   const [activeItem, setActiveItem] = useState(null)
-  const { resetGuidance } = useGuidance()
+  const location = useLocation()
+  const { resetGuidance, reopenPageGuide } = useGuidance()
+
+  const currentPageKey = PATH_TO_PAGE_KEY[location.pathname]
 
   const handleItemClick = (key) => {
     if (key === 'resetGuidance') {
@@ -46,8 +64,9 @@ export default function HelpMenu() {
       return
     }
     if (key === 'pageGuide') {
-      // Will be handled via a global event
-      window.dispatchEvent(new CustomEvent('studytrace:show-page-guide'))
+      if (currentPageKey) {
+        reopenPageGuide(currentPageKey)
+      }
       setOpen(false)
       return
     }

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useStore } from '../store/useStore.js'
 import { useNavigate } from 'react-router-dom'
+import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import { Radar } from 'react-chartjs-2'
 import {
   Chart as ChartJS,
@@ -278,6 +279,21 @@ export default function Analytics() {
     },
     maintainAspectRatio: false,
   }), [])
+
+  const hasStudyData = notes.length > 0 || flashcards.length > 0 || wrongAnswers.length > 0 || reflections.length > 0
+
+  if (!hasStudyData) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-indigo-50 to-purple-50 p-6 flex items-center justify-center">
+        <GuidedEmptyState
+          title="学习分析"
+          description="这里展示学习数据、掌握度雷达和记忆衰退预测。还没有学习数据，录入内容后自动生成。"
+          primaryAction={{ label: '录入错题', onClick: () => navigate('/wrong-answers?capture=scan') }}
+          secondaryAction={{ label: '创建笔记', onClick: () => navigate('/notes?action=new') }}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-indigo-50 to-purple-50 p-6">

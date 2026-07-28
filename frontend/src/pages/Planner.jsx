@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useToast } from '../components/ToastProvider.jsx'
 import { useApplePress } from '../utils/applePress.js'
 import { CalendarDays, Sparkles, CheckCircle2, Circle, Clock, AlertTriangle, ChevronLeft, ChevronRight, Trash2, Plus, Loader2 } from 'lucide-react'
+import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import { getMonday, getMondayDate } from '../utils/date.js'
 import { formatDateShort } from '../utils/format.js'
 
@@ -427,30 +428,18 @@ export default function Planner() {
 
         {/* Empty state */}
         {studyTasks.length === 0 && (
-          <div className="text-center py-16 bg-white rounded-xl border border-gray-200">
-            <CalendarDays className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-            <p className="text-lg text-gray-600 font-medium mb-2">还没有学习计划</p>
-            <p className="text-sm text-gray-400 mb-6">
-              点击「AI 生成计划」自动生成一周任务，或手动添加
-            </p>
-            <div className="flex items-center justify-center gap-3">
-              <button
-                onClick={handleGeneratePlan}
-                disabled={plannerGenerating}
-                className="px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white
-                  font-medium rounded-xl hover:from-indigo-700 hover:to-purple-700 transition-all shadow-sm"
-              >
-                {plannerGenerating ? '生成中...' : '🚀 AI 生成计划'}
-              </button>
-              <button
-                onClick={() => setShowAddModal(true)}
-                className="px-5 py-2.5 bg-white border border-gray-300 rounded-xl
-                  font-medium text-gray-700 hover:bg-gray-50 transition-all"
-              >
-                📝 手动添加
-              </button>
-            </div>
-          </div>
+          <GuidedEmptyState
+            title="学习计划"
+            description="在这里管理每日学习任务和考试安排。还没有计划，AI 生成或手动创建一个。"
+            primaryAction={{
+              label: plannerGenerating ? '生成中...' : '🚀 AI 生成计划',
+              onClick: handleGeneratePlan,
+            }}
+            secondaryAction={{
+              label: '📝 手动添加',
+              onClick: () => setShowAddModal(true),
+            }}
+          />
         )}
         </>}
 
