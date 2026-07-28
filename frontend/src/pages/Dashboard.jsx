@@ -1,18 +1,15 @@
 import { useState, useEffect, useMemo, memo, useCallback, useRef } from 'react'
 import { useStore } from '../store/useStore.js'
 import { useNavigate } from 'react-router-dom'
-import { useApplePress } from '../utils/applePress.js'
 import { buildReviewQueue } from '../services/reviewQueue.js'
 import { resolveNextAction } from '../services/nextAction.js'
 import FirstRunGuide from '../components/onboarding/FirstRunGuide.jsx'
-import useGuidance from '../hooks/useGuidance.js'
 import { useToast } from '../components/ToastProvider.jsx'
 import { NotePencil, Camera, CaretDown, CheckCircle } from '@phosphor-icons/react'
 import ReviewQueueItem from '../components/review/ReviewQueueItem.jsx'
 
 export default memo(function Dashboard() {
   const navigate = useNavigate()
-  const [reshowGuide, setReshowGuide] = useState(false)
   const [showSecondary, setShowSecondary] = useState(false)
   const [justCompleted, setJustCompleted] = useState(false)
   const toast = useToast()
@@ -29,7 +26,6 @@ export default memo(function Dashboard() {
   const getDueFlashcards = useStore((s) => s.getDueFlashcards)
   const getDueWrongAnswers = useStore((s) => s.getDueWrongAnswers)
   const getDisplayStreak = useStore((s) => s.getDisplayStreak)
-  const { welcomeDismissed } = useGuidance()
 
   const isEmpty = notes.length === 0 && flashcards.length === 0 && wrongAnswers.length === 0 && graphNodes.length === 0
 
@@ -105,20 +101,7 @@ export default memo(function Dashboard() {
       )}
 
       {/* ── First Run Guide ── */}
-      {isEmpty && (
-        welcomeDismissed && !reshowGuide ? (
-          <div className="text-center py-4 mb-6 bg-gray-50 rounded-xl border border-gray-200">
-            <p className="text-sm text-gray-500">
-              不知道从哪里开始？
-              <button onClick={() => setReshowGuide(true)} className="text-primary hover:underline font-medium ml-1">
-                查看使用说明
-              </button>
-            </p>
-          </div>
-        ) : (
-          <FirstRunGuide />
-        )
-      )}
+      {isEmpty && <FirstRunGuide />}
 
       {/* ── Main Action Card ── */}
       {!isEmpty && action && (

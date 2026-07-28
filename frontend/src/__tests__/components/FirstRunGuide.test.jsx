@@ -1,39 +1,17 @@
 /**
  * FirstRunGuide — 新用户引导组件测试
  *
- * 覆盖：完整引导渲染、三步展示、三个按钮路由、稍后再说、
- * NextStepBanner 两种类型、无效类型/缺失 ID、onDismiss 调用
+ * 覆盖：完整引导渲染、三步展示、两个主要按钮、手动录入文字链接
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
+
+vi.mock('@phosphor-icons/react', () => ({
+  X: () => null,
+}))
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import FirstRunGuide from '../../components/onboarding/FirstRunGuide.jsx'
 import NextStepBanner from '../../components/guidance/NextStepBanner.jsx'
-
-// Mock useGuidance
-const mockDismissWelcome = vi.fn()
-vi.mock('../../hooks/useGuidance.js', () => ({
-  default: () => ({
-    welcomeDismissed: false,
-    dismissWelcome: mockDismissWelcome,
-    completeMilestone: vi.fn(),
-    isMilestoneComplete: vi.fn(() => false),
-  }),
-}))
-
-vi.mock('../../utils/applePress.js', () => ({
-  useApplePress: () => ({ handlers: {}, style: {} }),
-  default: () => ({ handlers: {}, style: {} }),
-}))
-
-vi.mock('@phosphor-icons/react', () => ({
-  X: () => null,
-  Lightbulb: () => null,
-}))
-
-beforeEach(() => {
-  mockDismissWelcome.mockClear()
-})
 
 function renderGuide() {
   return render(
@@ -49,46 +27,37 @@ describe('FirstRunGuide', () => {
   it('渲染引导标题和说明', () => {
     renderGuide()
     expect(screen.getByText('先从一份真实学习内容开始')).toBeTruthy()
-    expect(screen.getByText(/录入一道错题或一篇笔记/)).toBeTruthy()
+    expect(screen.getByText(/录入一道错题或一条笔记/)).toBeTruthy()
   })
 
-  it('渲染三个引导步骤', () => {
+  it('渲染三步说明', () => {
     renderGuide()
-    expect(screen.getByText('收集内容')).toBeTruthy()
-    expect(screen.getByText('关联知识点')).toBeTruthy()
-    expect(screen.getByText('按计划复习')).toBeTruthy()
+    expect(screen.getByText('1')).toBeTruthy()
+    expect(screen.getByText('2')).toBeTruthy()
+    expect(screen.getByText('3')).toBeTruthy()
+    expect(screen.getByText('录入内容')).toBeTruthy()
+    expect(screen.getByText('系统整理')).toBeTruthy()
+    expect(screen.getByText('每天复习')).toBeTruthy()
   })
 
-  it('主按钮渲染且可点击', () => {
+  it('主按钮「拍一道错题」渲染为 primary 样式', () => {
     renderGuide()
-    const btn = screen.getByText('拍照录入错题')
+    const btn = screen.getByText('拍一道错题')
     expect(btn.tagName).toBe('BUTTON')
     expect(btn.className).toContain('bg-primary')
   })
 
-  it('次按钮渲染且样式正确', () => {
+  it('次按钮「写一条知识」渲染', () => {
     renderGuide()
-    const btn = screen.getByText('手动录入错题')
+    const btn = screen.getByText('写一条知识')
     expect(btn.tagName).toBe('BUTTON')
     expect(btn.className).toContain('border')
   })
 
-  it('文本按钮渲染', () => {
+  it('文字链接「没有图片？手动录入错题」渲染', () => {
     renderGuide()
-    const btn = screen.getByText('创建一篇笔记')
+    const btn = screen.getByText('没有图片？手动录入错题')
     expect(btn.tagName).toBe('BUTTON')
-  })
-
-  it('稍后再说 调用 dismissWelcome', () => {
-    renderGuide()
-    fireEvent.click(screen.getByText('稍后再说'))
-    expect(mockDismissWelcome).toHaveBeenCalledTimes(1)
-  })
-
-  it('主次按钮样式层级正确', () => {
-    renderGuide()
-    expect(screen.getByText('拍照录入错题').className).toContain('bg-primary')
-    expect(screen.getByText('手动录入错题').className).toContain('border')
   })
 })
 
