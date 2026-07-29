@@ -96,6 +96,7 @@ describe('pathSlice — ZPD Path Generation', () => {
 
   beforeEach(() => {
     store = createTestStore()
+    store.getState().loadDemoKnowledge()
   })
 
   it('should generate ZPD recommendations', async () => {
@@ -152,6 +153,7 @@ describe('pathSlice — DAG Migration', () => {
 
   beforeEach(() => {
     store = createTestStore()
+    store.getState().loadDemoKnowledge()
   })
 
   it('should migrate graph links to DAG', () => {
@@ -177,6 +179,7 @@ describe('pathSlice — Node Dependencies', () => {
 
   beforeEach(() => {
     store = createTestStore()
+    store.getState().loadDemoKnowledge()
   })
 
   it('should add a node dependency', () => {
@@ -225,6 +228,7 @@ describe('pathSlice — Collaboration', () => {
 
   beforeEach(() => {
     store = createTestStore()
+    store.getState().loadDemoKnowledge()
   })
 
   it('should get node difficulty level', () => {
