@@ -8,7 +8,7 @@ import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js
 import { db } from '../../db/db.js'
 import { fsrsSchedule, getFSRSStatus } from '../../utils/fsrs.js'
 import { generateId } from '../../utils/id.js'
-import { deriveWrongAnswerStatus, transitionWrongAnswerStatus, TRANSITION_EVENTS } from '../../domain/wrongAnswerStatus.js'
+import { deriveWrongAnswerStatus, transitionWrongAnswerStatus, TRANSITION_EVENTS, MASTERY_CONSECUTIVE_THRESHOLD } from '../../domain/wrongAnswerStatus.js'
 
 export const createWrongAnswerSlice = (set, get) => ({
   // ==================== State ====================
@@ -147,6 +147,96 @@ export const createWrongAnswerSlice = (set, get) => ({
       correctCount: newCorrectCount,
     })
     return attempt
+  },
+
+  /** 提交错题复测结果（Review 会话专用入口，统一再次/困难/良好评级） */
+  submitWrongAnswerReview: ({ wrongAnswerId, answerText, rating, reviewedAt, sessionId, itemId }) => {
+    if (!wrongAnswerId || !answerText?.trim() || !['again', 'hard', 'good'].includes(rating)) {
+      return { success: false, error: '参数校验失败：需要有效 wrongAnswerId、answerText、rating' }
+    }
+    const list = get().wrongAnswers
+    const idx = list.findIndex(w => w.id === wrongAnswerId)
+    if (idx === -1) return { success: false, error: '错题未找到' }
+    const wa = list[idx]
+    const status = deriveWrongAnswerStatus(wa)
+    if (status !== 'corrected' && status !== 'reviewing') {
+      return { success: false, error: `当前状态 ${status} 不允许复习` }
+    }
+
+    // 去重：同一 sessionId + itemId 不得重复写日志
+    const log = get().wrongAnswerReviewLog || []
+    const existingLog = log.find(l => l.sessionId === sessionId && l.itemId === itemId)
+    if (existingLog) return { success: false, error: '该题目在本轮已提交，不可重复' }
+
+    const now = new Date().toISOString()
+    const prevConsec = wa.consecutiveCorrect ?? 0
+
+    // rating 规则
+    let nextConsec = prevConsec
+    let nextReviewDate
+    let graduated = wa.graduated ?? false
+    let mastered = wa.mastered ?? false
+
+    if (rating === 'again') {
+      nextConsec = 0
+      graduated = false
+      mastered = false
+      nextReviewDate = fsrsSchedule({ correct: false })
+    } else if (rating === 'hard') {
+      nextConsec = prevConsec + 0 // hard 不增加连续答对
+      graduated = false
+      mastered = false
+      nextReviewDate = fsrsSchedule({ correct: true, intervalMultiplier: 0.5 })
+    } else if (rating === 'good') {
+      nextConsec = prevConsec + 1
+      if (nextConsec >= MASTERY_CONSECUTIVE_THRESHOLD) {
+        graduated = true
+        mastered = true
+        nextReviewDate = null
+      } else {
+        graduated = false
+        mastered = false
+        nextReviewDate = fsrsSchedule({ correct: true })
+      }
+    }
+
+    // 写入日志
+    const logEntry = {
+      id: generateId(),
+      wrongAnswerId,
+      sessionId,
+      itemId,
+      answerText: answerText.trim(),
+      rating,
+      reviewedAt: reviewedAt || now,
+      previousStatus: status,
+      nextStatus: mastered ? 'mastered' : 'reviewing',
+      nextReviewDate,
+    }
+
+    const updatedWA = {
+      ...wa,
+      consecutiveCorrect: nextConsec,
+      graduated,
+      mastered,
+      masteredAt: mastered ? now : (wa.masteredAt || null),
+      nextReviewDate,
+      lastAttemptAt: now,
+      updatedAt: now,
+      reviewCount: (wa.reviewCount || 0) + 1,
+    }
+    updatedWA.status = deriveWrongAnswerStatus(updatedWA)
+
+    const updatedList = [...list]
+    updatedList[idx] = updatedWA
+    const updatedLog = [...log, logEntry]
+
+    set({ wrongAnswers: updatedList, wrongAnswerReviewLog: updatedLog })
+    saveDataSync(STORAGE_KEYS.WRONG_ANSWERS, updatedList)
+    saveDataSync('smartstudy_wrong_answer_review_log', updatedLog)
+    db.wrongAnswers.put(updatedWA).catch(err => console.warn('[DB] wrongAnswers.put 失败:', err))
+
+    return { success: true, item: updatedWA, logEntry }
   },
 
   /** 设置掌握状态 */

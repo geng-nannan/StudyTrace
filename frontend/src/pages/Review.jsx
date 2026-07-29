@@ -29,6 +29,7 @@ export default function Review() {
   const studyTasks = useStore((s) => s.studyTasks || [])
   const exams = useStore((s) => s.exams)
   const processReview = useStore((s) => s.processReview)
+  const submitWrongAnswerReview = useStore((s) => s.submitWrongAnswerReview)
 
   // URL params
   const urlType = searchParams.get('type')
@@ -110,6 +111,11 @@ export default function Review() {
 
   // ── Handlers ──
 
+  // ── Wrong answer review state ──
+  const [waAnswer, setWaAnswer] = useState('')
+  const [waSubmitting, setWaSubmitting] = useState(false)
+  const [waError, setWaError] = useState(null)
+
   const handleRate = useCallback((rating) => {
     if (!currentItem || currentItem.sourceType !== 'flashcard') return
     const card = flashcards.find(c => c.id === currentItem.sourceId)
@@ -118,6 +124,28 @@ export default function Review() {
     setSession(prev => completeItem(prev, currentItem.id))
     setShowAnswer(false)
   }, [currentItem, flashcards, processReview])
+
+  const handleWAReview = useCallback(async (rating) => {
+    if (!currentItem || currentItem.sourceType !== 'wrongAnswer') return
+    if (!waAnswer.trim()) { setWaError('请先输入你的答案'); return }
+    setWaSubmitting(true)
+    setWaError(null)
+    const result = submitWrongAnswerReview({
+      wrongAnswerId: currentItem.sourceId,
+      answerText: waAnswer,
+      rating,
+      reviewedAt: new Date().toISOString(),
+      sessionId: session?.sessionId,
+      itemId: currentItem.id,
+    })
+    if (result.success) {
+      setWaAnswer('')
+      setSession(prev => completeItem(prev, currentItem.id))
+    } else {
+      setWaError(result.error || '提交失败，请重试')
+    }
+    setWaSubmitting(false)
+  }, [currentItem, waAnswer, session, submitWrongAnswerReview])
 
   const handlePause = useCallback(() => {
     navigate('/dashboard')
@@ -182,21 +210,42 @@ export default function Review() {
     )
   }
 
-  // Wrong answer → redirect with session context
+  // Wrong answer → inline review form with answer + rating
   if (currentItem.sourceType === 'wrongAnswer') {
+    const wa = wrongAnswers.find(w => w.id === currentItem.sourceId)
     return (
-      <div className="p-8 max-w-xl mx-auto text-center">
-        <div className="bg-white rounded-2xl border border-gray-200 p-8">
-          <p className="text-4xl mb-3">📝</p>
-          <h2 className="text-lg font-bold text-gray-800 mb-2">需要完成错题订正</h2>
-          <p className="text-sm text-gray-500 mb-6">这道错题需要你完成真实的重做和订正流程。</p>
-          <p className="text-xs text-gray-400 mb-6">{currentItem.title}</p>
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <button
-              onClick={() => navigate(`/wrong-answers/${currentItem.sourceId}?mode=retest&sessionId=${session.sessionId}&itemId=${currentItem.id}&returnTo=/review`)}
-              className="px-5 py-2.5 bg-primary text-white rounded-xl font-medium hover:bg-primary/90 transition-colors">
-              开始重做
+      <div className="p-8 max-w-xl mx-auto">
+        <div className="bg-white rounded-2xl border border-gray-200 p-6">
+          <p className="text-sm text-gray-400 mb-1">错题订正</p>
+          <p className="text-base font-semibold text-gray-800 mb-4">{wa?.questionText || currentItem.title}</p>
+          {wa?.correctAnswer && (
+            <div className="mb-4 p-3 bg-green-50 rounded-lg border border-green-200">
+              <p className="text-xs text-gray-500 mb-1">正确答案</p>
+              <p className="text-sm text-green-800">{wa.correctAnswer}</p>
+            </div>
+          )}
+          <textarea value={waAnswer} onChange={e => setWaAnswer(e.target.value)}
+            placeholder="写下你的答案..."
+            rows={3}
+            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none mb-4"
+          />
+          {waError && <p className="text-xs text-red-500 mb-3">{waError}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => handleWAReview('again')} disabled={waSubmitting}
+              className="flex-1 px-4 py-2.5 bg-red-500 text-white rounded-lg text-sm font-medium hover:bg-red-600 transition-colors disabled:opacity-50">
+              再来一次
             </button>
+            <button onClick={() => handleWAReview('hard')} disabled={waSubmitting}
+              className="flex-1 px-4 py-2.5 bg-amber-500 text-white rounded-lg text-sm font-medium hover:bg-amber-600 transition-colors disabled:opacity-50">
+              有点难
+            </button>
+            <button onClick={() => handleWAReview('good')} disabled={waSubmitting}
+              className="flex-1 px-4 py-2.5 bg-green-500 text-white rounded-lg text-sm font-medium hover:bg-green-600 transition-colors disabled:opacity-50">
+              掌握了
+            </button>
+          </div>
+          <div className="mt-3 text-center">
+            <button onClick={handlePause} className="text-xs text-gray-400 hover:text-gray-600">暂停</button>
           </div>
         </div>
       </div>
