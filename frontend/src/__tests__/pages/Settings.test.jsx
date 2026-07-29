@@ -122,4 +122,20 @@ describe('Settings 页面', () => {
     expect(screen.queryByText(/复习算法/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/BKT|贝叶斯|知识点掌握追踪/i)).not.toBeInTheDocument()
   })
+
+  it('数据备份页不含每日番茄钟次数和复习算法', () => {
+    renderSettings()
+    fireEvent.click(screen.getByText('数据备份与恢复'))
+    expect(screen.getByText('📊 数据概览')).toBeInTheDocument()
+    expect(screen.queryByText('每日番茄钟次数')).not.toBeInTheDocument()
+    expect(screen.queryByText(/复习算法/i)).not.toBeInTheDocument()
+  })
+
+  it('高级设置页包含每日目标', () => {
+    const { container } = renderSettings()
+    fireEvent.click(screen.getByText('高级设置'))
+    expect(screen.getByText('🎯 每日目标')).toBeInTheDocument()
+    // 高级设置内的每日目标包含各项目标条目
+    expect(container.textContent).toMatch(/每日番茄钟次数/)
+  })
 })

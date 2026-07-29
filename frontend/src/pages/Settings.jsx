@@ -679,9 +679,6 @@ function DataSettings() {
         )}
       </SettingCard>
 
-      {/* 高级设置 */}
-      <AdvancedSettings />
-
       {/* v7 知识模型迁移 */}
       <MigrationCard />
 
