@@ -802,7 +802,7 @@ ${gapContext}
       },
     ]
 
-    const content = await callDeepSeekWithDedupe(messages, normalizeRequestOptions("generate-exam"))
+    const content = await callDeepSeekWithDedupe(messages, normalizeRequestOptions("feynman-review"))
     const jsonMatch = content.match(/\{[\s\S]*\}/)
     if (!jsonMatch) throw new Error('AI 返回格式错误')
 
@@ -1016,7 +1016,7 @@ router.post('/ai/generate-exam', async (req, res) => {
       { role: 'user', content: `${userPrompt}\n\n请生成 ${count} 道题目。` },
     ]
 
-    const content = await callDeepSeekWithDedupe(messages, normalizeRequestOptions("feynman-review"))
+    const content = await callDeepSeekWithDedupe(messages, normalizeRequestOptions("generate-exam"))
 
     // 解析 JSON 响应
     let parsed
@@ -1104,7 +1104,7 @@ router.post('/ai/grade-exam', async (req, res) => {
       { role: 'user', content: userPrompt },
     ]
 
-    const content = await callDeepSeekWithDedupe(messages, normalizeRequestOptions("feynman-review"))
+    const content = await callDeepSeekWithDedupe(messages, normalizeRequestOptions("grade-exam"))
 
     // 解析 JSON 响应
     let parsed

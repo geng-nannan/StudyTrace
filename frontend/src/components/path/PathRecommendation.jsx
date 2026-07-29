@@ -2,16 +2,11 @@
  * PathRecommendation — Recommendation card for a learning path node
  */
 import { memo } from 'react'
-import { useNavigate } from 'react-router-dom'
 
 function PathRecommendation({ recommendation, onStartLearning }) {
-  const navigate = useNavigate()
-
   const handleStart = () => {
     if (onStartLearning) {
       onStartLearning(recommendation.nodeId)
-    } else {
-      navigate('/focus-center')
     }
   }
 

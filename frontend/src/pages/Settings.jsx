@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react'
+import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { useStore } from '../store/useStore.js'
 import { useNavigate } from 'react-router-dom'
 import { useApplePress } from '../utils/applePress.js'
@@ -211,32 +211,25 @@ function AiSettings() {
   )
 }
 
-// ----- 通用设置 -----
-function GeneralSettings() {
-  const theme = useStore(s => s.theme)
-  const setTheme = useStore(s => s.setTheme)
-  const themeFollowSystem = useStore(s => s.themeFollowSystem)
-  const setThemeFollowSystem = useStore(s => s.setThemeFollowSystem)
-  const fontSize = useStore(s => s.fontSize)
-  const setFontSize = useStore(s => s.setFontSize)
-  const autoSaveInterval = useStore(s => s.autoSaveInterval)
-  const setAutoSaveInterval = useStore(s => s.setAutoSaveInterval)
+// ----- 通知设置 -----
+function NotificationSettings() {
   const showNotifications = useStore(s => s.showNotifications)
   const setShowNotifications = useStore(s => s.setShowNotifications)
   const toast = useToast()
+  const [permStatus, setPermStatus] = useState(
+    typeof Notification !== 'undefined' ? Notification.permission : 'unsupported'
+  )
 
-  const handleTheme = useCallback((t) => {
-    if (t === 'system') { setThemeFollowSystem(true); toast?.success('已切换为跟随系统主题') }
-    else { setThemeFollowSystem(false); setTheme(t); toast?.success(`已切换为${t === 'dark' ? '深色' : '浅色'}主题`) }
-  }, [setTheme, setThemeFollowSystem, toast])
+  useEffect(() => {
+    if ('Notification' in window) {
+      setPermStatus(Notification.permission)
+    }
+  }, [])
 
-  const handleFontSize = useCallback((s) => {
-    setFontSize(s); toast?.success(`字体大小已设为${s === 'sm' ? '小' : s === 'md' ? '中' : '大'}`)
-  }, [setFontSize, toast])
-
-  const handleNotifications = useCallback((val) => {
+  const handleToggle = useCallback((val) => {
     if (val && 'Notification' in window && Notification.permission === 'default') {
       Notification.requestPermission().then(perm => {
+        setPermStatus(perm)
         setShowNotifications(perm === 'granted')
         if (perm === 'granted') toast?.success('浏览器通知已开启')
         else toast?.error('通知权限被拒绝，请在浏览器设置中手动开启')
@@ -247,79 +240,33 @@ function GeneralSettings() {
     }
   }, [setShowNotifications, toast])
 
+  const statusMap = {
+    granted: { label: '已授权', color: 'text-green-600 bg-green-50 border-green-200' },
+    denied: { label: '已拒绝', color: 'text-red-600 bg-red-50 border-red-200' },
+    default: { label: '未设置', color: 'text-gray-500 bg-gray-50 border-gray-200' },
+    unsupported: { label: '不支持', color: 'text-gray-400 bg-gray-50 border-gray-200' },
+  }
+  const s = statusMap[permStatus] || statusMap.unsupported
+
   return (
     <div className="space-y-6">
-      {/* 主题 */}
-      <SettingCard title="外观主题" desc="选择界面显示模式">
-        <div className="flex gap-2">
-          {['light', 'dark', 'system'].map(t => (
-            <button key={t} onClick={() => handleTheme(t)}
-            className={`flex-1 px-4 py-3 rounded-xl text-sm font-medium transition-all ${
-              (t === 'system' ? themeFollowSystem : !themeFollowSystem && theme === t)
-                ? 'bg-primary text-white shadow-lg shadow-primary/25'
-                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-            }`}>
-              {t === 'light' ? '☀️ 浅色' : t === 'dark' ? '🌙 深色' : '🖥️ 跟随系统'}
-            </button>
-          ))}
+      <SettingCard title="🔔 学习提醒" desc="在侧边栏显示关键学习提醒">
+        <Toggle checked={showNotifications} onChange={handleToggle} />
+      </SettingCard>
+
+      <SettingCard title="通知权限" desc="浏览器通知权限状态">
+        <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium ${s.color}`}>
+          <span className={`w-2 h-2 rounded-full ${permStatus === 'granted' ? 'bg-green-500' : permStatus === 'denied' ? 'bg-red-500' : 'bg-gray-400'}`} />
+          {s.label}
+        </span>
+      </SettingCard>
+
+      <SettingCard title="提醒设置" desc="何时收到学习提醒">
+        <div className="space-y-2 text-sm text-gray-600">
+          <p>• 上午未学习时提醒开始学习</p>
+          <p>• 下午提醒完成今日目标</p>
+          <p>• 仅在工作时段提醒（9:00–21:00）</p>
         </div>
-      </SettingCard>
-
-      {/* 字体大小 */}
-      <SettingCard title="字体大小" desc="调整界面文字大小">
-        <div className="flex gap-2">
-          {[
-            { id: 'sm', label: '小', preview: 'text-sm' },
-            { id: 'md', label: '中', preview: 'text-base' },
-            { id: 'lg', label: '大', preview: 'text-lg' },
-          ].map(f => (
-            <button key={f.id} onClick={() => handleFontSize(f.id)}
-              className={`flex-1 px-4 py-3 rounded-xl transition-all ${
-                fontSize === f.id
-                  ? 'bg-primary text-white shadow-lg shadow-primary/25'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-              }`}>
-              <span className={`block font-medium ${f.preview}`}>Aa</span>
-              <span className="block text-xs mt-0.5 opacity-75">{f.label}</span>
-            </button>
-          ))}
-        </div>
-      </SettingCard>
-
-      {/* 笔记自动保存 */}
-      <SettingCard title="笔记自动保存" desc="编辑笔记时的自动保存间隔">
-        <div className="flex items-center gap-3">
-          <input type="range" min="1" max="30" value={autoSaveInterval}
-            onChange={e => { setAutoSaveInterval(Number(e.target.value)); toast?.success(`自动保存间隔已设为 ${e.target.value} 秒`) }}
-            className="flex-1 accent-primary" />
-          <span className="text-sm font-medium text-gray-700 w-16 text-right">{autoSaveInterval} 秒</span>
-        </div>
-      </SettingCard>
-
-      {/* 通知 */}
-      <SettingCard title="学习提醒" desc="在侧边栏显示关键学习提醒">
-        <Toggle checked={showNotifications} onChange={handleNotifications} />
-      </SettingCard>
-
-      {/* Obsidian vault 路径 */}
-      <ObsidianVaultSetting />
-
-      {/* 应用信息 */}
-      <SettingCard title="关于" desc="StudyTrace 学习管理工具">
-        <div className="space-y-2 text-sm text-gray-500">
-          <div className="flex justify-between"><span>版本</span><span className="text-gray-700 font-medium">1.1.0</span></div>
-          <div className="flex justify-between"><span>技术栈</span><span className="text-gray-700">React + Tailwind + D3</span></div>
-          <div className="flex justify-between"><span>数据存储</span><span className="text-gray-700">本地浏览器</span></div>
-        </div>
-      </SettingCard>
-
-      {/* 重置默认值 */}
-      <SettingCard title="恢复默认设置" desc="将所有通用设置恢复为默认值">
-        <ResetDefaultsButton onReset={() => {
-          setThemeFollowSystem(false); setTheme('light'); setFontSize('md');
-          setAutoSaveInterval(5); setShowNotifications(true);
-          toast?.success('已恢复默认通用设置')
-        }} />
       </SettingCard>
     </div>
   )
@@ -438,126 +385,15 @@ function ObsidianVaultSetting() {
 }
 
 // ----- 学习设置 -----
-function LearningSettings() {
-  const goals = useStore(s => s.dailyGoals)
-  const setDailyGoals = useStore(s => s.setDailyGoals)
-  const toast = useToast()
-
-  const goalItems = [
-    { key: 'reviewTarget', label: '每日复习卡片数', icon: '🗂️', min: 1, max: 200 },
-    { key: 'pomodoroTarget', label: '每日番茄钟次数', icon: '🍅', min: 1, max: 20 },
-    { key: 'noteTarget', label: '每日新增笔记数', icon: '📝', min: 1, max: 50 },
-    { key: 'newCardsTarget', label: '每日新建闪卡数', icon: '🃏', min: 1, max: 100 },
-  ]
-
-  // 今日进度
-  const progress = useStore(s => s.getTodayGoalProgress())
-  const studyMinutes = useStore(s => s.getTodayStudyMinutes())
-  const [showAdvanced, setShowAdvanced] = useState(false)
-  const reviewAlgorithm = useStore(s => s.reviewAlgorithm || 'fsrs')
-  const setReviewAlgorithm = useStore(s => s.setReviewAlgorithm)
-  const interleaved = useStore(s => s.interleaved)
-  const setInterleaved = useStore(s => s.setInterleaved)
-  const showPreStudy = useStore(s => s.showPreStudy)
-  const setShowPreStudy = useStore(s => s.setShowPreStudy)
-  const enableBkt = useStore(s => s.enableBkt)
-  const setEnableBkt = useStore(s => s.setEnableBkt)
-
-  return (
-    <div className="space-y-6">
-      {goalItems.map(item => (
-        <SettingCard key={item.key} title={item.label} desc={`设置每日目标（当前：${goals[item.key]}）`}>
-          <div className="flex items-center gap-3">
-            <span className="text-lg">{item.icon}</span>
-            <input type="range" min={item.min} max={item.max} value={goals[item.key]}
-              onChange={e => { setDailyGoals({ [item.key]: Number(e.target.value) }); toast?.success(`${item.label}已更新`) }}
-              className="flex-1 accent-primary" />
-            <span className="text-sm font-medium text-gray-700 w-12 text-right">{goals[item.key]}</span>
-          </div>
-        </SettingCard>
-      ))}
-
-      {/* 今日进度概览 */}
-      <div className="p-5 bg-gradient-to-br from-primary/5 to-primary/10 rounded-2xl border border-primary/10">
-        <h4 className="text-sm font-semibold text-gray-700 mb-3">📊 今日进度概览</h4>
-        <div className="grid grid-cols-2 gap-3">
-          {[
-            { label: '复习', current: progress.review.current, target: progress.review.target },
-            { label: '番茄钟', current: progress.pomodoro.current, target: progress.pomodoro.target },
-            { label: '笔记', current: progress.note.current, target: progress.note.target },
-            { label: '新闪卡', current: progress.newCards.current, target: progress.newCards.target },
-          ].map((p, i) => (
-            <div key={i} className="bg-white/80 rounded-xl p-3">
-              <div className="text-xs text-gray-500 mb-1">{p.label}</div>
-              <div className="flex items-baseline gap-1">
-                <span className={`text-lg font-bold ${p.current >= p.target ? 'text-green-500' : 'text-gray-700'}`}>{p.current}</span>
-                <span className="text-xs text-gray-400">/ {p.target}</span>
-              </div>
-              <div className="mt-1.5 h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                <div className={`h-full rounded-full transition-all ${p.current >= p.target ? 'bg-green-400' : 'bg-primary'}`}
-                  style={{ width: `${Math.min(100, Math.round((p.current / Math.max(p.target, 1)) * 100))}%` }} />
-              </div>
-            </div>
-          ))}
-        </div>
-        {studyMinutes > 0 && (
-          <div className="mt-3 text-xs text-gray-500 flex items-center gap-2">
-            <span>⏱️</span>
-            <span>今日已学习 <strong className="text-gray-700">{studyMinutes}</strong> 分钟</span>
-          </div>
-        )}
-      </div>
-
-      {/* 高级设置 */}
-      <SettingCard title="🔬 高级" desc="复习算法与学习模式（默认即可，非必要时无需调整）">
-        <button
-          onClick={() => setShowAdvanced(!showAdvanced)}
-          className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 transition-colors"
-        >
-          <span className={`text-xs transition-transform ${showAdvanced ? 'rotate-90' : ''}`}>▶</span>
-          {showAdvanced ? '收起高级设置' : '展开高级设置'}
-        </button>
-        {showAdvanced && (
-          <div className="mt-4 space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-gray-500 mb-1">复习算法</label>
-              <select value={reviewAlgorithm} onChange={e => setReviewAlgorithm(e.target.value)}
-                className="w-full px-4 py-2 border border-gray-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary/40">
-                <option value="fsrs">智能复习安排（推荐）</option>
-                <option value="sm2">SM-2 经典算法</option>
-                <option value="simple">固定间隔</option>
-              </select>
-            </div>
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-700">交错复习</p>
-                <p className="text-xs text-gray-400">混合不同知识点复习</p>
-              </div>
-              <Toggle checked={interleaved} onChange={() => setInterleaved(!interleaved)} />
-            </div>
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-700">学习前预判</p>
-                <p className="text-xs text-gray-400">复习前评估熟悉程度</p>
-              </div>
-              <Toggle checked={showPreStudy} onChange={() => setShowPreStudy(!showPreStudy)} />
-            </div>
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-700">知识点掌握追踪</p>
-                <p className="text-xs text-gray-400">基于贝叶斯模型评估掌握度</p>
-              </div>
-              <Toggle checked={enableBkt} onChange={() => setEnableBkt(!enableBkt)} />
-            </div>
-          </div>
-        )}
-      </SettingCard>
-    </div>
-  )
-}
 
 // ----- 图谱设置 -----
 function AppearanceSettings() {
+  const theme = useStore(s => s.theme)
+  const setTheme = useStore(s => s.setTheme)
+  const themeFollowSystem = useStore(s => s.themeFollowSystem)
+  const setThemeFollowSystem = useStore(s => s.setThemeFollowSystem)
+  const fontSize = useStore(s => s.fontSize)
+  const setFontSize = useStore(s => s.setFontSize)
   const nodeShape = useStore(s => s.nodeShape)
   const setNodeShape = useStore(s => s.setNodeShape)
   const labelPosition = useStore(s => s.labelPosition)
@@ -576,8 +412,54 @@ function AppearanceSettings() {
   const setForceParams = useStore(s => s.setForceParams)
   const toast = useToast()
 
+  const handleTheme = useCallback((t) => {
+    if (t === 'system') { setThemeFollowSystem(true); toast?.success('已切换为跟随系统主题') }
+    else { setThemeFollowSystem(false); setTheme(t); toast?.success(`已切换为${t === 'dark' ? '深色' : '浅色'}主题`) }
+  }, [setTheme, setThemeFollowSystem, toast])
+
+  const handleFontSize = useCallback((s) => {
+    setFontSize(s); toast?.success(`字体大小已设为${s === 'sm' ? '小' : s === 'md' ? '中' : '大'}`)
+  }, [setFontSize, toast])
+
   return (
     <div className="space-y-6">
+      {/* 外观主题 */}
+      <SettingCard title="外观主题" desc="选择界面显示模式">
+        <div className="flex gap-2">
+          {['light', 'dark', 'system'].map(t => (
+            <button key={t} onClick={() => handleTheme(t)}
+            className={`flex-1 px-4 py-3 rounded-xl text-sm font-medium transition-all ${
+              (t === 'system' ? themeFollowSystem : !themeFollowSystem && theme === t)
+                ? 'bg-primary text-white shadow-lg shadow-primary/25'
+                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+            }`}>
+              {t === 'light' ? '☀️ 浅色' : t === 'dark' ? '🌙 深色' : '🖥️ 跟随系统'}
+            </button>
+          ))}
+        </div>
+      </SettingCard>
+
+      {/* 字体大小 */}
+      <SettingCard title="字体大小" desc="调整界面文字大小">
+        <div className="flex gap-2">
+          {[
+            { id: 'sm', label: '小', preview: 'text-sm' },
+            { id: 'md', label: '中', preview: 'text-base' },
+            { id: 'lg', label: '大', preview: 'text-lg' },
+          ].map(f => (
+            <button key={f.id} onClick={() => handleFontSize(f.id)}
+              className={`flex-1 px-4 py-3 rounded-xl transition-all ${
+                fontSize === f.id
+                  ? 'bg-primary text-white shadow-lg shadow-primary/25'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              }`}>
+              <span className={`block font-medium ${f.preview}`}>Aa</span>
+              <span className="block text-xs mt-0.5 opacity-75">{f.label}</span>
+            </button>
+          ))}
+        </div>
+      </SettingCard>
+
       {/* 节点形状 */}
       <SettingCard title="节点形状" desc="知识图谱中节点的显示样式">
         <div className="flex gap-2 flex-wrap">
@@ -854,6 +736,11 @@ function AdvancedSettings() {
   const [showAdvanced, setShowAdvanced] = useState(false)
   const toast = useToast()
 
+  // Daily goals
+  const goals = useStore(s => s.dailyGoals)
+  const setDailyGoals = useStore(s => s.setDailyGoals)
+  const studyMinutes = useStore(s => s.getTodayStudyMinutes?.() || 0)
+
   // Algorithm
   const reviewAlgorithm = useStore(s => s.reviewAlgorithm || 'fsrs')
   const setReviewAlgorithm = useStore(s => s.setReviewAlgorithm)
@@ -864,6 +751,10 @@ function AdvancedSettings() {
   const aiConfig = useStore(s => s.aiConfig)
   const setAiConfig = useStore(s => s.setAiConfig)
   const [aiDraft, setAiDraft] = useState(aiConfig)
+
+  // Auto save
+  const autoSaveInterval = useStore(s => s.autoSaveInterval)
+  const setAutoSaveInterval = useStore(s => s.setAutoSaveInterval)
 
   // Storage
   const notesCount = useStore(s => s.notes.length || 0)
@@ -879,86 +770,153 @@ function AdvancedSettings() {
     return (notesCount * 2 + flashcardsCount * 1.5 + wrongAnswersCount * 3).toFixed(1)
   }, [notesCount, flashcardsCount, wrongAnswersCount])
 
+  const goalItems = [
+    { key: 'reviewTarget', label: '每日复习卡片数', icon: '🗂️', min: 1, max: 200 },
+    { key: 'pomodoroTarget', label: '每日番茄钟次数', icon: '🍅', min: 1, max: 20 },
+    { key: 'noteTarget', label: '每日新增笔记数', icon: '📝', min: 1, max: 50 },
+    { key: 'newCardsTarget', label: '每日新建闪卡数', icon: '🃏', min: 1, max: 100 },
+  ]
+
   return (
-    <SettingCard title="🔬 高级设置" desc="复习算法、AI 服务等技术配置（默认即可）">
-      <button
-        onClick={() => setShowAdvanced(!showAdvanced)}
-        className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 transition-colors"
-      >
-        <span className={`text-xs transition-transform ${showAdvanced ? 'rotate-90' : ''}`}>▶</span>
-        {showAdvanced ? '收起高级设置' : '展开高级设置'}
-      </button>
-      {showAdvanced && (
-        <div className="mt-4 space-y-5">
-          {/* 复习算法 */}
-          <div>
-            <p className="text-sm font-medium text-gray-700 mb-1">复习算法</p>
-            <p className="text-xs text-gray-400 mb-2">选择复习排期算法</p>
-            <select value={reviewAlgorithm} onChange={e => setReviewAlgorithm(e.target.value)}
-              className="w-full px-4 py-2 border border-gray-200 rounded-xl text-sm bg-white">
-              <option value="fsrs">智能复习安排（推荐）</option>
-              <option value="sm2">SM-2 经典算法</option>
-              <option value="simple">固定间隔</option>
-            </select>
-            <div className="flex items-center justify-between mt-3">
-              <span className="text-sm text-gray-600">交错复习</span>
-              <Toggle checked={interleaved} onChange={() => setInterleaved(!interleaved)} />
+    <div className="space-y-6">
+      {/* 每日目标 */}
+      <SettingCard title="🎯 每日目标" desc="番茄钟、每日复习、笔记和闪卡目标">
+        {goalItems.map(item => (
+          <div key={item.key} className="mb-4">
+            <div className="flex items-center gap-3">
+              <span className="text-lg">{item.icon}</span>
+              <span className="text-sm text-gray-600 w-28">{item.label}</span>
+              <input type="range" min={item.min} max={item.max} value={goals[item.key] || 0}
+                onChange={e => { setDailyGoals({ [item.key]: Number(e.target.value) }); toast?.success(`${item.label}已更新`) }}
+                className="flex-1 accent-primary" />
+              <span className="text-sm font-medium text-gray-700 w-12 text-right">{goals[item.key] || 0}</span>
             </div>
           </div>
+        ))}
+        {studyMinutes > 0 && (
+          <div className="mt-2 text-xs text-gray-500 flex items-center gap-2">
+            <span>⏱️</span>
+            <span>今日已学习 <strong className="text-gray-700">{studyMinutes}</strong> 分钟</span>
+          </div>
+        )}
+      </SettingCard>
 
-          {/* AI 服务 */}
-          <div>
-            <p className="text-sm font-medium text-gray-700 mb-1">AI 服务</p>
-            <p className="text-xs text-gray-400 mb-2">用于闪卡生成、错题分析等功能</p>
-            <div className="space-y-2">
-              <input type="text" value={aiDraft.apiKey || ''}
-                onChange={e => setAiDraft({ ...aiDraft, apiKey: e.target.value })}
-                placeholder="API Key" className="w-full px-4 py-2 border border-gray-200 rounded-xl text-sm font-mono" />
-              <div className="flex gap-2">
-                <button onClick={handleSaveAi}
-                  className="px-4 py-2 bg-gray-100 text-gray-700 rounded-xl text-sm hover:bg-gray-200 transition-colors">
-                  保存 API 配置
-                </button>
+      <SettingCard title="🔬 高级" desc="复习算法、AI 服务等技术配置（默认即可）">
+        <button
+          onClick={() => setShowAdvanced(!showAdvanced)}
+          className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 transition-colors"
+        >
+          <span className={`text-xs transition-transform ${showAdvanced ? 'rotate-90' : ''}`}>▶</span>
+          {showAdvanced ? '收起高级设置' : '展开高级设置'}
+        </button>
+        {showAdvanced && (
+          <div className="mt-4 space-y-5">
+            {/* 复习算法 */}
+            <div>
+              <p className="text-sm font-medium text-gray-700 mb-1">复习算法</p>
+              <p className="text-xs text-gray-400 mb-2">选择复习排期算法</p>
+              <select value={reviewAlgorithm} onChange={e => setReviewAlgorithm(e.target.value)}
+                className="w-full px-4 py-2 border border-gray-200 rounded-xl text-sm bg-white">
+                <option value="fsrs">智能复习安排（推荐）</option>
+                <option value="sm2">SM-2 经典算法</option>
+                <option value="simple">固定间隔</option>
+              </select>
+              <div className="flex items-center justify-between mt-3">
+                <span className="text-sm text-gray-600">交错复习</span>
+                <Toggle checked={interleaved} onChange={() => setInterleaved(!interleaved)} />
               </div>
             </div>
-          </div>
 
-          {/* 存储容量 */}
-          <div>
-            <p className="text-sm font-medium text-gray-700 mb-1">存储容量</p>
-            <p className="text-xs text-gray-400 mb-2">当前本地存储使用情况</p>
-            <div className="space-y-1 text-sm text-gray-600">
-              <div className="flex justify-between"><span>📝 笔记</span><span>{notesCount} 篇</span></div>
-              <div className="flex justify-between"><span>🃏 闪卡</span><span>{flashcardsCount} 张</span></div>
-              <div className="flex justify-between"><span>❌ 错题</span><span>{wrongAnswersCount} 道</span></div>
-              <div className="border-t border-gray-100 pt-1 mt-1 flex justify-between font-medium">
-                <span>估计占用</span><span>{estimatedSize} KB</span>
+            {/* AI 服务 */}
+            <div>
+              <p className="text-sm font-medium text-gray-700 mb-1">AI 服务</p>
+              <p className="text-xs text-gray-400 mb-2">用于闪卡生成、错题分析等功能</p>
+              <div className="space-y-2">
+                <input type="text" value={aiDraft.apiKey || ''}
+                  onChange={e => setAiDraft({ ...aiDraft, apiKey: e.target.value })}
+                  placeholder="API Key" className="w-full px-4 py-2 border border-gray-200 rounded-xl text-sm font-mono" />
+                <div className="flex gap-2">
+                  <button onClick={handleSaveAi}
+                    className="px-4 py-2 bg-gray-100 text-gray-700 rounded-xl text-sm hover:bg-gray-200 transition-colors">
+                    保存 API 配置
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* 开发诊断 */}
-          <div>
-            <p className="text-sm font-medium text-gray-700 mb-1">开发诊断</p>
-            <p className="text-xs text-gray-400 mb-2">用于排查问题的技术信息</p>
-            <button onClick={() => {
-              console.log('[Diagnostic]', {
-                version: '2.0.0',
-                algorithm: reviewAlgorithm,
-                interleaved,
-                notesCount,
-                flashcardsCount,
-                wrongAnswersCount,
-              })
-              toast?.success('诊断信息已输出到控制台')
-            }}
-              className="px-4 py-2 bg-gray-50 text-gray-600 border border-gray-200 rounded-xl text-sm hover:bg-gray-100 transition-colors">
-              输出诊断信息到控制台
-            </button>
+            {/* 笔记自动保存 */}
+            <div>
+              <p className="text-sm font-medium text-gray-700 mb-1">笔记自动保存</p>
+              <p className="text-xs text-gray-400 mb-2">编辑笔记时的自动保存间隔</p>
+              <div className="flex items-center gap-3">
+                <input type="range" min="1" max="30" value={autoSaveInterval}
+                  onChange={e => { setAutoSaveInterval(Number(e.target.value)); toast?.success(`自动保存间隔已设为 ${e.target.value} 秒`) }}
+                  className="flex-1 accent-primary" />
+                <span className="text-sm font-medium text-gray-700 w-16 text-right">{autoSaveInterval} 秒</span>
+              </div>
+            </div>
+
+            {/* 存储容量 */}
+            <div>
+              <p className="text-sm font-medium text-gray-700 mb-1">存储容量</p>
+              <p className="text-xs text-gray-400 mb-2">当前本地存储使用情况</p>
+              <div className="space-y-1 text-sm text-gray-600">
+                <div className="flex justify-between"><span>📝 笔记</span><span>{notesCount} 篇</span></div>
+                <div className="flex justify-between"><span>🃏 闪卡</span><span>{flashcardsCount} 张</span></div>
+                <div className="flex justify-between"><span>❌ 错题</span><span>{wrongAnswersCount} 道</span></div>
+                <div className="border-t border-gray-100 pt-1 mt-1 flex justify-between font-medium">
+                  <span>估计占用</span><span>{estimatedSize} KB</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Obsidian vault 路径 */}
+            <ObsidianVaultSetting />
+
+            {/* 应用信息 */}
+            <div>
+              <p className="text-sm font-medium text-gray-700 mb-1">关于</p>
+              <p className="text-xs text-gray-400 mb-2">StudyTrace 学习管理工具</p>
+              <div className="space-y-1 text-sm text-gray-600">
+                <div className="flex justify-between"><span>版本</span><span className="font-medium">1.1.0</span></div>
+                <div className="flex justify-between"><span>技术栈</span><span>React + Tailwind + D3</span></div>
+                <div className="flex justify-between"><span>数据存储</span><span>本地浏览器</span></div>
+              </div>
+            </div>
+
+            {/* 开发诊断 */}
+            <div>
+              <p className="text-sm font-medium text-gray-700 mb-1">开发诊断</p>
+              <p className="text-xs text-gray-400 mb-2">用于排查问题的技术信息</p>
+              <button onClick={() => {
+                console.log('[Diagnostic]', {
+                  version: '2.0.0',
+                  algorithm: reviewAlgorithm,
+                  interleaved,
+                  notesCount,
+                  flashcardsCount,
+                  wrongAnswersCount,
+                })
+                toast?.success('诊断信息已输出到控制台')
+              }}
+                className="px-4 py-2 bg-gray-50 text-gray-600 border border-gray-200 rounded-xl text-sm hover:bg-gray-100 transition-colors">
+                输出诊断信息到控制台
+              </button>
+            </div>
+
+            {/* 重置默认值 */}
+            <div>
+              <p className="text-sm font-medium text-gray-700 mb-1">恢复默认设置</p>
+              <p className="text-xs text-gray-400 mb-2">将所有通用设置恢复为默认值</p>
+              <ResetDefaultsButton onReset={() => {
+                setReviewAlgorithm('fsrs'); setInterleaved(false); setAutoSaveInterval(5);
+                toast?.success('已恢复默认设置')
+              }} />
+            </div>
           </div>
-        </div>
-      )}
-    </SettingCard>
+        )}
+      </SettingCard>
+    </div>
   )
 }
 
@@ -1234,14 +1192,14 @@ function AccountSettings() {
 
 // ----- 主设置页面 -----
 export default function Settings() {
-  const [activeTab, setActiveTab] = useState('profile')
+  const [activeTab, setActiveTab] = useState('appearance')
   const tabBtn = useApplePress()
 
   const renderContent = () => {
     switch (activeTab) {
       case 'appearance': return <AppearanceSettings />
       case 'data': return <DataSettings />
-      case 'general': return <GeneralSettings />
+      case 'general': return <NotificationSettings />
       case 'advanced': return <AdvancedSettings />
       default: return null
     }

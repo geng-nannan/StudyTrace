@@ -47,8 +47,8 @@ export default function PomodoroCyclePrompt() {
     note: '/notes',
     flashcard: '/flashcards',
     review: '/review',
-    feynman: '/feynman',
-    reflection: '/reflections',
+    feynman: '/notes',
+    reflection: '/notes',
   }
 
   return (

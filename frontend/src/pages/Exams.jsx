@@ -432,9 +432,8 @@ function ExamCard({ exam, onEdit, onDelete }) {
       items.push({ label: '做模拟题/真题', icon: '📋', link: null })
     } else if (days <= 7) {
       items.push({ label: '整理知识框架到图谱', icon: '🕸️', link: '/adaptive-path' })
-      items.push({ label: '用费曼学习法攻克难点', icon: '🎓', link: '/feynman' })
       items.push({ label: '开始复习闪卡', icon: '🃏', link: '/flashcards' })
-      items.push({ label: '记录学习反思', icon: '💭', link: '/reflections' })
+      items.push({ label: '加强错题练习', icon: '📝', link: '/wrong-answers' })
     } else if (days <= 14) {
       items.push({ label: '制定复习计划', icon: '📋', link: null })
       items.push({ label: '开始整理笔记', icon: '📝', link: '/notes' })

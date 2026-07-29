@@ -262,8 +262,8 @@ export const createLearningSlice = (set, get) => ({
       note: { path: '/notes', label: '查看笔记', icon: '📝' },
       flashcard: { path: '/flashcards', label: '生成闪卡', icon: '🃏' },
       review: { path: '/review', label: '复习闪卡', icon: '📖' },
-      feynman: { path: '/feynman', label: '费曼讲解', icon: '🎓' },
-      reflection: { path: '/reflections', label: '写反思', icon: '💭' },
+      feynman: { path: '/notes', label: '费曼讲解', icon: '🎓' },
+      reflection: { path: '/analytics', label: '写反思', icon: '💭' },
     }
     for (const step of stepOrder) {
       const stepData = cycle.steps[step]

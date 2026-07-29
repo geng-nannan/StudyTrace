@@ -465,7 +465,7 @@ export default function Notes() {
     const navMap = {
       flashcard: '/flashcards',
       review: '/review',
-      reflection: '/reflections',
+      reflection: '/analytics',
     }
     if (navMap[stepName]) {
       navigate(navMap[stepName])
