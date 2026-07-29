@@ -131,4 +131,42 @@ describe('createAppSlice', () => {
     expect(useStore.getState().flashcards).toEqual([])
     expect(useStore.getState().theme).toBe('light')
   })
+
+  it('clearAllCache 后图谱必须为空', () => {
+    useStore.setState({
+      graphNodes: [{ id: '1', label: '代数' }],
+      graphLinks: [{ source: '1', target: '2' }],
+      graphNodeIdCounter: 13,
+    })
+    useStore.getState().clearAllCache()
+    expect(useStore.getState().graphNodes).toEqual([])
+    expect(useStore.getState().graphLinks).toEqual([])
+    expect(useStore.getState().graphNodeIdCounter).toBe(1)
+  })
+
+  it('importAllData 缺少图谱字段时使用空数组', () => {
+    const importData = {
+      notes: [{ id: 'n1', title: 'Imported' }],
+      // 不含 graphNodes / graphLinks / graphNodeIdCounter
+    }
+    const result = useStore.getState().importAllData(JSON.stringify(importData))
+    expect(result.success).toBe(true)
+    expect(useStore.getState().graphNodes).toEqual([])
+    expect(useStore.getState().graphLinks).toEqual([])
+    expect(useStore.getState().graphNodeIdCounter).toBe(1)
+  })
+
+  it('importAllData 保留导入的图谱数据', () => {
+    const importData = {
+      notes: [],
+      graphNodes: [{ id: '1', label: '自定义节点' }],
+      graphLinks: [{ source: '1', target: '2' }],
+      graphNodeIdCounter: 5,
+    }
+    const result = useStore.getState().importAllData(JSON.stringify(importData))
+    expect(result.success).toBe(true)
+    expect(useStore.getState().graphNodes).toHaveLength(1)
+    expect(useStore.getState().graphNodes[0].label).toBe('自定义节点')
+    expect(useStore.getState().graphNodeIdCounter).toBe(5)
+  })
 })

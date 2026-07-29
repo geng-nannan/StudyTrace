@@ -28,6 +28,7 @@ export default function AdaptivePath() {
   const [searchParams] = useSearchParams()
   const graphNodes = useStore(s => s.graphNodes)
   const graphLinks = useStore(s => s.graphLinks)
+  const loadDemoKnowledge = useStore(s => s.loadDemoKnowledge)
   const pathRecommendations = useStore(s => s.pathRecommendations)
   const pathRecommendationsLoading = useStore(s => s.pathRecommendationsLoading)
   const pathNodeStatusMap = useStore(s => s.pathNodeStatusMap)
@@ -374,6 +375,7 @@ export default function AdaptivePath() {
                   title="知识图谱"
                   description="在这里查看所有知识点及其关联。还没有知识点，录入笔记或错题后会自动生成。"
                   primaryAction={{ label: '去录入错题', onClick: () => window.location.href = '/wrong-answers?capture=scan' }}
+                  secondaryAction={{ label: '加载示例知识', onClick: () => loadDemoKnowledge() }}
                 />
               ) : (
                 <D3KnowledgeGraph

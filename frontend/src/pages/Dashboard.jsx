@@ -2,6 +2,7 @@ import { useState, useMemo, memo } from 'react'
 import { useStore } from '../store/useStore.js'
 import { useNavigate } from 'react-router-dom'
 import { buildReviewQueue } from '../services/reviewQueue.js'
+import { limitReviewItems } from '../services/reviewSession.js'
 import { resolveNextAction } from '../services/nextAction.js'
 import FirstRunGuide from '../components/onboarding/FirstRunGuide.jsx'
 import ReviewQueue from '../components/review/ReviewQueue.jsx'
@@ -40,17 +41,8 @@ export default memo(function Dashboard() {
     queueItems.filter(i => i.sourceType === 'flashcard' || i.sourceType === 'wrongAnswer'),
   [queueItems])
   const totalQueue = formalItems.length
-  const cappedQueue = useMemo(() => {
-    // 单轮最多 10 项或约 20 分钟
-    let items = [], minutes = 0
-    for (const item of formalItems) {
-      if (items.length >= 10) break
-      if (minutes + (item.estimatedMinutes || 0) > 20) break
-      items.push(item)
-      minutes += item.estimatedMinutes || 0
-    }
-    return items
-  }, [formalItems])
+  // 单轮上限与 Review 会话一致：最多 10 项或约 20 分钟
+  const cappedQueue = useMemo(() => limitReviewItems(formalItems), [formalItems])
   const totalMinutes = useMemo(() =>
     cappedQueue.reduce((sum, item) => sum + (item.estimatedMinutes || 0), 0),
   [cappedQueue])
@@ -63,6 +55,13 @@ export default memo(function Dashboard() {
       reviewQueue: queueItems,
     })
   }, [notes, wrongAnswers, flashcards, graphNodes, studyTasks, exams, queueItems, isEmpty])
+
+  // 闪卡/错题主按钮统一进入 /review；其他类型使用 resolveNextAction 给出的路由
+  const actionRoute = useMemo(() => {
+    if (!action) return '/review'
+    if (action.type === 'flashcard' || action.type === 'wrongAnswer') return '/review'
+    return action.route
+  }, [action])
 
   // Simplified progress
   const progress = useMemo(() => {
@@ -125,7 +124,7 @@ export default memo(function Dashboard() {
 
           {/* 主操作按钮 — 按 resolveNextAction 给出的路线 */}
           <button
-            onClick={() => navigate(action?.route || '/review')}
+            onClick={() => navigate(actionRoute)}
             className="w-full py-3.5 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700 transition-colors text-base shadow-sm"
           >
             {action?.buttonLabel || '开始今天的复习'}
@@ -135,6 +134,34 @@ export default memo(function Dashboard() {
               预计约 {totalMinutes} 分钟
             </p>
           )}
+        </>
+      ) : action && action.priority <= 7 ? (
+        <>
+          {/* 无复习队列，但存在考试/计划/薄弱知识点等建议 */}
+          <div>
+            <h1 className="text-2xl font-bold text-gray-800">
+              今天没有到期内容
+            </h1>
+          </div>
+
+          <div className="bg-gradient-to-br from-indigo-50 to-purple-50 rounded-xl border border-indigo-200 p-5">
+            <p className="text-xs text-gray-500 font-medium mb-1">建议接下来</p>
+            <h2 className="text-base font-semibold text-gray-800 mb-0.5">
+              {action.title}
+            </h2>
+            {action.reason && (
+              <p className="text-xs text-gray-500">
+                原因：{action.reason}
+              </p>
+            )}
+          </div>
+
+          <button
+            onClick={() => navigate(actionRoute)}
+            className="w-full py-3.5 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700 transition-colors text-base shadow-sm"
+          >
+            {action.buttonLabel}
+          </button>
         </>
       ) : (
         <>

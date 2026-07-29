@@ -43,6 +43,29 @@ function clearSession() {
 
 // ─── Pure functions ───────────────────────────────────────────
 
+/** 单轮会话上限：最多 10 项 */
+const SESSION_MAX_ITEMS = 10
+/** 单轮会话预计时长上限（分钟） */
+const SESSION_MAX_MINUTES = 20
+
+/**
+ * 按会话上限裁剪复习项：最多 10 项且预计总时长不超过 20 分钟。
+ * @param {Array} items - buildReviewQueue 返回的原始项
+ * @returns {Array} 裁剪后的子集
+ */
+function limitReviewItems(items = []) {
+  const capped = []
+  let minutes = 0
+  for (const item of items) {
+    if (capped.length >= SESSION_MAX_ITEMS) break
+    const m = item.estimatedMinutes || 0
+    if (capped.length > 0 && minutes + m > SESSION_MAX_MINUTES) break
+    capped.push(item)
+    minutes += m
+  }
+  return capped
+}
+
 function buildSessionId() {
   return `sess-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
 }
@@ -51,13 +74,18 @@ function buildItemId(item, idx) {
   return item.id || `${item.sourceType}-${item.sourceId || idx}`
 }
 
+/** 会话中支持复习作答的项目类型 */
+const SUPPORTED_SESSION_TYPES = new Set(['flashcard', 'wrongAnswer'])
+
 /**
- * 从原始队列创建固定快照。
+ * 从原始队列创建固定快照（已按会话上限裁剪，仅保留可复习类型）。
  * @param {Array} rawItems - buildReviewQueue 返回的原始项
  * @returns {ReviewSession}
  */
 function createSession(rawItems) {
-  const items = rawItems.map((item, idx) => ({
+  const items = limitReviewItems(rawItems)
+    .filter(item => SUPPORTED_SESSION_TYPES.has(item.sourceType))
+    .map((item, idx) => ({
     id: buildItemId(item, idx),
     sourceType: item.sourceType,
     sourceId: item.sourceId,
@@ -79,11 +107,23 @@ function createSession(rawItems) {
 
 /**
  * 从 sessionStorage 恢复 session。
- * 过期时返回 null。
+ * 过期时返回 null；旧会话中不支持的项目类型会被过滤。
  * @returns {ReviewSession|null}
  */
 function restoreSession() {
-  return loadSession()
+  const s = loadSession()
+  if (!s) return null
+  // 兼容旧会话：过滤不支持的项目类型，保持 items/completedIds/skippedIds 一致
+  if (!Array.isArray(s.items)) return null
+  const items = s.items.filter(i => SUPPORTED_SESSION_TYPES.has(i.sourceType))
+  const validIds = new Set(items.map(i => i.id))
+  return {
+    ...s,
+    items,
+    currentItemId: validIds.has(s.currentItemId) ? s.currentItemId : (items[0]?.id || null),
+    completedIds: (s.completedIds || []).filter(id => validIds.has(id)),
+    skippedIds: (s.skippedIds || []).filter(id => validIds.has(id)),
+  }
 }
 
 /**
@@ -173,4 +213,7 @@ export {
   isSessionComplete,
   isSessionExpired,
   buildSessionId,
+  limitReviewItems,
+  SESSION_MAX_ITEMS,
+  SESSION_MAX_MINUTES,
 }

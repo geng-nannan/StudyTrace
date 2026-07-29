@@ -8,36 +8,6 @@ import { db } from '../../db/db.js'
 import { clearAllData } from '../../utils/storage.js'
 import { migrateAllData, checkMigrationFlag } from '../../db/migration.js'
 
-const defaultGraphNodes = [
-  { id: '1', label: '代数', group: 1, content: '代数是数学的重要分支，研究数、数量、关系与结构。', tags: ['数学', '基础'] },
-  { id: '2', label: '函数', group: 1, content: '函数描述变量之间的依赖关系，是代数的核心概念。', tags: ['数学', '核心'] },
-  { id: '3', label: '方程', group: 1, content: '方程是含有未知数的等式，是代数解题的基本工具。', tags: ['数学', '工具'] },
-  { id: '4', label: '几何', group: 2, content: '几何研究空间形状、大小和位置关系。', tags: ['数学', '基础'] },
-  { id: '5', label: '三角形', group: 2, content: '三角形是最基本的几何图形，有三条边和三个角。', tags: ['几何', '基础'] },
-  { id: '6', label: '圆', group: 2, content: '圆是平面上到定点距离等于定长的点的集合。', tags: ['几何', '基础'] },
-  { id: '7', label: '概率', group: 3, content: '概率研究随机事件发生的可能性大小。', tags: ['数学', '统计'] },
-  { id: '8', label: '统计', group: 3, content: '统计是收集、分析、解释数据的科学方法。', tags: ['数学', '数据'] },
-  { id: '9', label: '一次函数', group: 1, content: '形如 y=kx+b 的函数，图像为一条直线。', tags: ['函数', '基础'] },
-  { id: '10', label: '二次函数', group: 1, content: '形如 y=ax²+bx+c 的函数，图像为抛物线。', tags: ['函数', '进阶'] },
-  { id: '11', label: '勾股定理', group: 2, content: '直角三角形中，两直角边平方和等于斜边平方。a²+b²=c²', tags: ['几何', '定理'] },
-  { id: '12', label: '相似三角形', group: 2, content: '对应角相等、对应边成比例的两个三角形。', tags: ['几何', '进阶'] },
-]
-
-const defaultGraphLinks = [
-  { source: '1', target: '2', label: '包含', strength: 3 },
-  { source: '1', target: '3', label: '包含', strength: 3 },
-  { source: '2', target: '9', label: '子类', strength: 2 },
-  { source: '2', target: '10', label: '子类', strength: 2 },
-  { source: '4', target: '5', label: '包含', strength: 3 },
-  { source: '4', target: '6', label: '包含', strength: 3 },
-  { source: '5', target: '11', label: '定理', strength: 2 },
-  { source: '5', target: '12', label: '相关', strength: 2 },
-  { source: '7', target: '8', label: '相关', strength: 3 },
-  { source: '3', target: '9', label: '应用', strength: 2 },
-  { source: '6', target: '5', label: '关联', strength: 1 },
-  { source: '9', target: '10', label: '进阶', strength: 2 },
-]
-
 export const createAppSlice = (set, get) => ({
   // ==================== State ====================
   theme: loadDataSync('smartstudy_theme') || 'light',
@@ -174,9 +144,9 @@ export const createAppSlice = (set, get) => ({
         flashcards: data.flashcards || [],
         folders: data.folders || [],
         reviewLog: data.reviewLog || [],
-        graphNodes: data.graphNodes || defaultGraphNodes,
-        graphLinks: data.graphLinks || defaultGraphLinks,
-        graphNodeIdCounter: data.graphNodeIdCounter || 13,
+        graphNodes: data.graphNodes || [],
+        graphLinks: data.graphLinks || [],
+        graphNodeIdCounter: data.graphNodeIdCounter || 1,
         lockedNodes: data.lockedNodes || [],
         hiddenNodes: data.hiddenNodes || [],
         nodeComments: data.nodeComments || {},
@@ -211,9 +181,9 @@ export const createAppSlice = (set, get) => ({
       saveDataSync(STORAGE_KEYS.FLASHCARDS, data.flashcards || [])
       saveDataSync(STORAGE_KEYS.FOLDERS, data.folders || [])
       saveDataSync(STORAGE_KEYS.REVIEW_LOG, data.reviewLog || [])
-      saveDataSync('smartstudy_graph_nodes_v3', data.graphNodes || defaultGraphNodes)
-      saveDataSync('smartstudy_graph_links_v3', data.graphLinks || defaultGraphLinks)
-      saveDataSync('smartstudy_graph_counter_v3', data.graphNodeIdCounter || 13)
+      saveDataSync('smartstudy_graph_nodes_v3', data.graphNodes || [])
+      saveDataSync('smartstudy_graph_links_v3', data.graphLinks || [])
+      saveDataSync('smartstudy_graph_counter_v3', data.graphNodeIdCounter || 1)
       saveDataSync('smartstudy_locked_nodes', data.lockedNodes || [])
       saveDataSync('smartstudy_hidden_nodes', data.hiddenNodes || [])
       saveDataSync('smartstudy_node_comments', data.nodeComments || {})
@@ -258,7 +228,7 @@ export const createAppSlice = (set, get) => ({
     clearAllData()
     set({
       notes: [], folders: [], flashcards: [], reviewLog: [],
-      graphNodes: defaultGraphNodes, graphLinks: defaultGraphLinks, graphNodeIdCounter: 13,
+      graphNodes: [], graphLinks: [], graphNodeIdCounter: 1,
       lockedNodes: [], hiddenNodes: [], nodeComments: {},
       connectionStyle: 'bezier', cardMode: false, showGrid: false,
       graphTabs: [{ id: 'main', name: '主图谱', nodes: null, links: null }],
