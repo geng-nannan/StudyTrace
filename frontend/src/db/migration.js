@@ -6,6 +6,7 @@
 import { db } from './db.js'
 import { STORAGE_KEYS } from '../utils/storage.js'
 import { generateId } from '../utils/id.js'
+import { deriveWrongAnswerStatus, VALID_STATUSES } from '../domain/wrongAnswerStatus.js'
 
 /** 迁移标记 key（localStorage） */
 const MIGRATION_FLAG_KEY = 'studytrace_migrated_to_idb'
@@ -444,6 +445,113 @@ export async function migrateV7KnowledgeModel() {
  * 获取迁移状态信息
  * @returns {Object} 迁移状态 { migrated, date, version }
  */
+/**
+ * v8 迁移：为所有错题补充 status 字段。
+ * 已有有效 status 的条目跳过；无 status 的条目用 deriveWrongAnswerStatus 推导。
+ * 只增加/修正 status，不删除任何旧字段。幂等。
+ *
+ * @param {Object} [options]
+ * @param {Array}  [options.wrongAnswers] - 可选的错题数组，不传则从 IndexedDB 读取
+ * @returns {{ success: boolean, migrated: number, skipped: number, errors: string[] }}
+ */
+export async function migrateV8WrongAnswerStatus({ wrongAnswers: externalWAs } = {}) {
+  const result = { success: true, migrated: 0, skipped: 0, errors: [] }
+  const MIGRATION_KEY = 'smartstudy_migration_v8_wrong_status'
+
+  try {
+    // 检查是否已执行（幂等）
+    if (localStorage.getItem(MIGRATION_KEY) === 'true') {
+      return { ...result, message: 'Already migrated' }
+    }
+
+    // 1. 收集所有错题
+    let items = externalWAs
+    if (!items) {
+      try {
+        items = await db.wrongAnswers.toArray()
+      } catch {
+        items = []
+      }
+    }
+
+    // 2. 也尝试从 localStorage 读取
+    let localItems = []
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.WRONG_ANSWERS)
+      if (raw) localItems = JSON.parse(raw)
+    } catch {}
+
+    // 合并去重
+    const seenIds = new Set()
+    const allItems = []
+    for (const item of items) {
+      if (item.id && !seenIds.has(item.id)) {
+        seenIds.add(item.id)
+        allItems.push(item)
+      }
+    }
+    for (const item of localItems) {
+      if (item.id && !seenIds.has(item.id)) {
+        seenIds.add(item.id)
+        allItems.push(item)
+      }
+    }
+
+    // 3. 推导/补全 status
+    for (const wa of allItems) {
+      try {
+        // 已有有效 status → 跳过
+        if (wa.status && VALID_STATUSES.has(wa.status)) {
+          result.skipped++
+          continue
+        }
+
+        const derived = deriveWrongAnswerStatus(wa)
+        wa.status = derived
+        result.migrated++
+
+        // 4. 写入 IndexedDB
+        try {
+          await db.wrongAnswers.put(wa)
+        } catch (err) {
+          result.errors.push(`IndexedDB 写入失败 ${wa.id}: ${err.message}`)
+        }
+      } catch (err) {
+        result.errors.push(`处理错题 ${wa.id} 失败: ${err.message}`)
+      }
+    }
+
+    // 5. 写回 localStorage
+    try {
+      const finalList = localItems.map(old => {
+        const updated = allItems.find(w => w.id === old.id)
+        return updated || old
+      })
+      // 同时补全不在 localItems 中的条目
+      for (const wa of allItems) {
+        if (!finalList.find(w => w.id === wa.id)) {
+          finalList.push(wa)
+        }
+      }
+      localStorage.setItem(STORAGE_KEYS.WRONG_ANSWERS, JSON.stringify(finalList))
+    } catch (err) {
+      result.errors.push(`localStorage 写入失败: ${err.message}`)
+    }
+
+    // 6. 设置迁移标记
+    localStorage.setItem(MIGRATION_KEY, 'true')
+    localStorage.setItem(MIGRATION_VERSION_KEY, '8')
+
+    console.log(`[Migration v8] 完成：${result.migrated} 条已迁移，${result.skipped} 条已跳过`)
+  } catch (err) {
+    result.success = false
+    result.errors.push(`v8 迁移失败: ${err.message}`)
+    console.error('[Migration v8] 失败:', err.message)
+  }
+
+  return result
+}
+
 export function getMigrationStatus() {
   return {
     migrated: localStorage.getItem(MIGRATION_FLAG_KEY) === 'true',
