@@ -35,10 +35,25 @@ export default memo(function Dashboard() {
     exams,
   }), [flashcards, wrongAnswers, bktParams, graphNodes, studyTasks, exams])
 
-  const totalQueue = queueItems.length
-  const totalMinutes = useMemo(() =>
-    queueItems.reduce((sum, item) => sum + (item.estimatedMinutes || 0), 0),
+  // 只统计正式复习项目（闪卡 + 错题）
+  const formalItems = useMemo(() =>
+    queueItems.filter(i => i.sourceType === 'flashcard' || i.sourceType === 'wrongAnswer'),
   [queueItems])
+  const totalQueue = formalItems.length
+  const cappedQueue = useMemo(() => {
+    // 单轮最多 10 项或约 20 分钟
+    let items = [], minutes = 0
+    for (const item of formalItems) {
+      if (items.length >= 10) break
+      if (minutes + (item.estimatedMinutes || 0) > 20) break
+      items.push(item)
+      minutes += item.estimatedMinutes || 0
+    }
+    return items
+  }, [formalItems])
+  const totalMinutes = useMemo(() =>
+    cappedQueue.reduce((sum, item) => sum + (item.estimatedMinutes || 0), 0),
+  [cappedQueue])
 
   // Top action from resolver
   const action = useMemo(() => {
@@ -108,12 +123,12 @@ export default memo(function Dashboard() {
             </div>
           )}
 
-          {/* 开始复习按钮 */}
+          {/* 主操作按钮 — 按 resolveNextAction 给出的路线 */}
           <button
-            onClick={() => navigate('/review')}
+            onClick={() => navigate(action?.route || '/review')}
             className="w-full py-3.5 bg-indigo-600 text-white rounded-xl font-semibold hover:bg-indigo-700 transition-colors text-base shadow-sm"
           >
-            开始今天的复习
+            {action?.buttonLabel || '开始今天的复习'}
           </button>
           {totalMinutes > 0 && (
             <p className="text-xs text-gray-400 text-center -mt-3">
