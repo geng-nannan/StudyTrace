@@ -46,6 +46,8 @@ export default memo(function Dashboard() {
   const totalMinutes = useMemo(() =>
     cappedQueue.reduce((sum, item) => sum + (item.estimatedMinutes || 0), 0),
   [cappedQueue])
+  const roundCount = cappedQueue.length
+  const remainingAfterRound = Math.max(0, totalQueue - roundCount)
 
   // Top action from resolver
   const action = useMemo(() => {
@@ -103,7 +105,7 @@ export default memo(function Dashboard() {
         <>
           <div>
             <h1 className="text-2xl font-bold text-gray-800">
-              今天需要完成 {totalQueue} 项
+              本轮复习 {roundCount} 项
             </h1>
           </div>
 
@@ -132,6 +134,11 @@ export default memo(function Dashboard() {
           {totalMinutes > 0 && (
             <p className="text-xs text-gray-400 text-center -mt-3">
               预计约 {totalMinutes} 分钟
+            </p>
+          )}
+          {remainingAfterRound > 0 && (
+            <p className="text-xs text-gray-500 text-center -mt-2">
+              完成本轮后，还有 {remainingAfterRound} 项待复习
             </p>
           )}
         </>

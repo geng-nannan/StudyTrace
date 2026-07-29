@@ -87,16 +87,40 @@ describe('Dashboard — 有到期复习项', () => {
     })
   })
 
-  it('显示任务数量和开始复习按钮', () => {
+  it('显示本轮复习数量和预计时间', () => {
     renderDashboard()
-    expect(screen.getByText(/今天需要完成 2 项/)).toBeInTheDocument()
-    expect(screen.getByText('开始复习')).toBeInTheDocument()
+    expect(screen.getByText('本轮复习 2 项')).toBeInTheDocument()
+    // 3分钟 × 2 = 6分钟
+    expect(screen.getByText('预计约 6 分钟')).toBeInTheDocument()
+    // 没有剩余提示（全部进入本轮）
+    expect(screen.queryByText(/还有 .+ 项待复习/)).not.toBeInTheDocument()
   })
 
   it('主按钮点击进入 /review', () => {
     renderDashboard()
     fireEvent.click(screen.getByText('开始复习'))
     expect(screen.getByTestId('review-page')).toBeInTheDocument()
+  })
+})
+
+describe('Dashboard — 多项到期闪卡（15张×3分钟）', () => {
+  beforeEach(() => {
+    const manyCards = Array.from({ length: 15 }, (_, i) => ({
+      id: `c${i}`, front: `问题${i}`, back: `答案${i}`,
+      nextReviewDate: new Date(Date.now() - 86400000).toISOString(),
+    }))
+    mockData = baseStore({
+      notes: [{ id: 'n1', title: '笔记' }],
+      flashcards: manyCards,
+    })
+  })
+
+  it('本轮显示 6 项、预计 18 分钟、剩余 9 项', () => {
+    renderDashboard()
+    // 每项 3 分钟，20 分钟上限可容纳 6 项
+    expect(screen.getByText('本轮复习 6 项')).toBeInTheDocument()
+    expect(screen.getByText('预计约 18 分钟')).toBeInTheDocument()
+    expect(screen.getByText('完成本轮后，还有 9 项待复习')).toBeInTheDocument()
   })
 })
 
