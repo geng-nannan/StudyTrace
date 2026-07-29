@@ -8,6 +8,7 @@ import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js
 import { db } from '../../db/db.js'
 import { fsrsSchedule, getFSRSStatus } from '../../utils/fsrs.js'
 import { generateId } from '../../utils/id.js'
+import { deriveWrongAnswerStatus, transitionWrongAnswerStatus, TRANSITION_EVENTS } from '../../domain/wrongAnswerStatus.js'
 
 export const createWrongAnswerSlice = (set, get) => ({
   // ==================== State ====================
@@ -36,6 +37,7 @@ export const createWrongAnswerSlice = (set, get) => ({
       correctAnswer: data.correctAnswer || '',
       isCorrect: data.isCorrect ?? false,
       explanation: data.explanation || '',
+      status: data.status || null,
       tags: data.tags || [],
       knowledgePointIds: data.knowledgePointIds || [],
       sourceName: data.sourceName || '',           // e.g. "期中考试卷"
@@ -55,6 +57,7 @@ export const createWrongAnswerSlice = (set, get) => ({
       sourceType: data.sourceType || 'scan',         // 'scan' | 'exam_paper' | 'manual'
       sourcePaperId: data.sourcePaperId || null,     // 来源试卷 ID（sourceType='exam_paper' 时有值）
       flashcardId: null,
+      captureSessionId: data.captureSessionId || null,
       errorType: data.errorType || null,  // Phase 4: 'concept'|'calculation'|'reading'|'forgetting'
       reviewed: data.reviewed ?? true,
       createdAt: now,
@@ -74,6 +77,33 @@ export const createWrongAnswerSlice = (set, get) => ({
   /** 手动新增错题（不经过 AI 识别） */
   addManualWrongAnswer: (data) => {
     return get().addWrongAnswer({ ...data, sourceType: data.sourceType || 'manual' })
+  },
+
+  /** 创建草稿错题（状态 draft），防止同一 captureSessionId 重复创建 */
+  createDraftWrongAnswer: (data) => {
+    const existing = get().wrongAnswers
+    const dup = data.captureSessionId
+      ? existing.find(w => w.captureSessionId === data.captureSessionId)
+      : null
+    if (dup) return dup
+    return get().addWrongAnswer({ ...data, reviewed: false, status: 'draft' })
+  },
+
+  /** 确认错题：draft → confirmed/corrected */
+  confirmWrongAnswerEntry: (captureSessionId, updates) => {
+    const list = get().wrongAnswers
+    const idx = list.findIndex(w => w.captureSessionId === captureSessionId)
+    if (idx === -1) return { success: false, error: '草稿未找到' }
+    const wa = list[idx]
+    const merged = { ...wa, ...updates, updatedAt: new Date().toISOString() }
+    const result = transitionWrongAnswerStatus(merged, TRANSITION_EVENTS.CONFIRM)
+    if (!result.success) return result
+    const updatedList = [...list]
+    updatedList[idx] = result.item
+    set({ wrongAnswers: updatedList })
+    saveDataSync(STORAGE_KEYS.WRONG_ANSWERS, updatedList)
+    db.wrongAnswers.put(result.item).catch(err => console.warn('[DB] wrongAnswers.put 失败:', err))
+    return result
   },
 
   /** 更新错题（编辑修正） */

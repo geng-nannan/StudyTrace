@@ -9,6 +9,8 @@
  * @module reviewQueue
  */
 
+import { canEnterWrongAnswerReview } from '../domain/wrongAnswerStatus.js'
+
 // ─── Priority Constants ─────────────────────────────────────
 
 /** 1 — 紧急：已逾期 or 近期错误率高 */
@@ -101,19 +103,12 @@ function _buildFlashcardItems(flashcards) {
 }
 
 /**
- * Wrong answers that have been reviewed and are due for re-review.
- * Recent-mistakes detection uses consecutiveCorrect as a proxy
- * (0 = last review was wrong, 1 = only last one was right).
+ * Wrong answers that can enter review — uses canEnterWrongAnswerReview.
  */
 function _buildWrongAnswerItems(wrongAnswers) {
   const now = new Date()
   return (wrongAnswers || [])
-    .filter(w => {
-      if (w.graduated) return false
-      if (!w.reviewed) return false
-      if (w.nextReviewDate) return new Date(w.nextReviewDate) <= now
-      return true // reviewed but no schedule yet = first re-review
-    })
+    .filter(w => canEnterWrongAnswerReview(w, now))
     .map(w => {
       const overdue = w.nextReviewDate ? _isPast(w.nextReviewDate) : false
       const recentMistakes =
