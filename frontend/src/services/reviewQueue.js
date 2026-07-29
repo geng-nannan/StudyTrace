@@ -318,10 +318,6 @@ export function buildReviewQueue({
   const allItems = [
     ..._buildFlashcardItems(flashcards),
     ..._buildWrongAnswerItems(wrongAnswers),
-    ..._buildWeakKnowledgeItems(bktParams, graphNodes),
-    ..._buildPlannerTaskItems(plannerTasks),
-    ..._buildExamItems(exams),
-    ..._buildStaleKnowledgeItems(bktParams, graphNodes),
   ]
 
   // Deduplicate: same sourceType + sourceId appears only once
