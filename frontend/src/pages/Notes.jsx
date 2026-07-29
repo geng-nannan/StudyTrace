@@ -9,7 +9,6 @@ import SplitPane from '../components/SplitPane.jsx'
 import GlobalTagSelector from '../components/tags/GlobalTagSelector.jsx'
 import { db } from '../db/db.js'
 import useGuidance from '../hooks/useGuidance.js'
-import NextStepBanner from '../components/guidance/NextStepBanner.jsx'
 import PageGuide from '../components/guidance/PageGuide.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import NoteCompletionGuide from '../components/notes/NoteCompletionGuide.jsx'
@@ -96,7 +95,6 @@ export default function Notes() {
 
   // 首次笔记检测
   const { completeMilestone, isMilestoneComplete, shouldShowPageGuide, dismissPageGuide } = useGuidance()
-  const [showFirstNoteBanner, setShowFirstNoteBanner] = useState(false)
   const initialNoteCountRef = useRef(notes.length)
 
   // Obsidian 本地文件模式（必须声明在下方首次笔记检测 useEffect 之前，否则 TDZ 崩溃）
@@ -109,7 +107,6 @@ export default function Notes() {
     const initial = initialNoteCountRef.current
     if (initial === 0 && notes.length === 1 && !isMilestoneComplete('first_note')) {
       completeMilestone('first_note')
-      setShowFirstNoteBanner(true)
     }
   }, [notes.length, localMode, completeMilestone, isMilestoneComplete])
 
@@ -566,25 +563,6 @@ export default function Notes() {
               '关联章节和知识点，让笔记融入知识体系',
             ]}
             onDismiss={() => dismissPageGuide('notes')}
-          />
-        </div>
-      )}
-
-      {showFirstNoteBanner && (
-        <div className="px-6 py-2 flex-shrink-0">
-          <NextStepBanner
-            title="📝 笔记已创建！"
-            description="试试关联到章节和知识点，让内容更有组织"
-            primaryAction={{
-              label: '关联知识点',
-              onClick: () => {
-                setTimeout(() => {
-                  const el = document.querySelector('[data-knowledge-section]')
-                  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-                }, 100)
-              },
-            }}
-            onDismiss={() => setShowFirstNoteBanner(false)}
           />
         </div>
       )}

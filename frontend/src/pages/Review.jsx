@@ -123,11 +123,6 @@ export default function Review() {
     navigate('/dashboard')
   }, [navigate])
 
-  const handleMarkLearned = useCallback(() => {
-    if (!currentItem) return
-    setSession(prev => completeItem(prev, currentItem.id))
-  }, [currentItem])
-
   // ── Stats for completion ──
   const sessionStats = useMemo(() => {
     return { completed: completedCount, remaining: remainingCount, total: totalCount }
@@ -231,10 +226,6 @@ export default function Review() {
             <button onClick={() => navigate('/wrong-answers')}
               className="px-4 py-2 bg-rose-50 text-rose-700 rounded-lg text-sm font-medium hover:bg-rose-100 transition-colors">
               查看相关错题
-            </button>
-            <button onClick={handleMarkLearned}
-              className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 transition-colors">
-              标记已学习
             </button>
           </div>
         </div>
