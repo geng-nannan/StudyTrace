@@ -6,7 +6,7 @@
 import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
 import { clearAllData } from '../../utils/storage.js'
-import { migrateAllData, checkMigrationFlag } from '../../db/migration.js'
+import { migrateAllData, checkMigrationFlag, migrateV8WrongAnswerStatus } from '../../db/migration.js'
 
 export const createAppSlice = (set, get) => ({
   // ==================== State ====================
@@ -130,6 +130,8 @@ export const createAppSlice = (set, get) => ({
       globalTags: get().globalTags,
       _migrationV2Done: get()._migrationV2Done,
       masteryMilestones: get().masteryMilestones,
+      wrongAnswers: get().wrongAnswers,
+      wrongAnswerReviewLog: get().wrongAnswerReviewLog || [],
     }, null, 2)
   },
 
@@ -170,6 +172,8 @@ export const createAppSlice = (set, get) => ({
         reflectionPrompts: data.reflectionPrompts || null,
         feynmanSessions: data.feynmanSessions || [],
         exams: data.exams || [],
+        wrongAnswers: data.wrongAnswers || [],
+        wrongAnswerReviewLog: data.wrongAnswerReviewLog || [],
         learningCycleLogs: (data.learningCycleLogs || []).map(c => ({ ...c, microCycleCompleted: c.microCycleCompleted ?? false, microCycleCompletedAt: c.microCycleCompletedAt ?? null, microCycleSteps: c.microCycleSteps ?? [], fullCycleCompleted: c.fullCycleCompleted ?? false, fullCycleCompletedAt: c.fullCycleCompletedAt ?? null })),
         contentLinks: data.contentLinks || [],
         globalTags: data.globalTags || [],
@@ -204,11 +208,15 @@ export const createAppSlice = (set, get) => ({
       saveDataSync('smartstudy_reflection_prompts', data.reflectionPrompts || null)
       saveDataSync('smartstudy_feynman_sessions', data.feynmanSessions || [])
       saveDataSync(STORAGE_KEYS.EXAMS, data.exams || [])
+      saveDataSync(STORAGE_KEYS.WRONG_ANSWERS, data.wrongAnswers || [])
+      saveDataSync('smartstudy_wrong_answer_review_log', data.wrongAnswerReviewLog || [])
       saveDataSync(STORAGE_KEYS.CYCLE_LOGS, (data.learningCycleLogs || []).map(c => ({ ...c, microCycleCompleted: c.microCycleCompleted ?? false, microCycleCompletedAt: c.microCycleCompletedAt ?? null, microCycleSteps: c.microCycleSteps ?? [], fullCycleCompleted: c.fullCycleCompleted ?? false, fullCycleCompletedAt: c.fullCycleCompletedAt ?? null })))
       saveDataSync(STORAGE_KEYS.CONTENT_LINKS, data.contentLinks || [])
       saveDataSync(STORAGE_KEYS.GLOBAL_TAGS, data.globalTags || [])
       saveDataSync(STORAGE_KEYS.MIGRATION_V2, data._migrationV2Done || false)
       saveDataSync(STORAGE_KEYS.MASTERY_MILESTONES, data.masteryMilestones || [])
+      // 导入后执行 v8 状态迁移（已有有效status保持不变）
+      setTimeout(() => migrateV8WrongAnswerStatus({ wrongAnswers: data.wrongAnswers || [] }).catch(() => {}), 0)
       return { success: true }
     } catch (err) {
       return { success: false, error: err.message }

@@ -55,7 +55,19 @@ export default function Review() {
 
   // ── Session state ──
   const [session, setSession] = useState(() => {
-    const existing = restoreSession()
+    // 构造有效 source 集合：排除已删除/已掌握的错题
+    const state = useStore.getState()
+    const validSourceIds = new Set()
+    // 所有闪卡都是有效 source
+    const allFcs = state.flashcards || []
+    allFcs.forEach(c => validSourceIds.add(`flashcard:${c.id}`))
+    // 有效错题（非 mastered/archived）
+    const allWAs = state.wrongAnswers || []
+    allWAs.forEach(w => {
+      if (w.mastered || w.graduated || w.archived) return
+      validSourceIds.add(`wrongAnswer:${w.id}`)
+    })
+    const existing = restoreSession(validSourceIds)
     // If returning from wrong-answer with matching sessionId, restore
     if (existing && urlSessionId && existing.sessionId === urlSessionId) {
       return existing

@@ -108,14 +108,20 @@ function createSession(rawItems) {
 /**
  * 从 sessionStorage 恢复 session。
  * 过期时返回 null；旧会话中不支持的项目类型会被过滤。
+ * 可选参数 validSourceIds 用于排除已删除/已掌握的 source。
+ * @param {Set<string>} [validSourceIds] - 格式 "sourceType:sourceId" 的有效源集合
  * @returns {ReviewSession|null}
  */
-function restoreSession() {
+function restoreSession(validSourceIds) {
   const s = loadSession()
   if (!s) return null
   // 兼容旧会话：过滤不支持的项目类型，保持 items/completedIds/skippedIds 一致
   if (!Array.isArray(s.items)) return null
-  const items = s.items.filter(i => SUPPORTED_SESSION_TYPES.has(i.sourceType))
+  let items = s.items.filter(i => SUPPORTED_SESSION_TYPES.has(i.sourceType))
+  // 过滤已删除/已掌握的 source
+  if (validSourceIds && validSourceIds instanceof Set) {
+    items = items.filter(i => validSourceIds.has(`${i.sourceType}:${i.sourceId}`))
+  }
   const validIds = new Set(items.map(i => i.id))
   return {
     ...s,
