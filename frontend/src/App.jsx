@@ -1,27 +1,93 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { Suspense, lazy } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import Layout from './components/Layout.jsx'
 import PageTransition from './components/PageTransition.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import LoadingSpinner from './components/LoadingSpinner.jsx'
+import useEnsureSliceLoaded from './hooks/useEnsureSliceLoaded.js'
+import { useStore } from './store/useStore.js'
+
+const EMPTY_LOADERS = Object.freeze([])
+const PAGE_LOADERS = Object.freeze({
+  dashboard: Object.freeze([
+    'loadDashboardSummaryFromDB',
+    'migrateToV2',
+  ]),
+  notes: Object.freeze([
+    'loadNotesFromDB',
+    'loadGraphFromDB',
+    'loadLearningFromDB',
+    'loadFlashcardsFromDB',
+    'migrateToV2',
+  ]),
+  flashcards: Object.freeze(['loadFlashcardsFromDB', 'loadNotesFromDB']),
+  review: Object.freeze([
+    'loadFlashcardsFromDB',
+    'loadWrongAnswersFromDB',
+    'loadGraphFromDB',
+    'loadBKTFromDB',
+    'loadPlannerFromDB',
+    'loadLearningFromDB',
+  ]),
+  wrongAnswers: Object.freeze([
+    'loadWrongAnswersFromDB',
+    'loadGraphFromDB',
+    'loadLearningFromDB',
+  ]),
+  wrongAnswerDetail: Object.freeze([
+    'loadWrongAnswersFromDB',
+    'loadGraphFromDB',
+  ]),
+  analytics: Object.freeze([
+    'loadAnalyticsFromDB',
+    'loadNotesFromDB',
+    'loadFlashcardsFromDB',
+    'loadWrongAnswersFromDB',
+    'loadGraphFromDB',
+  ]),
+  examPapers: Object.freeze([
+    'loadExamPapersFromDB',
+    'loadWrongAnswersFromDB',
+    'loadLearningFromDB',
+  ]),
+  exam: Object.freeze(['loadExamPapersFromDB']),
+  planner: Object.freeze([
+    'loadPlannerFromDB',
+    'loadWrongAnswersFromDB',
+    'loadBKTFromDB',
+    'loadLearningFromDB',
+  ]),
+  adaptivePath: Object.freeze([
+    'loadGraphFromDB',
+    'loadPathFromDB',
+    'loadBKTFromDB',
+  ]),
+})
 
 // 懒加载所有页面（性能优化：按需加载）
-const Dashboard = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><LazyDashboard /></PageTransition></Suspense>
-const Notes = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><LazyNotes /></PageTransition></Suspense>
-const Flashcards = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyFlashcards /></ErrorBoundary></PageTransition></Suspense>
-const Review = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyReview /></ErrorBoundary></PageTransition></Suspense>
-const Settings = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazySettings /></ErrorBoundary></PageTransition></Suspense>
-const WrongAnswersPage = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyWrongAnswers /></ErrorBoundary></PageTransition></Suspense>
-const WrongAnswerDetailPage = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyWrongAnswerDetail /></ErrorBoundary></PageTransition></Suspense>
-const Analytics = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyAnalytics /></ErrorBoundary></PageTransition></Suspense>
-const ExamPapersPage = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyExamPapers /></ErrorBoundary></PageTransition></Suspense>
-const ExamTakePage = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyExamTake /></ErrorBoundary></PageTransition></Suspense>
-const ExamResultPage = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyExamResult /></ErrorBoundary></PageTransition></Suspense>
+function RoutedPage({ loaders = EMPTY_LOADERS, children, withoutErrorBoundary = false }) {
+  useEnsureSliceLoaded(loaders)
+  const content = withoutErrorBoundary ? children : <ErrorBoundary>{children}</ErrorBoundary>
+  return (
+    <Suspense fallback={<LoadingSpinner />}>
+      <PageTransition>{content}</PageTransition>
+    </Suspense>
+  )
+}
 
-const PlannerPage = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyPlanner /></ErrorBoundary></PageTransition></Suspense>
-
-// PathFlow: 知识结构
-const AdaptivePathPage = () => <Suspense fallback={<LoadingSpinner />}><PageTransition><ErrorBoundary><LazyAdaptivePath /></ErrorBoundary></PageTransition></Suspense>
+const Dashboard = () => <RoutedPage loaders={PAGE_LOADERS.dashboard} withoutErrorBoundary><LazyDashboard /></RoutedPage>
+const Notes = () => <RoutedPage loaders={PAGE_LOADERS.notes} withoutErrorBoundary><LazyNotes /></RoutedPage>
+const Flashcards = () => <RoutedPage loaders={PAGE_LOADERS.flashcards}><LazyFlashcards /></RoutedPage>
+const Review = () => <RoutedPage loaders={PAGE_LOADERS.review}><LazyReview /></RoutedPage>
+const Settings = () => <RoutedPage><LazySettings /></RoutedPage>
+const WrongAnswersPage = () => <RoutedPage loaders={PAGE_LOADERS.wrongAnswers}><LazyWrongAnswers /></RoutedPage>
+const WrongAnswerDetailPage = () => <RoutedPage loaders={PAGE_LOADERS.wrongAnswerDetail}><LazyWrongAnswerDetail /></RoutedPage>
+const Analytics = () => <RoutedPage loaders={PAGE_LOADERS.analytics}><LazyAnalytics /></RoutedPage>
+const ExamPapersPage = () => <RoutedPage loaders={PAGE_LOADERS.examPapers}><LazyExamPapers /></RoutedPage>
+const ExamTakePage = () => <RoutedPage loaders={PAGE_LOADERS.exam}><LazyExamTake /></RoutedPage>
+const ExamResultPage = () => <RoutedPage loaders={PAGE_LOADERS.exam}><LazyExamResult /></RoutedPage>
+const PlannerPage = () => <RoutedPage loaders={PAGE_LOADERS.planner}><LazyPlanner /></RoutedPage>
+const AdaptivePathPage = () => <RoutedPage loaders={PAGE_LOADERS.adaptivePath}><LazyAdaptivePath /></RoutedPage>
 
 // 懒加载组件
 const LazyDashboard = lazy(() => import('./pages/Dashboard.jsx'))
@@ -42,6 +108,12 @@ const LazyAdaptivePath = lazy(() => import('./pages/AdaptivePath.jsx'))
 const LazyPlanner = lazy(() => import('./pages/Planner.jsx'))
 
 function App() {
+  const initAuth = useStore((state) => state.initAuth)
+
+  useEffect(() => {
+    initAuth?.()
+  }, [initAuth])
+
   return (
     <BrowserRouter>
       <Routes>

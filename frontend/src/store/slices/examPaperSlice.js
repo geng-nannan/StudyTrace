@@ -57,8 +57,17 @@ function gradeObjectiveQuestion(questionType, correctAnswer, studentAnswer) {
 
 export const createExamPaperSlice = (set, get) => ({
   // ==================== State ====================
-  examPapers: loadDataSync(STORAGE_KEYS.EXAM_PAPERS) || [],
-  pendingExamRequests: loadDataSync(STORAGE_KEYS.PENDING_EXAM_REQUESTS) || [],
+  examPapers: [],
+  examPapersPagination: {
+    currentPage: 1,
+    pageSize: 30,
+    totalCount: 0,
+    hasMore: false,
+  },
+  examPaperSummary: { totalCount: 0, gradedCount: 0, pendingCount: 0, avgScoreRate: 0, thisWeekCompleted: 0 },
+  examPaperSummaryStatus: 'idle',
+  examPaperSummaryError: null,
+  pendingExamRequests: [],
   examPaperGenerating: false,
   examPaperGrading: false,
   dailyGenerateCount: loadDataSync('smartstudy_daily_generate_count') || 0,
@@ -90,7 +99,6 @@ export const createExamPaperSlice = (set, get) => ({
     }
     const updatedList = [...get().examPapers, newRecord]
     set({ examPapers: updatedList })
-    saveDataSync(STORAGE_KEYS.EXAM_PAPERS, updatedList)
     db.examPapers.put(newRecord).catch(err => console.warn('[DB] examPapers.put 失败:', err))
     return newRecord
   },
@@ -101,7 +109,6 @@ export const createExamPaperSlice = (set, get) => ({
       item.id === id ? { ...item, ...updates } : item
     )
     set({ examPapers: updatedList })
-    saveDataSync(STORAGE_KEYS.EXAM_PAPERS, updatedList)
     db.examPapers.update(id, updates).catch(err => console.warn('[DB] examPapers.update 失败:', err))
   },
 
@@ -109,7 +116,6 @@ export const createExamPaperSlice = (set, get) => ({
   deleteExamPaper: (id) => {
     const updatedList = get().examPapers.filter(item => item.id !== id)
     set({ examPapers: updatedList })
-    saveDataSync(STORAGE_KEYS.EXAM_PAPERS, updatedList)
     db.examPapers.delete(id).catch(err => console.warn('[DB] examPapers.delete 失败:', err))
   },
 
@@ -626,18 +632,131 @@ export const createExamPaperSlice = (set, get) => ({
 
   // ==================== 从 IndexedDB 加载 ====================
 
-  /** 从 Dexie 加载试卷数据到 state */
+  /** 从 Dexie 加载试卷数据到 state（分页，首次最多 30 条） */
   loadExamPapersFromDB: async () => {
     try {
-      const examPapers = await db.examPapers.toArray()
+      const pageSize = 30
+      const totalCount = await db.examPapers.count()
+      const examPapers = await db.examPapers
+        .orderBy('generatedAt')
+        .reverse()
+        .limit(pageSize)
+        .toArray()
       const pendingExamRequests = await db.pendingExamRequests.toArray()
       set({
         examPapers: examPapers.length > 0 ? examPapers : (loadDataSync(STORAGE_KEYS.EXAM_PAPERS) || []),
+        examPapersPagination: {
+          currentPage: 1,
+          pageSize,
+          totalCount,
+          hasMore: totalCount > pageSize,
+        },
         pendingExamRequests: pendingExamRequests.length > 0 ? pendingExamRequests : (loadDataSync(STORAGE_KEYS.PENDING_EXAM_REQUESTS) || []),
       })
+      return { success: true, source: 'indexedDB' }
     } catch (err) {
       console.warn('[DB] loadExamPapersFromDB 失败:', err)
+      set({
+        examPapers: loadDataSync(STORAGE_KEYS.EXAM_PAPERS) || [],
+        pendingExamRequests: loadDataSync(STORAGE_KEYS.PENDING_EXAM_REQUESTS) || [],
+      })
+      return { success: true, source: 'fallback' }
     }
+  },
+
+  /** 加载更多试卷 */
+  loadMoreExamPapers: async () => {
+    const pagination = get().examPapersPagination || { currentPage: 1, pageSize: 30, totalCount: 0, hasMore: false }
+    if (!pagination.hasMore) return { success: false, error: '无更多数据' }
+    const nextPage = pagination.currentPage + 1
+    const pageSize = pagination.pageSize || 30
+    const existing = get().examPapers
+    const existingIds = new Set(existing.map(p => p.id))
+    try {
+      const more = await db.examPapers
+        .orderBy('generatedAt')
+        .reverse()
+        .offset((nextPage - 1) * pageSize)
+        .limit(pageSize)
+        .toArray()
+      const newItems = more.filter(p => !existingIds.has(p.id))
+      set({
+        examPapers: [...existing, ...newItems],
+        examPapersPagination: {
+          ...pagination,
+          currentPage: nextPage,
+          hasMore: (nextPage * pageSize) < pagination.totalCount,
+        },
+      })
+      return { success: true, count: newItems.length }
+    } catch (err) {
+      console.warn('[DB] loadMoreExamPapers 失败:', err)
+      return { success: false, error: err.message }
+    }
+  },
+
+  /** 重新加载试卷 */
+  reloadExamPapers: async () => {
+    const oldList = get().examPapers
+    try {
+      const pageSize = 30
+      const totalCount = await db.examPapers.count()
+      const examPapers = await db.examPapers
+        .orderBy('generatedAt')
+        .reverse()
+        .limit(pageSize)
+        .toArray()
+      set({
+        examPapers,
+        examPapersPagination: { currentPage: 1, pageSize, totalCount, hasMore: totalCount > pageSize },
+      })
+    } catch (err) {
+      console.warn('[DB] reloadExamPapers 失败，保留旧列表:', err)
+      // 保留旧列表
+    }
+  },
+
+  /** 按主键从 IndexedDB 读取单张试卷（异常向上抛；真正不存在返回 null） */
+  loadExamPaperById: async (id) => {
+    const record = await db.examPapers.get(id)
+    if (record) {
+      // 按 ID 合并进 Store（数据库版本覆盖旧值，不重复追加）
+      const existing = get().examPapers
+      const idx = existing.findIndex(p => p.id === id)
+      if (idx >= 0) {
+        const updated = [...existing]
+        updated[idx] = record
+        set({ examPapers: updated })
+      } else {
+        set({ examPapers: [...existing, record] })
+      }
+    }
+    return record || null
+  },
+
+  /** 从数据库获取试卷全量统计摘要 */
+  loadExamPaperSummaryFromDB: async () => {
+    const all = await db.examPapers.toArray()
+    const now = new Date()
+    const oneWeekAgo = new Date(now.getTime() - 7 * 86400000).toISOString()
+    const graded = all.filter(p => p.status === 'graded')
+    const totalScoreSum = all.reduce((sum, p) => sum + (p.totalScore || 0), 0)
+    const avgScoreRate = graded.length > 0
+      ? Math.round(graded.reduce((sum, p) => sum + (p.totalScore > 0 ? (p.score / p.totalScore) : 0), 0) / graded.length * 100)
+      : 0
+    const summary = {
+      totalCount: all.length,
+      gradedCount: graded.length,
+      pendingCount: all.filter(p => p.status === 'draft' || p.status === 'in_progress').length,
+      avgScoreRate,
+      thisWeekCompleted: graded.filter(p => p.completedAt && p.completedAt >= oneWeekAgo).length,
+    }
+    set({
+      examPaperSummary: summary,
+      examPaperSummaryStatus: 'loaded',
+      examPaperSummaryError: null,
+    })
+    return { success: true, source: 'indexedDB', summary }
   },
 
   // ==================== 统计辅助 ====================

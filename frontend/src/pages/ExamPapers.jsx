@@ -18,6 +18,9 @@ const STATUS_TABS = [
 export default function ExamPapers() {
   const navigate = useNavigate()
   const examPapers = useStore((s) => s.examPapers)
+  const examPapersPagination = useStore((s) => s.examPapersPagination)
+  const loadExamPapersFromDB = useStore((s) => s.loadExamPapersFromDB)
+  const loadMoreExamPapers = useStore((s) => s.loadMoreExamPapers)
   const exams = useStore((s) => s.exams)
   const wrongAnswers = useStore((s) => s.wrongAnswers)
   const generateExamPaper = useStore((s) => s.generateExamPaper)
@@ -28,6 +31,13 @@ export default function ExamPapers() {
   const checkDailyLimit = useStore((s) => s.checkDailyLimit)
   const dailyGenerateCount = useStore((s) => s.dailyGenerateCount)
   const paperTypeLabels = useStore((s) => s._paperTypeLabels)
+
+  // Load from DB on mount
+  useEffect(() => {
+    if (typeof loadExamPapersFromDB === 'function') {
+      loadExamPapersFromDB()
+    }
+  }, [])
 
   const [activeTab, setActiveTab] = useState('all')
   const [subjectFilter, setSubjectFilter] = useState('')
@@ -255,6 +265,21 @@ export default function ExamPapers() {
               <p className="text-5xl mb-4">📝</p>
               <p className="text-lg">还没有试卷</p>
               <p className="text-sm mt-2">点击右上角「生成试卷」开始创建</p>
+            </div>
+          )}
+
+          {/* 加载更多试卷 */}
+          {examPapersPagination?.hasMore && (
+            <div className="text-center mt-4">
+              <button
+                onClick={async () => { await loadMoreExamPapers() }}
+                className="px-4 py-2 text-sm text-primary border border-primary rounded-lg hover:bg-primary/5 transition-colors"
+              >
+                加载更多试卷
+              </button>
+              <p className="text-xs text-gray-400 mt-1">
+                已加载 {examPapers.length} / {examPapersPagination.totalCount} 张
+              </p>
             </div>
           )}
         </>

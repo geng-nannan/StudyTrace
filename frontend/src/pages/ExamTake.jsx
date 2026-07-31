@@ -9,11 +9,43 @@ export default function ExamTake() {
   const navigate = useNavigate()
 
   const getExamPaperById = useStore((s) => s.getExamPaperById)
+  const loadExamPaperById = useStore((s) => s.loadExamPaperById)
   const startExamPaper = useStore((s) => s.startExamPaper)
   const submitExamPaper = useStore((s) => s.submitExamPaper)
   const examPaperGrading = useStore((s) => s.examPaperGrading)
 
-  const paper = getExamPaperById(id)
+  // Async load from DB — supports papers beyond the in-memory pagination window
+  const [paper, setPaper] = useState(() => getExamPaperById(id))
+  const [loading, setLoading] = useState(!paper)
+  const [loadError, setLoadError] = useState(null)
+  const [notFound, setNotFound] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    const memPaper = getExamPaperById(id)
+    if (memPaper) {
+      setPaper(memPaper)
+      setLoading(false)
+      return
+    }
+    if (typeof loadExamPaperById !== 'function') return
+    setLoading(true)
+    loadExamPaperById(id).then(record => {
+      if (cancelled) return
+      if (record) {
+        setPaper(record)
+        setNotFound(false)
+      } else {
+        setNotFound(true)
+      }
+      setLoading(false)
+    }).catch(err => {
+      if (cancelled) return
+      setLoadError(err.message || '加载失败')
+      setLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [id])
 
   const [currentIndex, setCurrentIndex] = useState(0)
   const [answers, setAnswers] = useState({})
@@ -52,7 +84,35 @@ export default function ExamTake() {
     }
   }, [started, paper])
 
-  if (!paper) {
+  // ── 加载中 ──
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <div className="text-center">
+          <p className="text-lg text-gray-500 mb-2">⏳ 加载中...</p>
+        </div>
+      </div>
+    )
+  }
+
+  // ── 加载失败 ──
+  if (loadError) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <div className="text-center">
+          <p className="text-orange-500 text-lg mb-2">加载失败</p>
+          <p className="text-sm text-gray-400 mb-4">{loadError}</p>
+          <button onClick={() => navigate('/exam-papers')}
+            className="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600">
+            返回试卷中心
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  // ── 不存在（DB 明确返回 null）──
+  if (notFound || !paper) {
     return (
       <div className="flex items-center justify-center h-full">
         <div className="text-center">

@@ -19,7 +19,8 @@ export default function Flashcards() {
   const deleteWithUndo = useStore((s) => s.deleteWithUndo)
   const reorderFlashcards = useStore((s) => s.reorderFlashcards)
   const updateFlashcard = useStore((s) => s.updateFlashcard)
-  const generateFlashcardsFromNote = useStore((s) => s.generateFlashcardsFromNote)
+  const previewFlashcardsFromNote = useStore((s) => s.previewFlashcardsFromNote)
+  const confirmFlashcardsFromNote = useStore((s) => s.confirmFlashcardsFromNote)
   const cardTags = useStore((s) => s.cardTags)
   const addCardTag = useStore((s) => s.addCardTag)
   const starredCards = useStore((s) => s.starredCards)
@@ -36,6 +37,7 @@ export default function Flashcards() {
   const [editingCard, setEditingCard] = useState(null)
   const [generating, setGenerating] = useState(false)
   const [genNoteId, setGenNoteId] = useState('')
+  const [generatedDrafts, setGeneratedDrafts] = useState([])
   const [genResult, setGenResult] = useState(null)
   const [showImport, setShowImport] = useState(false)
   const [importText, setImportText] = useState('')
@@ -132,15 +134,33 @@ export default function Flashcards() {
   const handleGenerate = async () => {
     if (!genNoteId) return
     setGenerating(true)
-    setGenResult(null)
     try {
-      const cards = await generateFlashcardsFromNote(genNoteId)
-      setGenResult({ success: true, count: cards.length })
+      const previews = await previewFlashcardsFromNote(genNoteId)
+      setGeneratedDrafts(previews || [])
     } catch (err) {
       setGenResult({ success: false, error: err.message })
     } finally {
       setGenerating(false)
     }
+  }
+
+  const handleConfirmDrafts = async () => {
+    if (generatedDrafts.length === 0) return
+    setGenerating(true)
+    try {
+      const cards = await confirmFlashcardsFromNote(genNoteId, generatedDrafts)
+      setGenResult({ success: true, count: cards.length })
+      setGeneratedDrafts([])
+    } catch (err) {
+      setGenResult({ success: false, error: err.message })
+    } finally {
+      setGenerating(false)
+    }
+  }
+
+  const handleCancelDrafts = () => {
+    setGeneratedDrafts([])
+    setGenResult(null)
   }
 
   // 批量导入（Q:...\nA:...格式）
@@ -271,6 +291,38 @@ export default function Flashcards() {
                 {genResult && (
                   <div className={`text-xs px-3 py-1.5 rounded-lg ${genResult.success ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
                     {genResult.success ? `✅ 成功生成 ${genResult.count} 张闪卡！` : `❌ ${genResult.error}`}
+                  </div>
+                )}
+                {/* 草稿预览：显示已生成但未确认的闪卡 */}
+                {generatedDrafts.length > 0 && !genResult?.success && (
+                  <div className="bg-white rounded-lg border border-amber-200 p-3 space-y-3">
+                    <p className="text-xs font-semibold text-amber-700">
+                      草稿 ({generatedDrafts.length} 张) — 确认后加入复习
+                    </p>
+                    <div className="space-y-2 max-h-48 overflow-y-auto">
+                      {generatedDrafts.map((card, i) => (
+                        <div key={i} className="p-2 bg-amber-50 rounded-md">
+                          <p className="text-xs font-medium text-gray-800">{card.front || card.question}</p>
+                          <p className="text-xs text-gray-500 mt-0.5">{card.back || card.answer}</p>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={handleConfirmDrafts}
+                        disabled={generating}
+                        className="flex-1 py-1.5 bg-green-600 text-white rounded text-xs font-medium hover:bg-green-700 disabled:bg-gray-300 disabled:text-gray-500"
+                      >
+                        {generating ? '正在加入…' : '✓ 确认加入'}
+                      </button>
+                      <button
+                        onClick={handleCancelDrafts}
+                        disabled={generating}
+                        className="flex-1 py-1.5 bg-white text-gray-600 border border-gray-200 rounded text-xs hover:bg-gray-50 disabled:opacity-50"
+                      >
+                        取消
+                      </button>
+                    </div>
                   </div>
                 )}
                 {/* T26: 快捷跳转按钮 */}

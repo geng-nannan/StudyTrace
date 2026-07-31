@@ -4,7 +4,7 @@
  * Tab 2: 浏览全图 — D3 力导向知识图谱，自由探索
  */
 import { useState, useEffect, useMemo, useCallback } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { shallow } from 'zustand/shallow'
 import DAGCanvas from '../components/path/DAGCanvas.jsx'
@@ -20,6 +20,7 @@ const TABS = [
 ]
 
 export default function AdaptivePath() {
+  const navigate = useNavigate()
   // ==================== Tab 状态 ====================
   const [activeTab, setActiveTab] = useState('path')
   const [guideKey, setGuideKey] = useState(0)
@@ -41,7 +42,6 @@ export default function AdaptivePath() {
   const getCurrentEnergyLevel = useStore(s => s.getCurrentEnergyLevel)
   const habitStrength = useStore(s => s.habitStrength)
   const bktParams = useStore(s => s.bktParams)
-  const startFlowSession = useStore(s => s.startFlowSession)
 
   // ==================== 浏览全图 Tab 状态 ====================
   const {
@@ -112,9 +112,10 @@ export default function AdaptivePath() {
     return graphNodes.find(n => String(n.id) === String(dagSelectedNodeId))
   }, [dagSelectedNodeId, graphNodes])
 
-  const handleStartLearning = useCallback((nodeId) => {
-    startFlowSession('25min', nodeId, getCurrentEnergyLevel ? getCurrentEnergyLevel() : 3)
-  }, [startFlowSession, getCurrentEnergyLevel])
+  const handleStartLearning = useCallback(() => {
+    // Flow 模块已下线；沿用当前产品主流程，进入笔记采集开始学习。
+    navigate('/notes?action=new')
+  }, [navigate])
 
   const handleRefresh = () => {
     refreshPathRecommendations()

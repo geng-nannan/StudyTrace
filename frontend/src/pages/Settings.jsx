@@ -585,6 +585,7 @@ function AppearanceSettings() {
 // ----- 数据管理 -----
 function DataSettings() {
   const exportAllData = useStore(s => s.exportAllData)
+  const prepareDataExport = useStore(s => s.prepareDataExport)
   const importAllData = useStore(s => s.importAllData)
   const clearAllCache = useStore(s => s.clearAllCache)
   const notesCount = useStore(s => s.notes.length)
@@ -601,17 +602,23 @@ function DataSettings() {
   const confirmBtn = useApplePress()
   const cancelBtn = useApplePress({ scale: 0.92 })
 
-  const handleExport = useCallback(() => {
-    const data = exportAllData()
-    const blob = new Blob([data], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `StudyTrace-backup-${new Date().toISOString().split('T')[0]}.json`
-    a.click()
-    URL.revokeObjectURL(url)
-    toast?.success('数据已导出！')
-  }, [exportAllData, toast])
+  const handleExport = useCallback(async () => {
+    try {
+      await prepareDataExport()
+      const data = exportAllData()
+      const blob = new Blob([data], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `StudyTrace-backup-${new Date().toISOString().split('T')[0]}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+      toast?.success('数据已导出！')
+    } catch (error) {
+      console.error('[Settings] 导出失败:', error)
+      toast?.error('导出失败，请重试')
+    }
+  }, [exportAllData, prepareDataExport, toast])
 
   const handleImport = useCallback((e) => {
     const file = e.target.files[0]

@@ -1,90 +1,218 @@
 import { useState, useMemo, memo } from 'react'
 import { useStore } from '../store/useStore.js'
 import { useNavigate } from 'react-router-dom'
-import { buildReviewQueue } from '../services/reviewQueue.js'
 import { limitReviewItems } from '../services/reviewSession.js'
-import { resolveNextAction } from '../services/nextAction.js'
 import FirstRunGuide from '../components/onboarding/FirstRunGuide.jsx'
 import ReviewQueue from '../components/review/ReviewQueue.jsx'
 import { CaretDown } from '@phosphor-icons/react'
 
+/**
+ * 从 dashboardSummary 构建队列项（轻量版，不依赖完整业务数组）
+ */
+function buildSummaryQueueItems(summary) {
+  if (!summary) return []
+  const items = []
+  const now = new Date()
+
+  for (const fc of summary.dueFlashcards || []) {
+    items.push({
+      id: `flashcard-${fc.id}`,
+      sourceType: 'flashcard',
+      sourceId: fc.id,
+      title: fc.front || '闪卡复习',
+      priority: fc.nextReviewDate && new Date(fc.nextReviewDate) <= now ? 1 : 3,
+      reason: '今日到期闪卡',
+      estimatedMinutes: 3,
+      dueAt: fc.nextReviewDate,
+    })
+  }
+
+  for (const wa of summary.dueWrongAnswers || []) {
+    items.push({
+      id: `wrongAnswer-${wa.id}`,
+      sourceType: 'wrongAnswer',
+      sourceId: wa.id,
+      questionText: wa.questionText || '错题复习',
+      title: wa.questionText || '错题复习',
+      priority: wa.nextReviewDate && new Date(wa.nextReviewDate) <= now ? 1 : 3,
+      reason: '待复习错题',
+      estimatedMinutes: 5,
+      dueAt: wa.nextReviewDate,
+    })
+  }
+
+  for (const t of summary.todayTasks || []) {
+    items.push({
+      id: `plannerTask-${t.id}`,
+      sourceType: 'plannerTask',
+      sourceId: t.id,
+      title: t.title || '学习任务',
+      priority: t.priority === 'high' ? 2 : t.priority === 'medium' ? 3 : 4,
+      reason: '今日计划任务',
+      estimatedMinutes: t.estimatedMinutes || 30,
+    })
+  }
+
+  for (const e of summary.upcomingExams || []) {
+    const daysLeft = e.examDate ? Math.ceil((new Date(e.examDate) - now) / 86400000) : 0
+    items.push({
+      id: `exam-${e.id}`,
+      sourceType: 'exam',
+      sourceId: e.id,
+      title: `考试：${e.name || e.subject || '未命名'}`,
+      priority: 2,
+      reason: daysLeft <= 3 ? '考试临近' : `还有 ${daysLeft} 天`,
+      estimatedMinutes: 45,
+    })
+  }
+
+  for (const w of summary.weakKnowledgeNodes || []) {
+    items.push({
+      id: `weakKnowledge-${w.nodeId || w.id}`,
+      sourceType: 'weakKnowledge',
+      sourceId: w.nodeId || w.id,
+      title: `薄弱知识点（掌握度 ${Math.round((w.pL ?? 0.5) * 100)}%）`,
+      priority: (w.pL ?? 0.5) < 0.3 ? 2 : 3,
+      reason: `掌握度 ${Math.round((w.pL ?? 0.5) * 100)}%`,
+      estimatedMinutes: 15,
+    })
+  }
+
+  // 优先级排序
+  items.sort((a, b) => a.priority - b.priority)
+  return items
+}
+
 export default memo(function Dashboard() {
   const navigate = useNavigate()
   const [queueExpanded, setQueueExpanded] = useState(false)
+  const loadDashboardSummary = useStore(s => s.loadDashboardSummaryFromDB)
 
-  // Store data
-  const notes = useStore((s) => s.notes)
-  const flashcards = useStore((s) => s.flashcards)
-  const graphNodes = useStore((s) => s.graphNodes)
-  const wrongAnswers = useStore((s) => s.wrongAnswers)
-  const exams = useStore((s) => s.exams)
-  const studyTasks = useStore((s) => s.studyTasks || [])
-  const bktParams = useStore((s) => s.bktParams)
-  const getDueWrongAnswerReviews = useStore((s) => s.getDueWrongAnswerReviews)
-  const wrongAnswerReviewLog = useStore((s) => s.wrongAnswerReviewLog || [])
-  const getDueFlashcards = useStore((s) => s.getDueFlashcards)
+  // 轻量摘要状态（不含完整业务数组）
+  const summary = useStore(s => s.dashboardSummary)
+  const summaryStatus = useStore(s => s.dashboardLoadStatus)
+  const summaryError = useStore(s => s.dashboardLoadError)
 
-  const isEmpty = notes.length === 0 && flashcards.length === 0 && wrongAnswers.length === 0 && graphNodes.length === 0
+  // Completely empty → FirstRunGuide
+  const isEmpty = summary && summary.noteCount === 0 && summary.flashcardCount === 0 && summary.wrongAnswerCount === 0 && summary.graphNodeCount === 0
 
-  // Build review queue
-  const queueItems = useMemo(() => buildReviewQueue({
-    flashcards,
-    wrongAnswers,
-    bktParams,
-    graphNodes,
-    plannerTasks: studyTasks,
-    exams,
-  }), [flashcards, wrongAnswers, bktParams, graphNodes, studyTasks, exams])
+  // 从摘要构建队列
+  const queueItems = useMemo(() => buildSummaryQueueItems(summary), [summary])
 
-  // 只统计正式复习项目（闪卡 + 错题）
+  // 仅统计正式复习项目（闪卡 + 错题）
   const formalItems = useMemo(() =>
     queueItems.filter(i => i.sourceType === 'flashcard' || i.sourceType === 'wrongAnswer'),
-  [queueItems])
+    [queueItems]
+  )
   const totalQueue = formalItems.length
-  // 单轮上限与 Review 会话一致：最多 10 项或约 20 分钟
   const cappedQueue = useMemo(() => limitReviewItems(formalItems), [formalItems])
   const totalMinutes = useMemo(() =>
     cappedQueue.reduce((sum, item) => sum + (item.estimatedMinutes || 0), 0),
-  [cappedQueue])
+    [cappedQueue]
+  )
   const roundCount = cappedQueue.length
   const remainingAfterRound = Math.max(0, totalQueue - roundCount)
 
-  // Top action from resolver
+  // Progress stats
+  const progress = useMemo(() => {
+    if (!summary) return { weeklyReviews: 0, dueWrongCount: 0, knowledgeCount: 0, totalKnowledge: 0 }
+    const dueCount = (summary.dueFlashcards || []).length + (summary.dueWrongAnswers || []).length
+    return {
+      weeklyReviews: (summary.weeklyReviews || 0) + (summary.wrongAnswerWeekly || 0),
+      dueWrongCount: dueCount,
+      knowledgeCount: summary.masteredCount ?? 0,
+      totalKnowledge: summary.graphNodeCount ?? 0,
+    }
+  }, [summary])
+
+  // 下一步行动决策（轻量版，不依赖完整 resolveNextAction）
   const action = useMemo(() => {
     if (isEmpty) return null
-    return resolveNextAction({
-      notes, wrongAnswers, flashcards, graphNodes, studyTasks, exams,
-      reviewQueue: queueItems,
-    })
-  }, [notes, wrongAnswers, flashcards, graphNodes, studyTasks, exams, queueItems, isEmpty])
-
-  // 闪卡/错题主按钮统一进入 /review；其他类型使用 resolveNextAction 给出的路由
-  const actionRoute = useMemo(() => {
-    if (!action) return '/review'
-    if (action.type === 'flashcard' || action.type === 'wrongAnswer') return '/review'
-    return action.route
-  }, [action])
-
-  // Simplified progress
-  const progress = useMemo(() => {
-    const dueWrongAnswers = getDueWrongAnswerReviews?.() || []
-    const dueFlashcards = getDueFlashcards?.() || []
-    // 本周已完成复习：错题复习日志中的记录数（取最近 7 天）
-    const weekAgo = Date.now() - 7 * 86400000
-    const weeklyReviews = wrongAnswerReviewLog.filter(r => {
-      const t = new Date(r.reviewedAt || 0).getTime()
-      return t > weekAgo
-    }).length
-    return {
-      weeklyReviews,
-      dueWrongCount: dueWrongAnswers.length + dueFlashcards.filter(c => c.id).length,
-      knowledgeCount: graphNodes.filter(n => {
-        // 检测是否有掌握度 > 0.7 的节点作为已掌握标志
-        return n.mastery && n.mastery > 0.7
-      }).length,
-      totalKnowledge: graphNodes.length,
+    // 优先复习队列
+    if (totalQueue > 0) {
+      const first = formalItems[0]
+      return {
+        type: first.sourceType,
+        title: totalQueue === 1
+          ? first.title
+          : `今日有 ${totalQueue} 项待复习`,
+        reason: first.reason || '待复习内容',
+        buttonLabel: `开始今天的复习（${roundCount} 项）`,
+        route: '/review',
+        priority: 1,
+      }
     }
-  }, [getDueWrongAnswerReviews, getDueFlashcards, wrongAnswerReviewLog, graphNodes])
+    // 临近考试
+    const exams = summary?.upcomingExams || []
+    if (exams.length > 0) {
+      return {
+        type: 'exam',
+        title: `${exams[0].name || exams[0].subject || '考试'}即将到来`,
+        reason: '建议开始备考复习',
+        buttonLabel: '查看考试',
+        route: '/planner?tab=exams',
+        priority: 5,
+      }
+    }
+    // 今日任务
+    const tasks = summary?.todayTasks || []
+    if (tasks.length > 0) {
+      return {
+        type: 'plannerTask',
+        title: tasks[0].title || '有今日计划任务',
+        reason: '建议完成今日计划',
+        buttonLabel: '查看计划',
+        route: '/planner',
+        priority: 6,
+      }
+    }
+    // 默认操作
+    return {
+      type: 'collectKnowledge',
+      title: '今天没有到期内容',
+      reason: '',
+      buttonLabel: '整理一条新知识',
+      route: '/notes?action=new',
+      priority: 9,
+    }
+  }, [isEmpty, totalQueue, formalItems, roundCount, summary])
+
+  const actionRoute = action?.route || '/review'
+
+  // ── Loading state ──
+  if (summaryStatus === 'idle' || summaryStatus === 'loading') {
+    if (!summary) {
+      return (
+        <div className="p-6 max-w-3xl mx-auto">
+          <div className="animate-pulse space-y-4">
+            <div className="h-8 bg-gray-200 rounded w-1/3" />
+            <div className="h-40 bg-gray-100 rounded-xl" />
+            <div className="grid grid-cols-3 gap-3">
+              <div className="h-20 bg-gray-100 rounded-xl" />
+              <div className="h-20 bg-gray-100 rounded-xl" />
+              <div className="h-20 bg-gray-100 rounded-xl" />
+            </div>
+          </div>
+        </div>
+      )
+    }
+  }
+
+  // ── Error state ──
+  if (summaryStatus === 'error' && !summary) {
+    return (
+      <div className="p-6 max-w-3xl mx-auto text-center">
+        <p className="text-gray-500 mb-2">数据加载失败</p>
+        {summaryError && <p className="text-xs text-red-400 mb-4">{summaryError}</p>}
+        <button
+          onClick={() => loadDashboardSummary()}
+          className="px-5 py-2 bg-primary text-white rounded-xl text-sm hover:bg-primary/90 transition-colors"
+        >
+          重试
+        </button>
+      </div>
+    )
+  }
 
   // ── Completely empty → FirstRunGuide ──
   if (isEmpty) {
@@ -223,7 +351,7 @@ export default memo(function Dashboard() {
               }))}
                 onItemAction={(item) => {
                   if (item.type === 'wrongAnswer' && item.sourceId)
-                    navigate(`/wrong-answers/${item.sourceId}`)
+                    navigate(`/review?type=wrongAnswer&id=${item.sourceId}`)
                   else if (item.type === 'flashcard' && item.sourceId)
                     navigate(`/review?type=flashcard&id=${item.sourceId}`)
                   else if ((item.type === 'weakKnowledge' || item.type === 'staleKnowledge') && item.sourceId)

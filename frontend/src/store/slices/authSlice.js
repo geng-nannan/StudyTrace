@@ -16,6 +16,7 @@ export const createAuthSlice = (set, get) => ({
   // ==================== State ====================
   supabaseUser: null,            // { id, email } | null
   authLoading: true,             // 初始化时检查 session
+  authInitStatus: 'idle',        // idle | loading | ready
   authError: null,               // 错误信息
   syncStatus: 'idle',            // 'idle' | 'syncing' | 'error' | 'offline'
   lastSyncAt: loadDataSync('smartstudy_last_sync_at') || null,
@@ -27,8 +28,13 @@ export const createAuthSlice = (set, get) => ({
    * 检查 Supabase 是否有现存 session
    */
   initAuth: async () => {
+    if (get().authInitStatus === 'loading' || get().authInitStatus === 'ready') {
+      return
+    }
+    set({ authInitStatus: 'loading' })
+
     if (!isSupabaseReady()) {
-      set({ authLoading: false, syncStatus: 'offline' })
+      set({ authLoading: false, authInitStatus: 'ready', syncStatus: 'offline' })
       return
     }
 
@@ -79,6 +85,8 @@ export const createAuthSlice = (set, get) => ({
         set({ syncStatus: 'offline' })
       })
     }
+
+    set({ authInitStatus: 'ready' })
   },
 
   /** 注册新用户 */

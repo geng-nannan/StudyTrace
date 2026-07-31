@@ -99,12 +99,14 @@ export const createGamificationSlice = (set, get) => ({
           unlockedAchievements: loadDataSync('smartstudy_unlocked_list') || [],
         })
       }
+      return { success: true, source: 'indexedDB' }
     } catch (err) {
       console.warn('[DB] loadGamificationFromDB 失败:', err)
       set({
         achievements: loadDataSync('smartstudy_achievements') || [],
         unlockedAchievements: loadDataSync('smartstudy_unlocked_list') || [],
       })
+      return { success: true, source: 'fallback' }
     }
   },
 })

@@ -40,15 +40,42 @@ export default function WrongAnswerDetail() {
   const retestItemId = searchParams.get('itemId')
   const retestReturnTo = searchParams.get('returnTo')
 
-  // Store
-  const wrongAnswer = useStore(s => s.wrongAnswers.find(w => w.id === id))
+  // Store — 所有 Hook 必须在此处完成，在条件 return 之前
+  const storeWA = useStore(s => s.wrongAnswers.find(w => w.id === id))
+  const loadWrongAnswerById = useStore(s => s.loadWrongAnswerById)
+  const [wrongAnswer, setWrongAnswer] = useState(storeWA)
+  const [dbLoading, setDbLoading] = useState(!storeWA)
+  const [dbError, setDbError] = useState(null)
+
+  // Fallback: load from Dexie when not in limited store array
+  useEffect(() => {
+    let cancelled = false
+    if (storeWA) {
+      setWrongAnswer(storeWA)
+      setDbLoading(false)
+      setDbError(null)
+    } else if (id && typeof loadWrongAnswerById === 'function') {
+      setDbLoading(true)
+      loadWrongAnswerById(id).then(record => {
+        if (cancelled) return
+        if (record) setWrongAnswer(record)
+        setDbLoading(false)
+      }).catch(err => {
+        if (cancelled) return
+        console.warn('[WA Detail] 加载失败:', err)
+        setDbError(err.message || '加载失败')
+        setDbLoading(false)
+      })
+    } else {
+      setDbLoading(false)
+    }
+    return () => { cancelled = true }
+  }, [id, storeWA])
+
   const updateWrongAnswer = useStore(s => s.updateWrongAnswer)
   const deleteWrongAnswer = useStore(s => s.deleteWrongAnswer)
   const recordReattempt = useStore(s => s.recordReattempt)
   const graphNodes = useStore(s => s.graphNodes) || []
-
-  // ── Stage 1: 录入题目（确认） ──
-  // (Only need to confirm review, no new data needed since already captured)
 
   // ── Stage 2: 完成订正 ──
   const [step2Answer, setStep2Answer] = useState('')
@@ -61,7 +88,7 @@ export default function WrongAnswerDetail() {
   const [newKpName, setNewKpName] = useState('')
 
   // ── Stage control ──
-  const [stage, setStage] = useState('confirm') // 'confirm' | 'correct' | 'join' | 'done'
+  const [stage, setStage] = useState('confirm')
   const [showMoreOptions, setShowMoreOptions] = useState(false)
 
   // ── Leave protection ──
@@ -163,13 +190,45 @@ export default function WrongAnswerDetail() {
     setStage('done')
   }
 
-  // ── Not found ──
+  // ── Recommendations (top 3 nodes by match) ──
+  // ALL hooks above — NOW safe to conditionally return below
+  const kpRecommendations = useMemo(() => {
+    if (selectedKpIds.length > 0) return []
+    return graphNodes.slice(0, 3)
+  }, [graphNodes, selectedKpIds])
+
+  // ── 数据库加载中 ──
+  if (dbLoading) {
+    return (
+      <div className="p-6 max-w-2xl mx-auto text-center py-20">
+        <p className="text-5xl mb-4 animate-pulse">⏳</p>
+        <p className="text-lg text-gray-500 font-medium mb-2">加载中...</p>
+      </div>
+    )
+  }
+
+  // ── 数据库失败 ──
+  if (dbError) {
+    return (
+      <div className="p-6 max-w-2xl mx-auto text-center py-20">
+        <p className="text-5xl mb-4">⚠️</p>
+        <p className="text-lg text-orange-600 font-medium mb-2">加载失败</p>
+        <p className="text-sm text-gray-400 mb-6">{dbError}</p>
+        <button onClick={() => { setDbError(null); setDbLoading(true); loadWrongAnswerById(id).then(r => { if (r) setWrongAnswer(r); setDbLoading(false) }).catch(e => { setDbError(e.message); setDbLoading(false) }) }}
+          className="px-5 py-2.5 bg-primary text-white rounded-xl font-medium hover:bg-primary/90">
+          重试
+        </button>
+      </div>
+    )
+  }
+
+  // ── 数据库明确返回 null（不存在）──
   if (!wrongAnswer) {
     return (
       <div className="p-6 max-w-2xl mx-auto text-center py-20">
         <p className="text-5xl mb-4">🔍</p>
         <p className="text-lg text-gray-600 font-medium mb-2">错题未找到</p>
-        <p className="text-sm text-gray-400 mb-6">该错题可能已被删除</p>
+        <p className="text-sm text-gray-400 mb-6">该错题可能已被删除，或 ID 不正确</p>
         <button onClick={() => navigate('/wrong-answers')}
           className="px-5 py-2.5 bg-primary text-white rounded-xl font-medium hover:bg-primary/90">
           返回错题库
@@ -177,12 +236,6 @@ export default function WrongAnswerDetail() {
       </div>
     )
   }
-
-  // ─── Recommendations (top 3 nodes by match) ───
-  const kpRecommendations = useMemo(() => {
-    if (selectedKpIds.length > 0) return []
-    return graphNodes.slice(0, 3)
-  }, [graphNodes, selectedKpIds])
 
   // ═══════════════════════════════════════════════════════════════
   // RENDER

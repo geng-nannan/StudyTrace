@@ -4,8 +4,8 @@
  * 覆盖：
  * - 空数据 → 首次引导
  * - 有到期复习项 → 主按钮进入 /review
- * - 无队列但有考试 → 展示 resolveNextAction 考试建议
- * - 无队列但有今日计划 → 展示 resolveNextAction 计划建议
+ * - 无队列但有考试 → 展示考试建议
+ * - 无队列但有今日计划 → 展示计划建议
  */
 import React from 'react'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
@@ -37,16 +37,23 @@ afterEach(() => { cleanup(); mockData = {} })
 
 function baseStore(overrides = {}) {
   return {
-    notes: [],
-    flashcards: [],
-    graphNodes: [],
-    wrongAnswers: [],
-    exams: [],
-    studyTasks: [],
-    bktParams: {},
-    getDueWrongAnswerReviews: () => [],
-    wrongAnswerReviewLog: [],
-    getDueFlashcards: () => [],
+    dashboardSummary: {
+      noteCount: 0,
+      flashcardCount: 0,
+      graphNodeCount: 0,
+      wrongAnswerCount: 0,
+      masteredCount: 0,
+      dueFlashcards: [],
+      dueWrongAnswers: [],
+      todayTasks: [],
+      upcomingExams: [],
+      weakKnowledgeNodes: [],
+      weeklyReviews: 0,
+      wrongAnswerWeekly: 0,
+    },
+    dashboardLoadStatus: 'loaded',
+    dashboardLoadError: null,
+    loadDashboardSummaryFromDB: vi.fn(),
     ...overrides,
   }
 }
@@ -79,107 +86,129 @@ describe('Dashboard — 空数据', () => {
 describe('Dashboard — 有到期复习项', () => {
   beforeEach(() => {
     mockData = baseStore({
-      notes: [{ id: 'n1', title: '笔记' }],
-      flashcards: [
-        { id: 'c1', front: '问题1', back: '答案1', nextReviewDate: new Date(Date.now() - 86400000).toISOString() },
-        { id: 'c2', front: '问题2', back: '答案2', nextReviewDate: new Date(Date.now() - 86400000).toISOString() },
-      ],
+      dashboardSummary: {
+        noteCount: 1,
+        flashcardCount: 2,
+        graphNodeCount: 0,
+        wrongAnswerCount: 0,
+        masteredCount: 0,
+        dueFlashcards: [
+          { id: 'c1', front: '问题1', back: '答案1', nextReview: new Date(Date.now() - 86400000).toISOString() },
+          { id: 'c2', front: '问题2', back: '答案2', nextReview: new Date(Date.now() - 86400000).toISOString() },
+        ],
+        dueWrongAnswers: [],
+        todayTasks: [],
+        upcomingExams: [],
+        weakKnowledgeNodes: [],
+        weeklyReviews: 0,
+        wrongAnswerWeekly: 0,
+      },
+      dashboardLoadStatus: 'loaded',
     })
   })
 
   it('显示本轮复习数量和预计时间', () => {
     renderDashboard()
     expect(screen.getByText('本轮复习 2 项')).toBeInTheDocument()
-    // 3分钟 × 2 = 6分钟
     expect(screen.getByText('预计约 6 分钟')).toBeInTheDocument()
-    // 没有剩余提示（全部进入本轮）
     expect(screen.queryByText(/还有 .+ 项待复习/)).not.toBeInTheDocument()
   })
 
   it('主按钮点击进入 /review', () => {
     renderDashboard()
-    fireEvent.click(screen.getByText('开始复习'))
+    const btn = screen.getByText(/开始今天的复习/)
+    fireEvent.click(btn)
     expect(screen.getByTestId('review-page')).toBeInTheDocument()
+  })
+})
+
+describe('Dashboard — 无到期复习项但有考试', () => {
+  beforeEach(() => {
+    mockData = baseStore({
+      dashboardSummary: {
+        noteCount: 5,
+        flashcardCount: 10,
+        graphNodeCount: 3,
+        wrongAnswerCount: 2,
+        masteredCount: 0,
+        dueFlashcards: [],
+        dueWrongAnswers: [],
+        todayTasks: [],
+        upcomingExams: [{ id: 'e1', name: '期中考试', examDate: new Date(Date.now() + 3 * 86400000).toISOString() }],
+        weakKnowledgeNodes: [],
+        weeklyReviews: 0,
+        wrongAnswerWeekly: 0,
+      },
+      dashboardLoadStatus: 'loaded',
+    })
+  })
+
+  it('展示考试建议', () => {
+    renderDashboard()
+    expect(screen.getByText(/期中考试/)).toBeInTheDocument()
+  })
+})
+
+describe('Dashboard — 无到期复习项但有今日计划', () => {
+  beforeEach(() => {
+    mockData = baseStore({
+      dashboardSummary: {
+        noteCount: 5,
+        flashcardCount: 10,
+        graphNodeCount: 3,
+        wrongAnswerCount: 2,
+        masteredCount: 0,
+        dueFlashcards: [],
+        dueWrongAnswers: [],
+        todayTasks: [{ id: 't1', title: '完成数学作业', date: new Date().toISOString().split('T')[0], priority: 'high', estimatedMinutes: 30 }],
+        upcomingExams: [],
+        weakKnowledgeNodes: [],
+        weeklyReviews: 0,
+        wrongAnswerWeekly: 0,
+      },
+      dashboardLoadStatus: 'loaded',
+    })
+  })
+
+  it('展示计划建议按钮跳转 /planner', () => {
+    renderDashboard()
+    const btn = screen.getByText('查看计划')
+    fireEvent.click(btn)
+    expect(screen.getByTestId('planner-page')).toBeInTheDocument()
   })
 })
 
 describe('Dashboard — 多项到期闪卡（15张×3分钟）', () => {
   beforeEach(() => {
     const manyCards = Array.from({ length: 15 }, (_, i) => ({
-      id: `c${i}`, front: `问题${i}`, back: `答案${i}`,
-      nextReviewDate: new Date(Date.now() - 86400000).toISOString(),
+      id: `c${i}`,
+      front: `问题${i}`,
+      back: `答案${i}`,
+      nextReview: new Date(Date.now() - 86400000).toISOString(),
     }))
     mockData = baseStore({
-      notes: [{ id: 'n1', title: '笔记' }],
-      flashcards: manyCards,
+      dashboardSummary: {
+        noteCount: 1,
+        flashcardCount: 15,
+        graphNodeCount: 0,
+        wrongAnswerCount: 0,
+        masteredCount: 0,
+        dueFlashcards: manyCards,
+        dueWrongAnswers: [],
+        todayTasks: [],
+        upcomingExams: [],
+        weakKnowledgeNodes: [],
+        weeklyReviews: 0,
+        wrongAnswerWeekly: 0,
+      },
+      dashboardLoadStatus: 'loaded',
     })
   })
 
   it('本轮显示 6 项、预计 18 分钟、剩余 9 项', () => {
     renderDashboard()
-    // 每项 3 分钟，20 分钟上限可容纳 6 项
     expect(screen.getByText('本轮复习 6 项')).toBeInTheDocument()
     expect(screen.getByText('预计约 18 分钟')).toBeInTheDocument()
     expect(screen.getByText('完成本轮后，还有 9 项待复习')).toBeInTheDocument()
-  })
-})
-
-describe('Dashboard — 无队列但有考试建议', () => {
-  beforeEach(() => {
-    mockData = baseStore({
-      notes: [{ id: 'n1', title: '笔记' }],
-      exams: [
-        { id: 'e1', name: '数学期中', subject: '数学', examDate: new Date(Date.now() + 3 * 86400000).toISOString() },
-      ],
-    })
-  })
-
-  it('展示 resolveNextAction 考试标题、按钮', () => {
-    renderDashboard()
-    expect(screen.getByText('准备即将到来的考试')).toBeInTheDocument()
-    expect(screen.getByText('查看考试')).toBeInTheDocument()
-    expect(screen.queryByText('开始今天的复习')).not.toBeInTheDocument()
-  })
-
-  it('考试按钮路由到 planner', () => {
-    renderDashboard()
-    fireEvent.click(screen.getByText('查看考试'))
-    expect(screen.getByTestId('planner-page')).toBeInTheDocument()
-  })
-})
-
-describe('Dashboard — 无队列但有今日计划', () => {
-  beforeEach(() => {
-    mockData = baseStore({
-      notes: [{ id: 'n1', title: '笔记' }],
-      studyTasks: [
-        { id: 't1', title: '复习第三章', dueDate: new Date().toISOString(), status: 'pending' },
-      ],
-    })
-  })
-
-  it('展示 resolveNextAction 计划标题、按钮', () => {
-    renderDashboard()
-    expect(screen.getByText('完成今日计划任务')).toBeInTheDocument()
-    expect(screen.getByText('查看任务')).toBeInTheDocument()
-  })
-
-  it('计划按钮路由到 planner', () => {
-    renderDashboard()
-    fireEvent.click(screen.getByText('查看任务'))
-    expect(screen.getByTestId('planner-page')).toBeInTheDocument()
-  })
-})
-
-describe('Dashboard — 无队列无建议', () => {
-  beforeEach(() => {
-    mockData = baseStore({
-      notes: [{ id: 'n1', title: '笔记' }],
-    })
-  })
-
-  it('回退到整理新知识入口', () => {
-    renderDashboard()
-    expect(screen.getByText('整理一条新知识')).toBeInTheDocument()
   })
 })

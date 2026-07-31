@@ -17,7 +17,7 @@ const DEFAULT_STATUSES = { pending: '待开始', 'in-progress': '进行中', com
 
 export const createPlannerSlice = (set, get) => ({
   // ==================== State ====================
-  studyTasks: loadDataSync(STORAGE_KEY) || [],
+  studyTasks: [],
   plannerGenerating: false,
   plannerError: null,
   plannerWeekStart: getMonday(),
@@ -360,8 +360,10 @@ export const createPlannerSlice = (set, get) => ({
         set({ studyTasks: tasks })
         saveDataSync(STORAGE_KEY, tasks)
       }
+      return { success: true, source: 'indexedDB' }
     } catch (err) {
       console.warn('[DB] loadPlannerFromDB 失败:', err)
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
     }
   },
 })

@@ -30,7 +30,7 @@ export const createAnalyticsSlice = (set, get) => ({
     newCardsTarget: 5,
   },
   studyTime: loadDataSync(STORAGE_KEYS.STUDY_TIME) || {},
-  pomodoroSessions: loadDataSync(STORAGE_KEYS.POMODORO_LOG) || [],
+  pomodoroSessions: [],
   activePomodoro: null,
 
   // ==================== Actions ====================
@@ -186,31 +186,19 @@ export const createAnalyticsSlice = (set, get) => ({
   /** 从 IndexedDB 加载 */
   loadAnalyticsFromDB: async () => {
     try {
-      const studyDays = await db.studyDays.toArray()
+      const heatmapFromDB = {}
+      await db.studyDays.each(record => { heatmapFromDB[record.date] = record.count })
       const goals = await db.goals.toArray()
-      // Phase 2: 加载周目标
-      const weeklyGoalsData = await db.weeklyGoals?.toArray().catch(() => [])
-      const selectedNodeData = await db.selectedDailyNode?.toArray().catch(() => [])
-      // studyHeatmap 格式转换：studyDays 数组 → { date: count } 对象
-      let heatmapFromDB = {}
-      if (studyDays.length > 0) {
-        studyDays.forEach(d => { heatmapFromDB[d.date] = d.cardCount || d.totalMinutes || 0 })
-      }
+      const sessions = await db.pomodoroSessions ? db.pomodoroSessions.toArray() : []
       set({
         studyHeatmap: Object.keys(heatmapFromDB).length > 0 ? heatmapFromDB : (loadDataSync(STORAGE_KEYS.STUDY_HEATMAP) || {}),
         dailyGoals: goals.length > 0 ? goals[0] : (loadDataSync(STORAGE_KEYS.DAILY_GOALS) || { reviewTarget: 20, pomodoroTarget: 4, noteTarget: 1, newCardsTarget: 5 }),
-        pomodoroSessions: loadDataSync(STORAGE_KEYS.POMODORO_LOG) || [], // 番茄钟日志暂保留localStorage
-        streak: (() => {
-          const raw = loadDataSync(STORAGE_KEYS.STREAK) || { current: 0, longest: 0, lastDate: null }
-          return { current: raw.current || 0, longest: raw.longest || 0, lastDate: raw.lastDate || null, protectedDays: raw.protectedDays ?? 1, recoveryStatus: raw.recoveryStatus || null, recoveryDaysLeft: raw.recoveryDaysLeft || 0, brokenDate: raw.brokenDate || null, milestones: raw.milestones || [] }
-        })(),
-        studyTime: loadDataSync(STORAGE_KEYS.STUDY_TIME) || {}, // studyTime暂保留localStorage
-        // Phase 2
-        weeklyGoals: weeklyGoalsData || [],
-        selectedDailyNode: selectedNodeData.length > 0 ? selectedNodeData[0] : null,
+        pomodoroSessions: sessions.length > 0 ? sessions : [],
       })
+      return { success: true, source: Object.keys(heatmapFromDB).length > 0 ? 'indexedDB' : 'fallback' }
     } catch (err) {
       console.warn('[DB] loadAnalyticsFromDB 失败:', err)
+      return { success: false, error: err.message || '加载统计失败' }
     }
   },
 

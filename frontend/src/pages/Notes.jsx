@@ -76,13 +76,15 @@ export default function Notes() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { noteId: urlNoteId } = useParams()
   const notes = useStore((s) => s.notes)
+  const flashcards = useStore((s) => s.flashcards)
   const addNote = useStore((s) => s.addNote)
   const updateNote = useStore((s) => s.updateNote)
   const deleteNote = useStore((s) => s.deleteNote)
   const deleteWithUndo = useStore((s) => s.deleteWithUndo)
   const reorderNotes = useStore((s) => s.reorderNotes)
   const getAllTags = useStore((s) => s.getAllTags)
-  const generateFlashcardsFromNote = useStore((s) => s.generateFlashcardsFromNote)
+  const previewFlashcardsFromNote = useStore((s) => s.previewFlashcardsFromNote)
+  const confirmFlashcardsFromNote = useStore((s) => s.confirmFlashcardsFromNote)
   const getRelatedNotes = useStore((s) => s.getRelatedNotes)
   const parseNoteLinks = useStore((s) => s.parseNoteLinks)
   const exportNoteAsMarkdown = useStore((s) => s.exportNoteAsMarkdown)
@@ -476,15 +478,12 @@ export default function Notes() {
   }
 
   const handleGenerate = async (noteId) => {
-    setGenerating(true)
-    setGenResult(null)
-    try {
-      const cards = await generateFlashcardsFromNote(noteId)
-      setGenResult({ noteId, success: true, count: cards.length })
-    } catch (err) {
-      setGenResult({ noteId, success: false, error: err.message })
-    } finally {
+    // 右键菜单：打开编辑器 + 完成引导，不立即保存
+    const note = notes.find(n => n.id === noteId)
+    if (note) {
+      openEdit(note)
       setGenerating(false)
+      setGenResult(null)
     }
   }
 
@@ -855,7 +854,7 @@ export default function Notes() {
                       noteId={savedNoteId}
                       noteKnowledgePointIds={editingNote.knowledgePointIds || []}
                       allKnowledgePoints={graphNodes}
-                      flashcardCount={0}
+                      flashcardCount={flashcards.filter(card => card.noteId === savedNoteId).length}
                       generatedCards={generatedCards}
                       onLinkKnowledge={(kpId) => {
                         const current = editingNote.knowledgePointIds || []
@@ -868,9 +867,9 @@ export default function Notes() {
                       }}
                       onGenerateCards={async (count) => {
                         try {
-                          const cards = await generateFlashcardsFromNote(savedNoteId)
-                          setGeneratedCards(cards || [])
-                          return cards
+                          const previews = await previewFlashcardsFromNote(savedNoteId)
+                          setGeneratedCards(previews || [])
+                          return previews
                         } catch (err) {
                           toast.error('生成失败：' + err.message)
                           return []
@@ -879,8 +878,27 @@ export default function Notes() {
                       onDeleteCard={(i) => {
                         setGeneratedCards(prev => prev.filter((_, idx) => idx !== i))
                       }}
-                      onConfirmCards={() => {
-                        toast.success('复习卡已加入复习队列')
+                      onConfirmCards={async () => {
+                        const previews = generatedCards
+                        if (!previews || previews.length === 0) {
+                          toast.warning('没有可确认的复习卡')
+                          return []
+                        }
+                        try {
+                          const saved = await confirmFlashcardsFromNote(savedNoteId, previews)
+                          if (saved.length > 0) {
+                            setGeneratedCards([])
+                            toast.success(`已加入 ${saved.length} 张复习卡`)
+                          }
+                          return saved
+                        } catch (err) {
+                          toast.error('保存失败：' + (err.message || '请重试'))
+                          return []
+                        }
+                      }}
+                      onSkipDraft={() => {
+                        setGeneratedCards([])
+                        toast.info('已跳过生成复习卡')
                       }}
                       onNavigateReview={() => { handleCloseEditor(); navigate('/dashboard') }}
                     />

@@ -13,25 +13,15 @@ const TAG_COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab
 
 export const createLearningSlice = (set, get) => ({
   // ==================== State ====================
-  reflections: loadDataSync('smartstudy_reflections') || [],
+  reflections: [],
   reflectionPrompts: loadDataSync('smartstudy_reflection_prompts') || null,
-  feynmanSessions: loadDataSync('smartstudy_feynman_sessions') || [],
+  feynmanSessions: [],
   feynmanTemplates: feynmanTemplatesData,
-  learningCycleLogs: (() => {
-    const raw = loadDataSync(STORAGE_KEYS.CYCLE_LOGS) || []
-    return raw.map(c => ({
-      ...c,
-      microCycleCompleted: c.microCycleCompleted ?? false,
-      microCycleCompletedAt: c.microCycleCompletedAt ?? null,
-      microCycleSteps: c.microCycleSteps ?? [],
-      fullCycleCompleted: c.fullCycleCompleted ?? (c.status === 'completed' && !Object.values(c.steps || {}).some(s => s.skipped)),
-      fullCycleCompletedAt: c.fullCycleCompletedAt ?? (c.status === 'completed' ? c.completedAt : null),
-    }))
-  })(),
-  contentLinks: loadDataSync(STORAGE_KEYS.CONTENT_LINKS) || [],
-  globalTags: loadDataSync(STORAGE_KEYS.GLOBAL_TAGS) || [],
-  exams: loadDataSync(STORAGE_KEYS.EXAMS) || [],
-  masteryMilestones: loadDataSync(STORAGE_KEYS.MASTERY_MILESTONES) || [],
+  learningCycleLogs: [],
+  contentLinks: [],
+  globalTags: [],
+  exams: [],
+  masteryMilestones: [],
   _migrationV2Done: loadDataSync(STORAGE_KEYS.MIGRATION_V2) || false,
 
   // ==================== Reflections ====================
@@ -505,24 +495,67 @@ export const createLearningSlice = (set, get) => ({
     return { notes, flashcards, nodes, reflections, feynmanSessions }
   },
 
-  // ==================== Migration V2 ====================
-  migrateToV2: () => {
-    if (get()._migrationV2Done) return
-    const state = get()
-    const allTagNames = new Set()
-    state.notes.forEach(n => (n.tags || []).forEach(t => allTagNames.add(t)))
-    state.flashcards.forEach(c => (c.tags || []).forEach(t => allTagNames.add(t)))
-    state.graphNodes.forEach(n => (n.tags || []).forEach(t => allTagNames.add(t)))
-    state.cardTags.forEach(t => allTagNames.add(t))
-    let idx = 0
-    const newTags = Array.from(allTagNames).map(name => ({
-      id: generateId(), name, color: TAG_COLORS[idx++ % TAG_COLORS.length],
-      counts: { notes: 0, flashcards: 0, nodes: 0, feynman: 0, reflections: 0 },
-      createdAt: new Date().toISOString(),
-    }))
-    if (newTags.length > 0) { set({ globalTags: newTags }); saveDataSync(STORAGE_KEYS.GLOBAL_TAGS, newTags); get().updateTagCounts() }
-    set({ _migrationV2Done: true }); saveDataSync(STORAGE_KEYS.MIGRATION_V2, true)
-    console.log('[Migration] V2 数据迁移完成，已导入 ' + newTags.length + ' 个标签')
+  // ==================== Migration V2（async，直接从 Dexie 读取）====================
+  migrateToV2: async () => {
+    const done = get()._migrationV2Done
+    try {
+      // 即使标记为 true，也检查数据库是否有标签（修复旧错误标记）
+      const existingTags = await db.tags.toArray()
+      if (done && existingTags.length > 0) {
+        return { success: true, alreadyMigrated: true }
+      }
+      // 从 Dexie 读取所有标签来源
+      const [notes, flashcards, graphNodes] = await Promise.all([
+        db.notes.toArray(),
+        db.flashcards.toArray(),
+        db.graphNodes.toArray(),
+      ])
+      const allTagNames = new Set()
+      notes.forEach(n => (n.tags || []).forEach(t => allTagNames.add(t)))
+      flashcards.forEach(c => (c.tags || []).forEach(t => allTagNames.add(t)))
+      graphNodes.forEach(n => (n.tags || []).forEach(t => allTagNames.add(t)))
+      // 空数据迁移也正确写入 localStorage 完成标志
+      if (allTagNames.size === 0 && existingTags.length === 0) {
+        set({ _migrationV2Done: true })
+        saveDataSync(STORAGE_KEYS.MIGRATION_V2, true)
+        return { success: true, count: 0 }
+      }
+
+      // 一个 Dexie 读写事务，禁止 clear，只新增缺失标签
+      await db.transaction('rw', db.tags, async () => {
+        const currentTags = await db.tags.toArray()
+        const existingNames = new Set(currentTags.map(t => t.name))
+
+        const toAdd = []
+        let idx = currentTags.length // 颜色索引从已有标签之后开始
+        for (const name of allTagNames) {
+          if (!existingNames.has(name)) {
+            toAdd.push({
+              id: generateId(), name,
+              color: TAG_COLORS[idx++ % TAG_COLORS.length],
+              counts: { notes: 0, flashcards: 0, nodes: 0, feynman: 0, reflections: 0 },
+              createdAt: new Date().toISOString(),
+            })
+          }
+        }
+
+        if (toAdd.length > 0) {
+          await db.tags.bulkPut(toAdd)
+        }
+      })
+
+      // 事务成功后才更新 Store 和 localStorage
+      const finalTags = await db.tags.toArray()
+      set({ globalTags: finalTags, _migrationV2Done: true })
+      saveDataSync(STORAGE_KEYS.GLOBAL_TAGS, finalTags)
+      saveDataSync(STORAGE_KEYS.MIGRATION_V2, true)
+      console.log('[Migration] V2 数据迁移完成，标签总数 ' + finalTags.length + '，新增 ' + (finalTags.length - existingTags.length) + ' 个')
+      return { success: true, count: finalTags.length }
+    } catch (err) {
+      console.error('[Migration] V2 迁移失败:', err)
+      // 不设置完成标志，允许重试
+      return { success: false, error: err.message }
+    }
   },
 
   /** 从 IndexedDB 加载 */
@@ -544,8 +577,10 @@ export const createLearningSlice = (set, get) => ({
         globalTags: tags.length > 0 ? tags : (loadDataSync(STORAGE_KEYS.GLOBAL_TAGS) || []),
         masteryMilestones: masteryMilestones.length > 0 ? masteryMilestones : (loadDataSync(STORAGE_KEYS.MASTERY_MILESTONES) || []),
       })
+      return { success: true, source: 'indexedDB' }
     } catch (err) {
       console.warn('[DB] loadLearningFromDB 失败:', err)
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
     }
   },
 })

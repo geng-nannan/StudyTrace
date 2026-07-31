@@ -8,16 +8,30 @@ import { db } from '../../db/db.js'
 import { fsrsSchedule, RATING_MAP } from '../../utils/fsrs.js'
 import { generateId } from '../../utils/id.js'
 
+/** 简单哈希，用于确定性 ID 生成 */
+function hashStr(str) {
+  let hash = 0
+  for (let i = 0; i < (str || '').length; i++) {
+    const chr = str.charCodeAt(i)
+    hash = ((hash << 5) - hash) + chr
+    hash |= 0
+  }
+  return Math.abs(hash).toString(36) + '-' + (str.length || 0).toString(36)
+}
+
+/** 模块级 inflight 防并发确认 */
+const inFlightConfirmations = new Map()
+
 export const createFlashcardSlice = (set, get) => ({
   // ==================== State ====================
-  flashcards: loadDataSync(STORAGE_KEYS.FLASHCARDS) || [],
-  starredCardIds: loadDataSync(STORAGE_KEYS.STARRED_CARDS) || [],
+  flashcards: [],
+  starredCardIds: [],
   deletedCardIds: [],
   reviewMode: 'standard',
   reviewSchedule: { scheduleMode: 'standard', activeExamId: null, daysLeft: null },
-  reviewLog: loadDataSync(STORAGE_KEYS.REVIEW_LOG) || [],
-  starredCards: loadDataSync(STORAGE_KEYS.STARRED_CARDS) || [],
-  cardTags: loadDataSync(STORAGE_KEYS.CARD_TAGS) || [],
+  reviewLog: [],
+  starredCards: [],
+  cardTags: [],
   recentlyDeleted: null,
 
   // ==================== Actions ====================
@@ -75,10 +89,12 @@ export const createFlashcardSlice = (set, get) => ({
   },
 
   addReviewLog: (entry) => {
-    const log = [...get().reviewLog, { ...entry, id: generateId(), timestamp: new Date().toISOString() }].slice(-500)
+    const now = new Date().toISOString()
+    const record = { ...entry, id: generateId(), timestamp: now, reviewTime: now }
+    const log = [...get().reviewLog, record].slice(-500)
     set({ reviewLog: log })
     saveDataSync(STORAGE_KEYS.REVIEW_LOG, log)
-    db.reviewLogs.put({ ...entry, id: generateId(), timestamp: new Date().toISOString() }).catch(err => console.warn('[DB] reviewLogs.put 失败:', err))
+    db.reviewLogs.put(record).catch(err => console.warn('[DB] reviewLogs.put 失败:', err))
   },
 
   getDueFlashcards: () => {
@@ -320,37 +336,151 @@ export const createFlashcardSlice = (set, get) => ({
     return false
   },
 
-  generateFlashcardsFromNote: async (noteId) => {
-    const note = get().notes.find(n => n.id === noteId); if (!note || !note.content) return []
+  /** 预生成闪卡草稿（不持久化） */
+  previewFlashcardsFromNote: async (noteId) => {
+    const note = get().notes.find(n => n.id === noteId)
+    if (!note || !note.content) return []
+    const batchId = 'draft-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
     try {
       const { default: aiClient } = await import('../../services/aiClient.js')
       const result = await aiClient.flashcards({ noteContent: note.content.substring(0, 50000), noteTitle: note.title || '无标题' })
       if (result.error) throw new Error(result.error)
-      const cards = (result.cards || []).map(fc => get().addFlashcard({ front: fc.front, back: fc.back, noteId }))
-      setTimeout(() => {
-        const currentState = get()
-        cards.forEach(card => { currentState.addContentLink('note', noteId, 'flashcard', card.id, 'derived') })
-        const activeCycle = currentState.learningCycleLogs.find(c => c.noteId === noteId && c.status === 'in_progress')
-        if (activeCycle) { currentState.updateCycleStep(activeCycle.id, 'flashcard', { completed: true, generatedCount: cards.length }) }
-      }, 200)
-      return cards
+      return (result.cards || []).map((fc, idx) => {
+        const draftId = batchId + '-' + idx
+        return {
+          _draftBatchId: batchId,
+          _draftId: draftId,
+          _persistedCardId: 'pc-' + hashStr(draftId),
+          noteId,
+          front: fc.front,
+          back: fc.back,
+        }
+      })
     } catch (err) {
       console.error('AI 生成闪卡失败:', err)
       const lines = note.content.split('\n').filter(l => l.trim().length > 5)
-      const cards = []
-      for (let i = 0; i < Math.min(3, lines.length); i++) {
-        const line = lines[i].trim()
+      return lines.slice(0, 3).map((line, idx) => {
+        const draftId = batchId + '-' + idx
         const q = line.length > 30 ? line.slice(0, 30) + '...' : line
-        cards.push(get().addFlashcard({ front: `笔记"${note.title}"中的内容：${q} 是什么意思？`, back: line, noteId }))
-      }
-      setTimeout(() => {
-        const currentState = get()
-        cards.forEach(card => { currentState.addContentLink('note', noteId, 'flashcard', card.id, 'derived') })
-        const activeCycle = currentState.learningCycleLogs.find(c => c.noteId === noteId && c.status === 'in_progress')
-        if (activeCycle) { currentState.updateCycleStep(activeCycle.id, 'flashcard', { completed: true, generatedCount: cards.length }) }
-      }, 200)
-      return cards
+        return {
+          _draftBatchId: batchId,
+          _draftId: draftId,
+          _persistedCardId: 'pc-' + hashStr(draftId),
+          noteId,
+          front: '笔记"' + note.title + '"中的内容：' + q + ' 是什么意思？',
+          back: line,
+        }
+      })
     }
+  },
+
+  /** 确认保存一批闪卡草稿（异步 + 事务 + 幂等） */
+  confirmFlashcardsFromNote: async (noteId, cardDataArray) => {
+    if (!Array.isArray(cardDataArray) || cardDataArray.length === 0) return []
+    const batchId = cardDataArray[0]?._draftBatchId
+
+    // 模块级 inflight 防并发
+    if (batchId && inFlightConfirmations.has(batchId)) {
+      return inFlightConfirmations.get(batchId)
+    }
+
+    // 检查 Store 中是否已有该批草稿的卡片
+    if (batchId) {
+      const existing = get().flashcards.filter(c => c._sourceBatchId === batchId)
+      if (existing.length > 0) {
+        const promise = Promise.resolve(existing)
+        inFlightConfirmations.set(batchId, promise)
+        return existing
+      }
+    }
+
+    const now = new Date().toISOString()
+    // 使用 _persistedCardId 作为最终闪卡主键
+    const cardsToCreate = cardDataArray.map(cardData => ({
+      id: cardData._persistedCardId || hashStr(cardData._draftId || cardData.front),
+      front: cardData.front || '',
+      back: cardData.back || '',
+      noteId,
+      tags: [],
+      knowledgePointIds: [],
+      nextReviewDate: now,
+      intervalLevel: 0,
+      correctCount: 0,
+      repetitions: 0,
+      easeFactor: 2.5,
+      interval: 0,
+      createdAt: now,
+      _sourceBatchId: batchId || null,
+    }))
+
+    // 内容链接用确定性 ID
+    const linksToCreate = noteId
+      ? cardsToCreate.map(card => ({
+          id: 'link-' + hashStr(noteId + '-' + card.id),
+          sourceType: 'note',
+          sourceId: noteId,
+          targetType: 'flashcard',
+          targetId: card.id,
+          linkType: 'derived',
+        }))
+      : []
+
+    // 使用文件顶部已有的 db 模块（无动态 import）
+    const execConfirm = async () => {
+      try {
+        if (typeof db.transaction === 'function') {
+          await db.transaction('rw', db.flashcards, db.contentLinks, async () => {
+            for (const card of cardsToCreate) {
+              const exists = await db.flashcards.get(card.id)
+              if (!exists) await db.flashcards.add(card)
+            }
+            for (const link of linksToCreate) {
+              const exists = await db.contentLinks.get(link.id)
+              if (!exists) await db.contentLinks.add(link)
+            }
+          })
+        } else {
+          for (const card of cardsToCreate) {
+            const exists = await db.flashcards.get(card.id)
+            if (!exists) await db.flashcards.add(card)
+          }
+        }
+
+        // 事务成功后按 card ID 合并更新 Store
+        const existingMap = new Map(get().flashcards.map(c => [c.id, c]))
+        for (const card of cardsToCreate) {
+          if (!existingMap.has(card.id)) existingMap.set(card.id, card)
+        }
+        set({ flashcards: [...existingMap.values()] })
+
+        const currentState = get()
+        const activeCycle = currentState.learningCycleLogs?.find(
+          c => c.noteId === noteId && c.status === 'in_progress'
+        )
+        if (activeCycle) {
+          currentState.updateCycleStep(activeCycle.id, 'flashcard', {
+            completed: true,
+            generatedCount: cardsToCreate.length,
+          })
+        }
+        return cardsToCreate
+      } catch (dbErr) {
+        console.error('[DB] confirmFlashcardsFromNote 事务失败:', dbErr)
+        throw dbErr
+      }
+    }
+
+    // 在任何 await 前创建并登记 Promise（同步返回同一 Promise）
+    const promise = execConfirm()
+    if (batchId) inFlightConfirmations.set(batchId, promise)
+
+    // 使用 then(cleanup, cleanup) 避免 finally 产生 unhandledRejection
+    const cleanup = () => {
+      if (batchId) inFlightConfirmations.delete(batchId)
+    }
+    promise.then(cleanup, cleanup)
+
+    return promise
   },
 
   getReviewSchedule: () => {
@@ -457,18 +587,18 @@ export const createFlashcardSlice = (set, get) => ({
     try {
       const flashcards = await db.flashcards.toArray()
       const reviewLogs = await db.reviewLogs.toArray()
-      const fsrsData = await db.fsrsParams?.toArray().catch(() => [])
-      const fsrsMap = {}
-      if (fsrsData.length > 0) {
-        fsrsData.forEach(p => { fsrsMap[p.cardId] = p })
-      }
       set({
         flashcards: flashcards.length > 0 ? flashcards : (loadDataSync(STORAGE_KEYS.FLASHCARDS) || []),
         reviewLog: reviewLogs.length > 0 ? reviewLogs : (loadDataSync(STORAGE_KEYS.REVIEW_LOG) || []),
-        fsrsParams: fsrsMap,
       })
+      return { success: true, source: flashcards.length > 0 ? 'indexedDB' : 'fallback' }
     } catch (err) {
       console.warn('[DB] loadFlashcardsFromDB 失败:', err)
+      set({
+        flashcards: loadDataSync(STORAGE_KEYS.FLASHCARDS) || [],
+        reviewLog: loadDataSync(STORAGE_KEYS.REVIEW_LOG) || [],
+      })
+      return { success: true, source: 'fallback' }
     }
   },
 

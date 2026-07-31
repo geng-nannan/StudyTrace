@@ -7,8 +7,12 @@ import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js
 import { db } from '../../db/db.js'
 import { clearAllData } from '../../utils/storage.js'
 import { migrateAllData, checkMigrationFlag, migrateV8WrongAnswerStatus } from '../../db/migration.js'
+import { isWrongAnswerDue } from '../../domain/wrongAnswerStatus.js'
 
-export const createAppSlice = (set, get) => ({
+export const createAppSlice = (set, get) => {
+  let dataLoadPromise = null
+
+  return ({
   // ==================== State ====================
   theme: loadDataSync('smartstudy_theme') || 'light',
   themeFollowSystem: loadDataSync('smartstudy_theme_follow') || false,
@@ -17,6 +21,25 @@ export const createAppSlice = (set, get) => ({
   showNotifications: loadDataSync('smartstudy_notifications') ?? true,
   userProfile: loadDataSync('smartstudy_user_profile') || { name: '', grade: '', subject: '', motto: '' },
   dataLoaded: false,
+  dataLoadStatus: 'idle',   // idle | loading | loaded | error
+  dataLoadError: null,
+  // 各模块独立加载状态
+  notesLoadStatus: 'idle',
+  flashcardsLoadStatus: 'idle',
+  wrongAnswersLoadStatus: 'idle',
+  examPapersLoadStatus: 'idle',
+  graphLoadStatus: 'idle',
+  analyticsLoadStatus: 'idle',
+  learningLoadStatus: 'idle',
+  gamificationLoadStatus: 'idle',
+  plannerLoadStatus: 'idle',
+  pathLoadStatus: 'idle',
+  bktLoadStatus: 'idle',
+  // Dashboard 轻量状态（Phase 1：按需加载）
+  dashboardLoadStatus: 'idle',
+  dashboardLoadError: null,
+  dashboardSummary: null,
+  dashboardQueueItems: [],
   activeTab: 'dashboard',
 
   // ==================== Actions ====================
@@ -39,57 +62,180 @@ export const createAppSlice = (set, get) => ({
   setActiveTab: (tab) => set({ activeTab: tab }),  // 别名，保持兼容
 
   /**
-   * 核心初始化函数 — 加载所有 slice 数据
-   * 1. 检查迁移标记，未迁移则自动执行 localStorage → IndexedDB 迁移
-   * 2. 从 IndexedDB 加载各 slice 数据
-   * 3. 设置 dataLoaded = true
+   * 核心初始化函数 — 仅加载小型配置和迁移状态。
+   * 各模块数据由对应页面按需加载。
    */
-  loadAllDataFromDB: async () => {
-    try {
-      // Step 1: 检查并执行迁移
-      if (!checkMigrationFlag()) {
-        console.log('[App] 检测到未迁移数据，开始自动迁移...')
-        const result = await migrateAllData()
-        if (result.success) {
-          console.log('[App] 迁移完成')
-        } else {
-          console.warn('[App] 迁移部分失败，使用 localStorage fallback')
+  loadAllDataFromDB: () => {
+    const currentStatus = get().dataLoadStatus
+    if (currentStatus === 'loaded') return Promise.resolve({ success: true, source: 'cache' })
+    if (dataLoadPromise) return dataLoadPromise
+
+    set({ dataLoadStatus: 'loading', dataLoadError: null })
+
+    dataLoadPromise = (async () => {
+      try {
+        // 执行迁移 — 失败必须中断
+        if (!checkMigrationFlag()) {
+          const result = await migrateAllData()
+          if (!result.success) {
+            const errMsg = '数据迁移失败: ' + (result.error || '未知错误')
+            set({ dataLoadStatus: 'error', dataLoadError: errMsg, dataLoaded: false })
+            dataLoadPromise = null // 允许重试
+            return { success: false, error: errMsg }
+          }
         }
+        // 执行标签迁移 — undefined/无返回值视为成功，明确检查 success===false
+        const tagResult = await get().migrateToV2?.()
+        if (tagResult !== undefined && tagResult.success === false) {
+          const errMsg = '标签迁移失败: ' + (tagResult.error || '未知错误')
+          set({ dataLoadStatus: 'error', dataLoadError: errMsg, dataLoaded: false })
+          dataLoadPromise = null // 允许重试
+          return { success: false, error: errMsg }
+        }
+
+        await get().loadAiConfigFromDB?.()
+
+        set({ dataLoaded: true, dataLoadStatus: 'loaded', dataLoadError: null })
+        console.log('[App] 核心初始化完成')
+        return { success: true, source: 'indexedDB' }
+      } catch (err) {
+        console.error('[App] loadAllDataFromDB 失败:', err)
+        set({
+          dataLoaded: false, // 异常时不标记已加载，允许重试
+          dataLoadStatus: 'error',
+          dataLoadError: err instanceof Error ? err.message : String(err),
+        })
+        dataLoadPromise = null // 允许重试
+        return { success: false, error: err instanceof Error ? err.message : String(err) }
+      }
+    })()
+
+    return dataLoadPromise
+  },
+
+  /** Dashboard 轻量加载 — 仅查询计数和有限条目，不加载完整业务数组。 */
+  loadDashboardSummaryFromDB: async () => {
+    const curr = get().dashboardLoadStatus
+    // 已加载完成则直接返回缓存，不重复查询
+    if (curr === 'loaded') return { success: true, source: 'cache' }
+
+    set({ dashboardLoadStatus: 'loading', dashboardLoadError: null })
+    try {
+      const now = new Date()
+      const isoNow = now.toISOString()
+      const today = isoNow.split('T')[0]
+      const weekAgo = new Date(now.getTime() - 7 * 86400000).toISOString()
+      const nextWeek = new Date(now.getTime() + 7 * 86400000).toISOString()
+
+      // 1. 计数查询（count 高效，不传输整表）
+      const noteCount = await db.notes.count()
+      const flashcardCount = await db.flashcards.count()
+      const graphNodeCount = await db.graphNodes.count()
+      const wrongAnswerCount = await db.wrongAnswers.count()
+      // 已掌握知识点计数的近似值（graphNodes 带 mastery 字段）
+      let masteredCount = 0
+      try {
+        const recentNodes = await db.graphNodes.orderBy('id').reverse().limit(100).toArray()
+        masteredCount = recentNodes.filter(n => n.mastery && n.mastery > 0.7).length
+      } catch {
+        masteredCount = 0
       }
 
-      // Step 2: 从 IndexedDB 加载各 slice 数据
-      await get().loadNotesFromDB()
-      await get().loadFlashcardsFromDB()
-      await get().loadGraphFromDB()
-      await get().loadLearningFromDB()
-      await get().loadGamificationFromDB()
-      await get().loadAnalyticsFromDB()
-      get().loadAiConfigFromDB()
-      // Phase 1-4: 加载新增 slice 的 DB 数据
-      await Promise.allSettled([
-        get().loadWrongAnswersFromDB?.(),
-        get().loadExamPapersFromDB?.(),
-        get().loadFlowFromDB?.(),
-        get().loadPathFromDB?.(),
-        get().loadBKTFromDB?.(),
-        get().loadPlannerFromDB?.(),
-      ])
+      // 2. 到期闪卡（最多 10 条）
+      const dueFlashcards = await db.flashcards
+        .where('nextReviewDate')
+        .belowOrEqual(isoNow)
+        .limit(10)
+        .toArray()
 
-      // Step 3: V2 标签迁移（兼容旧数据）
-      get().migrateToV2()
+      // 3. 到期错题 — 使用统一到期判定 isWrongAnswerDue，查询全量再过滤
+      const allWrongAnswers = await db.wrongAnswers.toArray()
+      const dueWrongAnswers = allWrongAnswers
+        .filter(w => isWrongAnswerDue(w, now))
+        .sort((a, b) => new Date(a.nextReviewDate || 0) - new Date(b.nextReviewDate || 0))
+        .slice(0, 10)
 
-      // Step 4: 设置 dataLoaded
-      set({ dataLoaded: true })
-      console.log('[App] 所有数据加载完成')
+      // 4. 今日计划（最多 5 条）
+      const todayTasks = await db.studyTasks
+        .where('date').equals(today).limit(5).toArray()
 
-      // Step 5: 初始化云认证（非阻塞）
-      if (get().initAuth) {
-        get().initAuth()
+      // 5. 临近考试（最多 3 条）
+      const upcomingExams = await db.exams
+        .where('examDate').between(isoNow, nextWeek).limit(3).toArray()
+
+      // 6. 薄弱知识点（BKT pL<0.6，最多 10 条）
+      const allBkt = await db.bktParams.limit(50).toArray()
+      const weakKnowledgeNodes = allBkt
+        .filter(p => (p.pL ?? 0.5) < 0.6)
+        .slice(0, 10)
+
+      // 7. 本周复习数量（reviewLogs 按 reviewTime 范围）
+      let weeklyReviews = 0
+      try {
+        weeklyReviews = await db.reviewLogs
+          .where('reviewTime').above(weekAgo).count()
+      } catch {
+        // reviewLogs 可能无 reviewTime 索引降级
+        weeklyReviews = 0
       }
-    } catch (err) {
-      console.error('[App] loadAllDataFromDB 失败:', err)
-      set({ dataLoaded: true }) // 即使失败也允许 UI 渲染（fallback 到 localStorage）
+
+      // 8. 错题本周复习数（wrongAnswerReviewLog 存 localStorage）
+      let wrongAnswerWeekly = 0
+      try {
+        const ls = localStorage.getItem('smartstudy_wrong_answer_review_log')
+        if (ls) {
+          const logs = JSON.parse(ls)
+          wrongAnswerWeekly = Array.isArray(logs)
+            ? logs.filter(r => (r.reviewedAt || '') >= weekAgo).length
+            : 0
+        }
+      } catch {}
+
+      set({
+        dashboardSummary: {
+          noteCount,
+          flashcardCount,
+          graphNodeCount,
+          wrongAnswerCount,
+          masteredCount,
+          dueFlashcards,
+          dueWrongAnswers,
+          todayTasks,
+          upcomingExams,
+          weakKnowledgeNodes,
+          weeklyReviews,
+          wrongAnswerWeekly,
+        },
+        dashboardLoadStatus: 'loaded',
+        dashboardLoadError: null,
+      })
+      return { success: true, source: 'indexedDB' }
+    } catch (error) {
+      console.warn('[Dashboard] loadDashboardSummaryFromDB 失败:', error)
+      set({
+        dashboardLoadStatus: 'error',
+        dashboardLoadError: error instanceof Error ? error.message : String(error),
+      })
+      return { success: false, error: error instanceof Error ? error.message : String(error) }
     }
+  },
+
+  /** 导出前补齐所有会进入备份的数据，避免未访问页面的数据被导出为空。 */
+  prepareDataExport: async () => {
+    const loaderNames = [
+      'loadNotesFromDB',
+      'loadFlashcardsFromDB',
+      'loadGraphFromDB',
+      'loadLearningFromDB',
+      'loadGamificationFromDB',
+      'loadAnalyticsFromDB',
+      'loadWrongAnswersFromDB',
+    ]
+
+    for (const loaderName of loaderNames) {
+      await get()[loaderName]?.()
+    }
+    get().migrateToV2?.()
   },
 
   /** 导出全部数据为 JSON */
@@ -266,7 +412,26 @@ export const createAppSlice = (set, get) => ({
       achievements: [], unlockedAchievements: [],
       _exportCount: 0, _importCount: 0,
       recentlyDeleted: null,
+      dataLoaded: false,
+      dataLoadStatus: 'idle',
+      dataLoadError: null,
+      notesLoadStatus: 'idle',
+      flashcardsLoadStatus: 'idle',
+      wrongAnswersLoadStatus: 'idle',
+      examPapersLoadStatus: 'idle',
+      graphLoadStatus: 'idle',
+      analyticsLoadStatus: 'idle',
+      learningLoadStatus: 'idle',
+      gamificationLoadStatus: 'idle',
+      plannerLoadStatus: 'idle',
+      pathLoadStatus: 'idle',
+      bktLoadStatus: 'idle',
+      dashboardLoadStatus: 'idle',
+      dashboardLoadError: null,
+      dashboardSummary: null,
+      dashboardQueueItems: [],
     })
     console.log('[Store] 所有状态已重置为默认值')
   },
-})
+  })
+}

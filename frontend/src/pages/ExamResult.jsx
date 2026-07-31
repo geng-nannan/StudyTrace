@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import QuestionRenderer from '../components/exam/QuestionRenderer.jsx'
@@ -9,8 +9,41 @@ export default function ExamResult() {
   const navigate = useNavigate()
 
   const getExamPaperById = useStore((s) => s.getExamPaperById)
+  const loadExamPaperById = useStore((s) => s.loadExamPaperById)
   const updateExamPaper = useStore((s) => s.updateExamPaper)
-  const paper = getExamPaperById(id)
+
+  // Async load from DB
+  const [paper, setPaper] = useState(() => getExamPaperById(id))
+  const [loading, setLoading] = useState(!paper)
+  const [loadError, setLoadError] = useState(null)
+  const [notFound, setNotFound] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    const memPaper = getExamPaperById(id)
+    if (memPaper) {
+      setPaper(memPaper)
+      setLoading(false)
+      return
+    }
+    if (typeof loadExamPaperById !== 'function') return
+    setLoading(true)
+    loadExamPaperById(id).then(record => {
+      if (cancelled) return
+      if (record) {
+        setPaper(record)
+        setNotFound(false)
+      } else {
+        setNotFound(true)
+      }
+      setLoading(false)
+    }).catch(err => {
+      if (cancelled) return
+      setLoadError(err.message || '加载失败')
+      setLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [id])
 
   // 解答题分数调整状态
   const [adjustedScores, setAdjustedScores] = useState({})
@@ -30,7 +63,7 @@ export default function ExamResult() {
 
   // 知识点掌握分析
   const tagAnalysis = useMemo(() => {
-    if (!paper || !paper.questions) return []
+    if (!paper || !Array.isArray(paper.questions)) return []
     const tagMap = {}
     paper.questions.forEach(q => {
       (q.tags || []).forEach(tag => {
@@ -50,7 +83,35 @@ export default function ExamResult() {
       .sort((a, b) => a.rate - b.rate) // 薄弱项排前面
   }, [paper, gradedResults])
 
-  if (!paper) {
+  // ── 加载中 ──
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <div className="text-center">
+          <p className="text-lg text-gray-500">⏳ 加载中...</p>
+        </div>
+      </div>
+    )
+  }
+
+  // ── 加载失败 ──
+  if (loadError) {
+    return (
+      <div className="flex items-center justify-center h-full">
+        <div className="text-center">
+          <p className="text-orange-500 text-lg mb-2">加载失败</p>
+          <p className="text-sm text-gray-400 mb-4">{loadError}</p>
+          <button onClick={() => navigate('/exam-papers')}
+            className="mt-4 px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600">
+            返回试卷中心
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  // ── 不存在 ──
+  if (notFound || !paper) {
     return (
       <div className="flex items-center justify-center h-full">
         <div className="text-center">
@@ -84,11 +145,14 @@ export default function ExamResult() {
 
   const handleAdjustScore = (questionIndex, newScore) => {
     setAdjustedScores(prev => ({ ...prev, [questionIndex]: newScore }))
+    if (!paper) return
 
-    // 更新 gradedResults 中的分数
-    const updatedResults = paper.gradedResults.map(gr => {
+    // 更新 gradedResults 中的分数（缺失字段安全兜底）
+    const results = Array.isArray(paper.gradedResults) ? paper.gradedResults : []
+    const questions = Array.isArray(paper.questions) ? paper.questions : []
+    const updatedResults = results.map(gr => {
       if (gr.questionIndex === questionIndex) {
-        const maxPoints = paper.questions.find(q => q.index === questionIndex)?.points || 10
+        const maxPoints = questions.find(q => q.index === questionIndex)?.points || 10
         const score = Math.min(Math.max(newScore, 0), maxPoints)
         return {
           ...gr,

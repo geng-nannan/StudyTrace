@@ -26,6 +26,7 @@ vi.mock('../../db/db.js', () => ({ db: {} }))
 vi.mock('../../db/migration.js', () => ({
   checkMigrationFlag: vi.fn(() => true),
   migrateAllData: vi.fn(() => Promise.resolve({ success: true, tablesMigrated: 0 })),
+  migrateV8WrongAnswerStatus: vi.fn(() => Promise.resolve({ success: true })),
 }))
 
 function createTestStore() {
@@ -52,11 +53,13 @@ describe('createAppSlice', () => {
     vi.clearAllMocks()
   })
 
-  it('should initialize with light theme and md font size', () => {
+  it('should initialize with light theme, md font size and idle load status', () => {
     const state = useStore.getState()
     expect(state.theme).toBe('light')
     expect(state.fontSize).toBe('md')
     expect(state.dataLoaded).toBe(false)
+    expect(state.dataLoadStatus).toBe('idle')
+    expect(state.dataLoadError).toBeNull()
   })
 
   it('should toggle theme', () => {
@@ -81,11 +84,11 @@ describe('createAppSlice', () => {
     expect(useStore.getState().activeTab).toBe('notes')
   })
 
-  it('should load all data from DB', async () => {
+  it('should load core data from DB', async () => {
     await useStore.getState().loadAllDataFromDB()
-    expect(useStore.getState().loadNotesFromDB).toHaveBeenCalled()
-    expect(useStore.getState().loadFlashcardsFromDB).toHaveBeenCalled()
+    // 核心初始化不再调用各 slice 的完整加载
     expect(useStore.getState().dataLoaded).toBe(true)
+    expect(useStore.getState().dataLoadStatus).toBe('loaded')
   })
 
   it('should export all data as JSON', () => {
@@ -156,6 +159,66 @@ describe('createAppSlice', () => {
     expect(useStore.getState().graphNodeIdCounter).toBe(1)
   })
 
+  it('并发调用两次 loadAllDataFromDB 只执行一次', async () => {
+    await Promise.all([
+      useStore.getState().loadAllDataFromDB(),
+      useStore.getState().loadAllDataFromDB(),
+    ])
+    expect(useStore.getState().dataLoadStatus).toBe('loaded')
+  })
+
+  it('loadAllDataFromDB 成功后再次调用跳过', async () => {
+    await useStore.getState().loadAllDataFromDB()
+    await useStore.getState().loadAllDataFromDB()
+    expect(useStore.getState().dataLoadStatus).toBe('loaded')
+  })
+
+  it('loadAllDataFromDB 失败时设置 error 状态', async () => {
+    // 让 loadAiConfigFromDB 抛异常来触发错误路径
+    useStore.getState().loadAiConfigFromDB = vi.fn(() => { throw new Error('Config load failure') })
+    await useStore.getState().loadAllDataFromDB()
+    expect(useStore.getState().dataLoadStatus).toBe('error')
+    expect(useStore.getState().dataLoadError).toBeTruthy()
+    expect(useStore.getState().dataLoaded).toBe(false)
+  })
+
+  it('loadAllDataFromDB 失败后可以重试', async () => {
+    // 第一次：让 loadAiConfigFromDB 抛异常
+    useStore.getState().loadAiConfigFromDB = vi.fn(() => { throw new Error('Config load failure') })
+    const r1 = await useStore.getState().loadAllDataFromDB()
+    expect(r1.success).toBe(false)
+    expect(useStore.getState().dataLoadStatus).toBe('error')
+    expect(useStore.getState().dataLoaded).toBe(false)
+
+    // 第二次：修复后重试应成功
+    useStore.getState().loadAiConfigFromDB = vi.fn(() => Promise.resolve())
+    const r2 = await useStore.getState().loadAllDataFromDB()
+    expect(r2.success).toBe(true)
+    expect(useStore.getState().dataLoadStatus).toBe('loaded')
+    expect(useStore.getState().dataLoaded).toBe(true)
+  })
+
+  it('loadAllDataFromDB 迁移失败后可以重试', async () => {
+    const { migrateAllData } = await import('../../db/migration.js')
+    migrateAllData.mockResolvedValueOnce({ success: false, error: 'DB locked' })
+    // 必须先设为 false 让迁移路径执行
+    const { checkMigrationFlag } = await import('../../db/migration.js')
+    checkMigrationFlag.mockReturnValueOnce(false)
+
+    const r1 = await useStore.getState().loadAllDataFromDB()
+    expect(r1.success).toBe(false)
+    expect(useStore.getState().dataLoadStatus).toBe('error')
+    expect(useStore.getState().dataLoaded).toBe(false)
+
+    // 重试应能再次执行迁移
+    checkMigrationFlag.mockReturnValueOnce(false)
+    migrateAllData.mockResolvedValueOnce({ success: true, tablesMigrated: 0 })
+
+    const r2 = await useStore.getState().loadAllDataFromDB()
+    expect(r2.success).toBe(true)
+    expect(useStore.getState().dataLoadStatus).toBe('loaded')
+    expect(useStore.getState().dataLoaded).toBe(true)
+  })
   it('importAllData 保留导入的图谱数据', () => {
     const importData = {
       notes: [],

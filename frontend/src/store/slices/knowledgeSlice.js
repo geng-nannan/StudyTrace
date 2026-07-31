@@ -10,9 +10,9 @@ import { DEMO_GRAPH_NODES, DEMO_GRAPH_LINKS } from '../../data/demoKnowledge.js'
 
 export const createKnowledgeSlice = (set, get) => ({
   // ==================== State ====================
-  graphNodes: loadDataSync('smartstudy_graph_nodes_v3') || [],
-  graphLinks: loadDataSync('smartstudy_graph_links_v3') || [],
-  graphNodeIdCounter: loadDataSync('smartstudy_graph_counter_v3') || 1,
+  graphNodes: [],
+  graphLinks: [],
+  graphNodeIdCounter: 1,
 
   lockedNodes: loadDataSync('smartstudy_locked_nodes') || [],
   hiddenNodes: loadDataSync('smartstudy_hidden_nodes') || [],
@@ -269,13 +269,8 @@ export const createKnowledgeSlice = (set, get) => ({
       const links = await db.graphLinks.toArray()
       const snapshots = await db.graphSnapshots.toArray()
       const tabs = await db.graphTabs.toArray()
-      const comments = await db.nodeComments.toArray()
-      // 将 comments 数组转换为 { nodeId: comment[] } 格式
       const nodeCommentsMap = {}
-      comments.forEach(c => {
-        if (!nodeCommentsMap[c.nodeId]) nodeCommentsMap[c.nodeId] = []
-        nodeCommentsMap[c.nodeId].push(c)
-      })
+      await db.nodeComments.each(record => { nodeCommentsMap[record.nodeId] = record.comment })
       set({
         graphNodes: nodes.length > 0 ? nodes : (loadDataSync('smartstudy_graph_nodes_v3') || []),
         graphLinks: links.length > 0 ? links : (loadDataSync('smartstudy_graph_links_v3') || []),
@@ -283,8 +278,14 @@ export const createKnowledgeSlice = (set, get) => ({
         graphTabs: tabs.length > 0 ? tabs : (loadDataSync('smartstudy_graph_tabs') || [{ id: 'main', name: '主图谱', nodes: null, links: null }]),
         nodeComments: Object.keys(nodeCommentsMap).length > 0 ? nodeCommentsMap : (loadDataSync('smartstudy_node_comments') || {}),
       })
+      return { success: true, source: nodes.length > 0 ? 'indexedDB' : 'fallback' }
     } catch (err) {
       console.warn('[DB] loadGraphFromDB 失败:', err)
+      set({
+        graphNodes: loadDataSync('smartstudy_graph_nodes_v3') || [],
+        graphLinks: loadDataSync('smartstudy_graph_links_v3') || [],
+      })
+      return { success: true, source: 'fallback' }
     }
   },
 })

@@ -75,6 +75,7 @@ vi.mock('../../data/feynmanTemplates.js', () => ({
 vi.mock('../../db/migration.js', () => ({
   checkMigrationFlag: vi.fn(() => true),
   migrateAllData: vi.fn(() => Promise.resolve({ success: true })),
+  migrateV8WrongAnswerStatus: vi.fn(() => Promise.resolve({ success: true })),
 }))
 
 function createFullStore() {

@@ -10,8 +10,8 @@ import useGuidance from '../hooks/useGuidance.js'
 import NextStepBanner from '../components/guidance/NextStepBanner.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import {
-  BookOpen, CheckCircle2, XCircle, BarChart3, RefreshCw, GraduationCap,
-  TrendingUp, RotateCcw, Target, Trophy, X
+  BookOpen, XCircle, BarChart3, GraduationCap,
+  TrendingUp, RotateCcw, Target, X
 } from 'lucide-react'
 
 const SUBJECTS = ['全部', '语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '道法', '其他']
@@ -34,16 +34,7 @@ const ERROR_TYPES = [
 
 const TABS = [
   { key: 'list', label: '📋 错题列表' },
-  { key: 'review', label: '🧠 复习模式' },
   { key: 'trend', label: '📈 趋势统计' },
-]
-
-/** FSRS 评分按钮配置 */
-const REVIEW_BUTTONS = [
-  { rating: 1, label: '再认一次', desc: '完全想不起来', color: 'bg-red-500 hover:bg-red-600', key: 'again' },
-  { rating: 2, label: '困难', desc: '有点印象，不太确定', color: 'bg-orange-500 hover:bg-orange-600', key: 'hard' },
-  { rating: 3, label: '良好', desc: '想起来了，有迟疑', color: 'bg-green-500 hover:bg-green-600', key: 'good' },
-  { rating: 4, label: '简单', desc: '完全掌握，秒答', color: 'bg-blue-500 hover:bg-blue-600', key: 'easy' },
 ]
 
 export default function WrongAnswers() {
@@ -55,10 +46,14 @@ export default function WrongAnswers() {
   const getDueWrongAnswerReviews = useStore(s => s.getDueWrongAnswerReviews)
   const getWrongAnswerReviewStats = useStore(s => s.getWrongAnswerReviewStats)
   const getWrongAnswerTrend = useStore(s => s.getWrongAnswerTrend)
-  const reviewWrongAnswer = useStore(s => s.reviewWrongAnswer)
-  const resetWrongAnswerReview = useStore(s => s.resetWrongAnswerReview)
+  const loadMoreWrongAnswers = useStore(s => s.loadMoreWrongAnswers)
+  const wrongAnswersPagination = useStore(s => s.wrongAnswersPagination)
+  const loadWrongAnswerSummaryFromDB = useStore(s => s.loadWrongAnswerSummaryFromDB)
   const graphNodes = useStore(s => s.graphNodes)
   const addManualWrongAnswer = useStore(s => s.addManualWrongAnswer)
+
+  // DB summary state（total / due / graduated）
+  const [dbSummary, setDbSummary] = useState({ totalCount: 0, dueCount: 0, graduatedCount: 0 })
 
   // Tab
   const [activeTab, setActiveTab] = useState('list')
@@ -117,18 +112,17 @@ export default function WrongAnswers() {
     knowledgePointIds: [],
   })
 
-  // Review mode state
-  const [reviewIndex, setReviewIndex] = useState(0)
-  const [showAnswer, setShowAnswer] = useState(false)
-  const [sessionStats, setSessionStats] = useState({ total: 0, correct: 0, graduated: 0 })
-  const [sessionComplete, setSessionComplete] = useState(false)
-
   // Trend state
   const [trendDays, setTrendDays] = useState(30)
 
-  // Load from DB on mount
+  // Load from DB on mount — also load summary for correct counts
   useEffect(() => {
     loadWrongAnswersFromDB()
+    if (typeof loadWrongAnswerSummaryFromDB === 'function') {
+      loadWrongAnswerSummaryFromDB().then(s => {
+        if (s) setDbSummary(s)
+      })
+    }
   }, [loadWrongAnswersFromDB])
 
   // Debounce search
@@ -182,49 +176,20 @@ export default function WrongAnswers() {
     if (currentPage > totalPages) setCurrentPage(1)
   }, [totalPages, currentPage])
 
-  // ============ Review Tab ============
-  const dueReviews = useMemo(() => getDueWrongAnswerReviews(), [wrongAnswers, getDueWrongAnswerReviews])
-  const currentReview = dueReviews[reviewIndex]
-
-  // Reset review session when entering tab
-  const startReview = useCallback(() => {
-    setReviewIndex(0)
-    setShowAnswer(false)
-    setSessionStats({ total: 0, correct: 0, graduated: 0 })
-    setSessionComplete(false)
-  }, [])
-
-  const handleSubmitRating = useCallback((rating) => {
-    if (!currentReview) return
-    const result = reviewWrongAnswer(currentReview.id, rating)
-    if (result) {
-      setSessionStats(prev => ({
-        total: prev.total + 1,
-        correct: prev.correct + (result.graduated ? 1 : (result.rating >= 3 ? 1 : 0)),
-        graduated: prev.graduated + (result.graduated ? 1 : 0),
-      }))
-    }
-    setShowAnswer(false)
-    // Move to next
-    if (reviewIndex + 1 < dueReviews.length) {
-      setReviewIndex(prev => prev + 1)
-    } else {
-      setSessionComplete(true)
-    }
-  }, [currentReview, reviewIndex, dueReviews.length, reviewWrongAnswer])
-
   // ============ Trend Tab ============
   const trendData = useMemo(() => getWrongAnswerTrend(trendDays), [wrongAnswers, trendDays, getWrongAnswerTrend])
 
   // ============ List Stats ============
   const stats = useMemo(() => {
+    const total = wrongAnswersPagination?.totalCount ?? wrongAnswers.length
     const today = new Date().toISOString().split('T')[0]
     return {
-      total: wrongAnswers.length,
+      total,
       todayNew: wrongAnswers.filter(w => w.createdAt?.startsWith(today)).length,
       unreviewed: wrongAnswers.filter(w => !w.reviewed).length,
+      dueCount: dbSummary.dueCount ?? 0,
     }
-  }, [wrongAnswers])
+  }, [wrongAnswers, wrongAnswersPagination, dbSummary])
 
   // ============ Handlers ============
   const handleScanComplete = useCallback((result) => {
@@ -339,7 +304,7 @@ export default function WrongAnswers() {
         {TABS.map(tab => (
           <button
             key={tab.key}
-            onClick={() => { setActiveTab(tab.key); if (tab.key === 'review') startReview() }}
+            onClick={() => setActiveTab(tab.key)}
             className={`flex-1 px-4 py-2 text-sm font-medium rounded-lg transition-all ${
               activeTab === tab.key
                 ? 'bg-white text-gray-800 shadow-sm'
@@ -363,6 +328,20 @@ export default function WrongAnswers() {
       {/* ============ TAB: List ============ */}
       {activeTab === 'list' && (
         <>
+          {/* 错题复习入口（始终可见 — 使用 DB summary 到期数） */}
+          <button
+            onClick={() => navigate('/review?type=wrongAnswer')}
+            disabled={stats.dueCount === 0}
+            className={`w-full py-3 rounded-xl font-semibold transition-colors text-base shadow-sm ${
+              stats.dueCount > 0
+                ? 'bg-indigo-600 text-white hover:bg-indigo-700'
+                : 'bg-gray-200 text-gray-500 cursor-not-allowed'
+            }`}
+          >
+            {stats.dueCount > 0 ? `开始今日复习（${stats.dueCount} 题待复习）` : '今日无到期错题'}
+          </button>
+          <p className="text-xs text-gray-400 text-center -mt-1">错题复习统一在 /review 页面作答</p>
+
           {/* Stats bar */}
           <div className="grid grid-cols-4 gap-4">
             <div className="bg-white rounded-xl border border-gray-200 p-4">
@@ -374,8 +353,8 @@ export default function WrongAnswers() {
               <p className="text-sm text-gray-500">今日新增</p>
             </div>
             <div className="bg-white rounded-xl border border-gray-200 p-4">
-              <p className="text-2xl font-bold text-orange-500">{stats.unreviewed}</p>
-              <p className="text-sm text-gray-500">待确认</p>
+              <p className="text-2xl font-bold text-orange-500">{stats.dueCount}</p>
+              <p className="text-sm text-gray-500">待复习</p>
             </div>
             <div className="bg-white rounded-xl border border-gray-200 p-4">
               <p className="text-2xl font-bold text-green-600">{reviewStats.graduated}</p>
@@ -478,187 +457,19 @@ export default function WrongAnswers() {
               <span className="text-xs text-gray-400 ml-2">共 {filteredList.length} 条</span>
             </div>
           )}
-        </>
-      )}
-
-      {/* ============ TAB: Review ============ */}
-      {activeTab === 'review' && (
-        <>
-          {/* Review stats summary */}
-          <div className="grid grid-cols-4 gap-4">
-            <div className="bg-white rounded-xl border border-gray-200 p-4">
-              <p className="text-2xl font-bold text-indigo-600">{reviewStats.due}</p>
-              <p className="text-sm text-gray-500">待复习</p>
-            </div>
-            <div className="bg-white rounded-xl border border-gray-200 p-4">
-              <p className="text-2xl font-bold text-green-600">{reviewStats.graduated}</p>
-              <p className="text-sm text-gray-500">已掌握</p>
-            </div>
-            <div className="bg-white rounded-xl border border-gray-200 p-4">
-              <p className="text-2xl font-bold text-amber-600">{reviewStats.graduationRate}%</p>
-              <p className="text-sm text-gray-500">掌握率</p>
-            </div>
-            <div className="bg-white rounded-xl border border-gray-200 p-4">
-              <p className="text-2xl font-bold text-blue-600">{reviewStats.reviewedThisWeek}</p>
-              <p className="text-sm text-gray-500">本周复习</p>
-            </div>
-          </div>
-
-          {sessionComplete ? (
-            /* Session Complete */
-            <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center">
-              <Trophy className="w-16 h-16 text-amber-500 mx-auto mb-4" />
-              <h2 className="text-2xl font-bold text-gray-800 mb-2">🎉 本轮复习完成！</h2>
-              <p className="text-gray-500 mb-6">
-                复习 {sessionStats.total} 题，正确 {sessionStats.correct} 题
-                {sessionStats.graduated > 0 && `，${sessionStats.graduated} 题已掌握`}
-              </p>
-              <div className="flex items-center justify-center gap-3">
-                <button
-                  onClick={startReview}
-                  className="px-6 py-2.5 bg-indigo-600 text-white font-medium rounded-xl
-                    hover:bg-indigo-700 transition-all shadow-sm"
-                >
-                  🔄 再来一轮
-                </button>
-                <button
-                  onClick={() => setActiveTab('list')}
-                  className="px-6 py-2.5 bg-white border border-gray-300 text-gray-700 font-medium
-                    rounded-xl hover:bg-gray-50 transition-all"
-                >
-                  返回列表
-                </button>
-              </div>
-            </div>
-          ) : dueReviews.length === 0 ? (
-            /* No due reviews */
-            <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center">
-              <CheckCircle2 className="w-16 h-16 text-green-500 mx-auto mb-4" />
-              <h2 className="text-2xl font-bold text-gray-800 mb-2">🎉 没有待复习的错题</h2>
-              <p className="text-gray-500 mb-4">
-                所有错题都已排期复习！继续扫描新试卷收集错题吧。
-              </p>
+          {wrongAnswersPagination?.hasMore && (
+            <div className="text-center mt-2">
               <button
-                onClick={() => setScanModalOpen(true)}
-                className="px-6 py-2.5 bg-primary text-white font-medium rounded-xl
-                  hover:bg-primary/90 transition-all shadow-sm"
+                onClick={async () => { await loadMoreWrongAnswers() }}
+                className="px-4 py-2 text-sm text-primary border border-primary rounded-lg hover:bg-primary/5 transition-colors"
               >
-                📸 扫描新试卷
+                加载更多错题
               </button>
+              <p className="text-xs text-gray-400 mt-1">
+                已加载 {wrongAnswers.length} / {wrongAnswersPagination.totalCount} 条
+              </p>
             </div>
-          ) : currentReview ? (
-            /* Review card */
-            <div className="space-y-4">
-              {/* Progress bar */}
-              <div className="flex items-center gap-3 text-sm text-gray-500">
-                <span>复习进度</span>
-                <div className="flex-1 bg-gray-200 rounded-full h-2">
-                  <div className="bg-indigo-500 h-2 rounded-full transition-all"
-                    style={{ width: `${((reviewIndex + 1) / dueReviews.length) * 100}%` }}
-                  />
-                </div>
-                <span>{reviewIndex + 1} / {dueReviews.length}</span>
-              </div>
-
-              {/* Question card */}
-              <div className="bg-white rounded-2xl border border-gray-200 p-6">
-                {/* Meta info */}
-                <div className="flex items-center gap-2 mb-4 text-sm">
-                  <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-xs">
-                    {currentReview.subject || '未分类'}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 text-xs">
-                    {currentReview.questionType === 'choice' ? '选择题'
-                      : currentReview.questionType === 'fill' ? '填空题'
-                      : currentReview.questionType === 'essay' ? '解答题'
-                      : currentReview.questionType || '未知'}
-                  </span>
-                  {currentReview.consecutiveCorrect > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-green-100 text-green-700 text-xs flex items-center gap-1">
-                      <RefreshCw className="w-3 h-3" />
-                      连对 {currentReview.consecutiveCorrect}/3
-                    </span>
-                  )}
-                </div>
-
-                {/* Question */}
-                <h3 className="text-xl font-semibold text-gray-800 mb-4">
-                  {currentReview.questionText || '题目内容'}
-                </h3>
-
-                {/* Options for choice questions */}
-                {currentReview.options?.length > 0 && (
-                  <div className="space-y-2 mb-4">
-                    {currentReview.options.map((opt, i) => (
-                      <div key={i} className={`px-4 py-2 rounded-lg border text-sm ${
-                        showAnswer && opt.startsWith(currentReview.correctAnswer)
-                          ? 'border-green-300 bg-green-50'
-                          : 'border-gray-200 bg-gray-50'
-                      }`}>
-                        {opt}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Student's answer */}
-                <div className="mb-4">
-                  <p className="text-sm text-gray-500 mb-1">你的答案：</p>
-                  <p className={`text-sm font-medium ${!showAnswer ? 'text-gray-700' : 'text-red-600'}`}>
-                    {currentReview.studentAnswer || '未作答'}
-                  </p>
-                </div>
-
-                {/* Answer reveal */}
-                {showAnswer ? (
-                  <>
-                    <div className="border-t border-gray-100 pt-4 mb-4">
-                      <p className="text-sm text-gray-500 mb-1">正确答案：</p>
-                      <p className="text-base font-semibold text-green-600">{currentReview.correctAnswer || '无'}</p>
-                    </div>
-                    {currentReview.explanation && (
-                      <div className="bg-blue-50 rounded-xl p-4 mb-6">
-                        <p className="text-sm font-medium text-blue-800 mb-1">📖 解析</p>
-                        <p className="text-sm text-blue-700">{currentReview.explanation}</p>
-                      </div>
-                    )}
-
-                    {/* Rating buttons */}
-                    <p className="text-sm font-medium text-gray-700 mb-3 text-center">这道题你答得怎么样？</p>
-                    <div className="grid grid-cols-4 gap-3">
-                      {REVIEW_BUTTONS.map(btn => (
-                        <button
-                          key={btn.key}
-                          onClick={() => handleSubmitRating(btn.rating)}
-                          className={`${btn.color} text-white p-3 rounded-xl transition-all shadow-sm hover:shadow-md active:scale-95`}
-                        >
-                          <p className="font-bold text-sm">{btn.label}</p>
-                          <p className="text-xs mt-1 opacity-80">{btn.desc}</p>
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <button
-                    onClick={() => setShowAnswer(true)}
-                    className="w-full py-3 bg-gradient-to-r from-indigo-500 to-purple-500 text-white
-                      font-medium rounded-xl hover:from-indigo-600 hover:to-purple-600 transition-all shadow-sm"
-                  >
-                    👁️ 查看答案与解析
-                  </button>
-                )}
-              </div>
-
-              {/* Session stats during review */}
-              <div className="flex items-center justify-center gap-6 text-sm text-gray-500">
-                <span>本轮: {sessionStats.total} 题</span>
-                <span className="text-green-600">✓ {sessionStats.correct}</span>
-                {sessionStats.graduated > 0 && (
-                  <span className="text-amber-600">✓ {sessionStats.graduated} 已掌握</span>
-                )}
-              </div>
-            </div>
-          ) : null}
+          )}
         </>
       )}
 

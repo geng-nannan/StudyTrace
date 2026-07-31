@@ -9,6 +9,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { buildReviewQueue } from '../services/reviewQueue.js'
 import { createSession, completeItem, getCurrentItem, restoreSession, saveSession, clearSession, isSessionComplete } from '../services/reviewSession.js'
+import { isObjectiveQuestion, gradeObjectiveAnswer } from '../domain/reviewGrading.js'
 import useGuidance from '../hooks/useGuidance.js'
 import WhyRecommended from '../components/guidance/WhyRecommended.jsx'
 import PageGuide from '../components/guidance/PageGuide.jsx'
@@ -44,11 +45,14 @@ export default function Review() {
     plannerTasks: studyTasks, exams,
   }), [flashcards, wrongAnswers, bktParams, graphNodes, studyTasks, exams])
 
-  // Resolve queue respecting URL params
+  // Resolve queue respecting URL params（禁止回退到全部 queueItems）
   const resolvedQueue = useMemo(() => {
     if (urlType && urlId) {
       const matched = queueItems.filter(i => i.sourceType === urlType && i.sourceId === urlId)
-      if (matched.length > 0) return matched
+      return matched // 找不到也返回空数组，不降级
+    }
+    if (urlType) {
+      return queueItems.filter(i => i.sourceType === urlType)
     }
     return queueItems
   }, [queueItems, urlType, urlId])
@@ -76,7 +80,31 @@ export default function Review() {
   })
 
   const [showAnswer, setShowAnswer] = useState(false)
+  const [waDataLoading, setWaDataLoading] = useState(true)
+  const [waDataError, setWaDataError] = useState(null)
   const initializedRef = useRef(false)
+
+  // 挂载时从 DB 加载全部到期错题（分页外的第51条等），按 ID 合并进 Store
+  const loadDueWrongAnswersFromDB = useStore((s) => s.loadDueWrongAnswersFromDB)
+  useEffect(() => {
+    let cancelled = false
+    if (typeof loadDueWrongAnswersFromDB !== 'function') {
+      setWaDataLoading(false)
+      return
+    }
+    setWaDataLoading(true)
+    setWaDataError(null)
+    loadDueWrongAnswersFromDB().then(records => {
+      if (cancelled) return
+      // 合并进 store（由 slice 内部完成）
+      setWaDataLoading(false)
+    }).catch(err => {
+      if (cancelled) return
+      setWaDataError(err?.message || '加载到期错题失败')
+      setWaDataLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [loadDueWrongAnswersFromDB])
   useEffect(() => {
     if (initializedRef.current) return
     if (resolvedQueue.length === 0) return
@@ -123,10 +151,13 @@ export default function Review() {
 
   // ── Handlers ──
 
-  // ── Wrong answer review state ──
+  // ── Wrong answer review state (Phase 6: answer-first) ──
   const [waAnswer, setWaAnswer] = useState('')
   const [waSubmitting, setWaSubmitting] = useState(false)
   const [waError, setWaError] = useState(null)
+  const [waAnswered, setWaAnswered] = useState(false)     // 已作答（已提交/已自动判定）
+  const [waIsCorrect, setWaIsCorrect] = useState(null)    // 客观题判定结果
+  const [waShowReference, setWaShowReference] = useState(false) // 主观题：显示参考答案
 
   const handleRate = useCallback((rating) => {
     if (!currentItem || currentItem.sourceType !== 'flashcard') return
@@ -137,27 +168,95 @@ export default function Review() {
     setShowAnswer(false)
   }, [currentItem, flashcards, processReview])
 
-  const handleWAReview = useCallback(async (rating) => {
+  /** 步骤1：提交答案（客观题自动判定，主观题显示参考答案） */
+  const handleWASubmit = useCallback(() => {
     if (!currentItem || currentItem.sourceType !== 'wrongAnswer') return
     if (!waAnswer.trim()) { setWaError('请先输入你的答案'); return }
+    setWaError(null)
+
+    const wa = wrongAnswers.find(w => w.id === currentItem.sourceId)
+    if (!wa) { setWaError('错题数据未找到'); return }
+
+    if (isObjectiveQuestion(wa.questionType)) {
+      // 客观题：自动判定
+      const isCorrect = gradeObjectiveAnswer(wa, waAnswer)
+      setWaIsCorrect(isCorrect)
+      setWaAnswered(true)
+    } else {
+      // 主观题：显示参考答案入口
+      setWaAnswered(true)
+      setWaShowReference(false)
+    }
+  }, [currentItem, waAnswer, wrongAnswers])
+
+  /** 步骤2（主观题）：查看参考答案 */
+  const handleShowReference = useCallback(() => {
+    setWaShowReference(true)
+  }, [])
+
+  /** 步骤3（主观题）：自评（异步） */
+  const handleWASelfAssess = useCallback(async (rating) => {
+    if (!currentItem || currentItem.sourceType !== 'wrongAnswer') return
+    if (waSubmitting) return
     setWaSubmitting(true)
     setWaError(null)
-    const result = submitWrongAnswerReview({
-      wrongAnswerId: currentItem.sourceId,
-      answerText: waAnswer,
-      rating,
-      reviewedAt: new Date().toISOString(),
-      sessionId: session?.sessionId,
-      itemId: currentItem.id,
-    })
-    if (result.success) {
-      setWaAnswer('')
-      setSession(prev => completeItem(prev, currentItem.id))
-    } else {
-      setWaError(result.error || '提交失败，请重试')
+    try {
+      const result = await submitWrongAnswerReview({
+        wrongAnswerId: currentItem.sourceId,
+        answerText: waAnswer,
+        rating,
+        reviewedAt: new Date().toISOString(),
+        sessionId: session?.sessionId,
+        itemId: currentItem.id,
+        selfAssessed: true,
+      })
+      if (result.success) {
+        setWaAnswer('')
+        setWaAnswered(false)
+        setWaIsCorrect(null)
+        setWaShowReference(false)
+        setSession(prev => completeItem(prev, currentItem.id))
+      } else {
+        setWaError(result.error || '提交失败')
+      }
+    } catch (err) {
+      setWaError(err.message || '提交异常，请重试')
+    } finally {
+      setWaSubmitting(false)
     }
-    setWaSubmitting(false)
-  }, [currentItem, waAnswer, session, submitWrongAnswerReview])
+  }, [currentItem, waAnswer, waSubmitting, session, submitWrongAnswerReview])
+
+  /** 步骤3（客观题）：系统判定后评分（异步） */
+  const handleWARate = useCallback(async (rating) => {
+    if (!currentItem || currentItem.sourceType !== 'wrongAnswer') return
+    if (waSubmitting) return
+    setWaSubmitting(true)
+    setWaError(null)
+    try {
+      const result = await submitWrongAnswerReview({
+        wrongAnswerId: currentItem.sourceId,
+        answerText: waAnswer,
+        rating,
+        reviewedAt: new Date().toISOString(),
+        sessionId: session?.sessionId,
+        itemId: currentItem.id,
+        isCorrect: waIsCorrect,
+      })
+      if (result.success) {
+        setWaAnswer('')
+        setWaAnswered(false)
+        setWaIsCorrect(null)
+        setWaShowReference(false)
+        setSession(prev => completeItem(prev, currentItem.id))
+      } else {
+        setWaError(result.error || '提交失败')
+      }
+    } catch (err) {
+      setWaError(err.message || '提交异常，请重试')
+    } finally {
+      setWaSubmitting(false)
+    }
+  }, [currentItem, waAnswer, waIsCorrect, waSubmitting, session, submitWrongAnswerReview])
 
   const handlePause = useCallback(() => {
     navigate('/dashboard')
@@ -222,40 +321,134 @@ export default function Review() {
     )
   }
 
-  // Wrong answer → inline review form with answer + rating
+  // Wrong answer → Phase 6: answer-before-reveal flow
   if (currentItem.sourceType === 'wrongAnswer') {
     const wa = wrongAnswers.find(w => w.id === currentItem.sourceId)
+    const isObjective = isObjectiveQuestion(wa?.questionType)
+
     return (
       <div className="p-8 max-w-xl mx-auto">
         <div className="bg-white rounded-2xl border border-gray-200 p-6">
           <p className="text-sm text-gray-400 mb-1">错题订正</p>
           <p className="text-base font-semibold text-gray-800 mb-4">{wa?.questionText || currentItem.title}</p>
-          {wa?.correctAnswer && (
-            <div className="mb-4 p-3 bg-green-50 rounded-lg border border-green-200">
-              <p className="text-xs text-gray-500 mb-1">正确答案</p>
-              <p className="text-sm text-green-800">{wa.correctAnswer}</p>
+
+          {/* 选项（选择题）— 作答前不标识正确答案 */}
+          {!waAnswered && wa?.options?.length > 0 && (
+            <div className="space-y-2 mb-4">
+              {wa.options.map((opt, i) => (
+                <div key={i} className="px-4 py-2 rounded-lg border border-gray-200 bg-gray-50 text-sm text-gray-700">
+                  {opt}
+                </div>
+              ))}
             </div>
           )}
+
+          {/* 答案输入 */}
           <textarea value={waAnswer} onChange={e => setWaAnswer(e.target.value)}
+            disabled={waAnswered}
             placeholder="写下你的答案..."
             rows={3}
-            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none mb-4"
+            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none mb-4 disabled:bg-gray-50"
           />
           {waError && <p className="text-xs text-red-500 mb-3">{waError}</p>}
-          <div className="flex flex-wrap gap-2">
-            <button onClick={() => handleWAReview('again')} disabled={waSubmitting}
-              className="flex-1 px-4 py-2.5 bg-red-500 text-white rounded-lg text-sm font-medium hover:bg-red-600 transition-colors disabled:opacity-50">
-              再来一次
+
+          {/* ── 步骤1：提交答案（客观题 & 主观题共用） ── */}
+          {!waAnswered && (
+            <button onClick={handleWASubmit} disabled={waSubmitting}
+              className="w-full py-2.5 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 mb-3">
+              提交答案
             </button>
-            <button onClick={() => handleWAReview('hard')} disabled={waSubmitting}
-              className="flex-1 px-4 py-2.5 bg-amber-500 text-white rounded-lg text-sm font-medium hover:bg-amber-600 transition-colors disabled:opacity-50">
-              有点难
-            </button>
-            <button onClick={() => handleWAReview('good')} disabled={waSubmitting}
-              className="flex-1 px-4 py-2.5 bg-green-500 text-white rounded-lg text-sm font-medium hover:bg-green-600 transition-colors disabled:opacity-50">
-              掌握了
-            </button>
-          </div>
+          )}
+
+          {/* ── 步骤2：客观题 — 自动判定结果 ── */}
+          {waAnswered && isObjective && (
+            <>
+              <div className={`p-3 rounded-lg mb-4 ${waIsCorrect ? 'bg-green-50 border border-green-200' : 'bg-red-50 border border-red-200'}`}>
+                <p className="text-sm font-medium mb-1">{waIsCorrect ? '✅ 回答正确' : '❌ 回答错误'}</p>
+                <p className="text-xs text-gray-500 mb-1">你的答案：{waAnswer}</p>
+                <p className="text-xs text-gray-500">正确答案：{wa?.correctAnswer || '无'}</p>
+              </div>
+              {wa?.explanation && (
+                <div className="bg-blue-50 rounded-xl p-4 mb-4">
+                  <p className="text-sm font-medium text-blue-800 mb-1">📖 解析</p>
+                  <p className="text-sm text-blue-700">{wa.explanation}</p>
+                </div>
+              )}
+              <p className="text-sm font-medium text-gray-700 mb-3 text-center">这道题你答得怎么样？</p>
+              {waIsCorrect ? (
+                /* 正确 → 选择 hard/good/easy */
+                <div className="grid grid-cols-3 gap-2">
+                  <button onClick={() => handleWARate('hard')} disabled={waSubmitting}
+                    className="px-4 py-2.5 bg-amber-500 text-white rounded-lg text-sm font-medium hover:bg-amber-600 transition-colors disabled:opacity-50">
+                    有点难
+                  </button>
+                  <button onClick={() => handleWARate('good')} disabled={waSubmitting}
+                    className="px-4 py-2.5 bg-green-500 text-white rounded-lg text-sm font-medium hover:bg-green-600 transition-colors disabled:opacity-50">
+                    良好
+                  </button>
+                  <button onClick={() => handleWARate('easy')} disabled={waSubmitting}
+                    className="px-4 py-2.5 bg-blue-500 text-white rounded-lg text-sm font-medium hover:bg-blue-600 transition-colors disabled:opacity-50">
+                    简单
+                  </button>
+                </div>
+              ) : (
+                /* 错误 → 自动映射为 again */
+                <div className="text-center">
+                  <button onClick={() => handleWARate('again')} disabled={waSubmitting}
+                    className="px-6 py-2.5 bg-red-500 text-white rounded-lg text-sm font-medium hover:bg-red-600 transition-colors disabled:opacity-50">
+                    没记住，再来一次
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* ── 步骤2→3：主观题 — 先查看参考答案，再自评 ── */}
+          {waAnswered && !isObjective && (
+            <>
+              {!waShowReference ? (
+                <button onClick={handleShowReference}
+                  className="w-full py-2.5 bg-gradient-to-r from-indigo-500 to-purple-500 text-white rounded-lg text-sm font-medium hover:from-indigo-600 hover:to-purple-600 transition-colors mb-3">
+                  👁️ 查看参考答案
+                </button>
+              ) : (
+                <>
+                  <div className="mb-4 p-3 bg-green-50 rounded-lg border border-green-200">
+                    <p className="text-xs text-gray-500 mb-1">参考答案</p>
+                    <p className="text-sm text-green-800">{wa?.correctAnswer || '无'}</p>
+                  </div>
+                  {wa?.explanation && (
+                    <div className="bg-blue-50 rounded-xl p-4 mb-4">
+                      <p className="text-sm font-medium text-blue-800 mb-1">📖 解析</p>
+                      <p className="text-sm text-blue-700">{wa.explanation}</p>
+                    </div>
+                  )}
+                  <p className="text-sm font-medium text-gray-700 mb-3 text-center">你的答案与参考答案相比如何？</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button onClick={() => handleWASelfAssess('again')} disabled={waSubmitting}
+                      className="px-4 py-2.5 bg-red-500 text-white rounded-lg text-sm font-medium hover:bg-red-600 transition-colors disabled:opacity-50">
+                      不会/差距大
+                    </button>
+                    <button onClick={() => handleWASelfAssess('hard')} disabled={waSubmitting}
+                      className="px-4 py-2.5 bg-amber-500 text-white rounded-lg text-sm font-medium hover:bg-amber-600 transition-colors disabled:opacity-50">
+                      较难/部分正确
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 mt-2">
+                    <button onClick={() => handleWASelfAssess('good')} disabled={waSubmitting}
+                      className="px-4 py-2.5 bg-green-500 text-white rounded-lg text-sm font-medium hover:bg-green-600 transition-colors disabled:opacity-50">
+                      基本正确
+                    </button>
+                    <button onClick={() => handleWASelfAssess('easy')} disabled={waSubmitting}
+                      className="px-4 py-2.5 bg-blue-500 text-white rounded-lg text-sm font-medium hover:bg-blue-600 transition-colors disabled:opacity-50">
+                      完全掌握
+                    </button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+
           <div className="mt-3 text-center">
             <button onClick={handlePause} className="text-xs text-gray-400 hover:text-gray-600">暂停</button>
           </div>

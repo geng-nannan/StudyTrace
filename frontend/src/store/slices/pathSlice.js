@@ -327,8 +327,10 @@ export const createPathSlice = (set, get) => ({
       if (recs.length > 0) {
         set({ pathRecommendations: recs })
       }
+      return { success: true, source: 'indexedDB' }
     } catch (err) {
       console.warn('[DB] loadPathFromDB 失败:', err)
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
     }
   },
 })

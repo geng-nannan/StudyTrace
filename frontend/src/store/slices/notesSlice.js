@@ -9,8 +9,8 @@ import { generateId } from '../../utils/id.js'
 
 export const createNotesSlice = (set, get) => ({
   // ==================== State ====================
-  notes: loadDataSync(STORAGE_KEYS.NOTES) || [],
-  folders: loadDataSync(STORAGE_KEYS.FOLDERS) || [],
+  notes: [],
+  folders: [],
   activeFolderId: null,
   searchQuery: '',
   sortBy: 'updatedAt',
@@ -107,8 +107,14 @@ export const createNotesSlice = (set, get) => ({
         notes: notes.length > 0 ? notes : (loadDataSync(STORAGE_KEYS.NOTES) || []),
         folders: folders.length > 0 ? folders : (loadDataSync(STORAGE_KEYS.FOLDERS) || []),
       })
+      return { success: true, source: notes.length > 0 ? 'indexedDB' : 'fallback' }
     } catch (err) {
-      console.warn('[DB] loadNotesFromDB 失败，使用 localStorage fallback:', err)
+      console.warn('[DB] loadNotesFromDB 失败:', err)
+      set({
+        notes: loadDataSync(STORAGE_KEYS.NOTES) || [],
+        folders: loadDataSync(STORAGE_KEYS.FOLDERS) || [],
+      })
+      return { success: true, source: 'fallback' }
     }
   },
 

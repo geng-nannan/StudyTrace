@@ -208,14 +208,14 @@ describe('createExamPaperSlice', () => {
       expect(paper.sourceConfig).toEqual({ wrongAnswerIds: [], questionCount: 0, difficulty: 'medium' })
     })
 
-    it('应双写到 Zustand state 和 localStorage', () => {
+    it('应写到 Zustand state 和 IndexedDB（不再双写 localStorage）', () => {
       useStore.getState().addExamPaper({ paperType: 'basic', subject: '数学' })
-      expect(saveDataSync).toHaveBeenCalled()
-      // 验证 localStorage 写入的 key 是 EXAM_PAPERS
+      expect(db.examPapers.put).toHaveBeenCalled()
+      expect(useStore.getState().examPapers.length).toBe(1)
+      // 验证不再写 localStorage 全量数组
       const calls = vi.mocked(saveDataSync).mock.calls
       const examPaperCall = calls.find(c => c[0] === STORAGE_KEYS.EXAM_PAPERS)
-      expect(examPaperCall).toBeTruthy()
-      expect(examPaperCall[1]).toHaveLength(1)
+      expect(examPaperCall).toBeFalsy()
     })
 
     it('应写入 IndexedDB (Dexie)', () => {
