@@ -4,7 +4,16 @@ const helmet = require('helmet')
 const rateLimit = require('express-rate-limit')
 const compression = require('compression')
 const morgan = require('morgan')
+const {
+  createAllowedOrigins,
+  createCorsOriginValidator,
+} = require('./utils/corsPolicy.js')
+// 先保存已设置的 NODE_ENV（轻量启动时通过 shell 传入），不让 .env 覆盖
+const _envNodeEnv = process.env.NODE_ENV
 require('dotenv').config()
+if (_envNodeEnv && _envNodeEnv !== process.env.NODE_ENV) {
+  process.env.NODE_ENV = _envNodeEnv
+}
 
 const app = express()
 const PORT = process.env.PORT || 3001
@@ -13,39 +22,36 @@ const PORT = process.env.PORT || 3001
 app.use(
   helmet({
     contentSecurityPolicy: {
+      useDefaults: false,
       directives: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'"],
-        styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", 'data:', 'https:'],
-        connectSrc: ["'self'"],
+        'default-src': ["'self'"],
+        'script-src': ["'self'"],
+        'style-src': ["'self'", "'unsafe-inline'"],
+        'img-src': ["'self'", 'data:', 'blob:', 'https:'],
+        'connect-src': ["'self'"],
+        'worker-src': ["'self'", 'blob:'],
+        'font-src': ["'self'", 'data:'],
+        'object-src': ["'none'"],
+        'base-uri': ["'self'"],
+        'frame-ancestors': ["'none'"],
       },
     },
     hsts: {
-      maxAge: 31536000, // 1 year
+      maxAge: 31536000,
       includeSubDomains: true,
     },
   })
 )
 
 // ==================== 安全：CORS 白名单 ====================
-const allowedOrigins = [
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-  process.env.FRONTEND_URL,
-].filter(Boolean)
+const allowedOrigins = createAllowedOrigins({
+  port: PORT,
+  frontendUrl: process.env.FRONTEND_URL,
+})
 
 app.use(
   cors({
-    origin: (origin, callback) => {
-      // 允许无 origin（同源请求、Postman 等）
-      if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, true)
-      } else {
-        console.warn(`[CORS] Blocked origin: ${origin}`)
-        callback(new Error('CORS 策略拒绝：来源不在白名单中'))
-      }
-    },
+    origin: createCorsOriginValidator(allowedOrigins),
     credentials: true,
   })
 )
@@ -100,6 +106,7 @@ app.use('/', require('./routes/health.js'))
 // AI 接口（分类限流）
 app.use('/api/ai/quiz', lightLimiter)
 app.use('/api/ai/feynman-review', lightLimiter)
+app.use('/api/ai/weekly-insight', lightLimiter)
 app.use('/api/ai/generate-graph', heavyLimiter)
 app.use('/api/ai/flashcards', heavyLimiter)
 app.use('/api/ai/mindmap', heavyLimiter)
@@ -127,6 +134,24 @@ app.use('/api/local-notes', require('./routes/local-notes.js'))
 
 // 可配置的后端设置（vault 路径等）
 app.use('/api/config', require('./routes/config.js').router)
+
+// ==================== 生产环境静态文件托管 ====================
+const path = require('path')
+const distDir = path.resolve(__dirname, '../../frontend/dist')
+const fs = require('fs')
+if (fs.existsSync(distDir)) {
+  // 优先通过 express.static 匹配真实文件
+  app.use(express.static(distDir))
+  // SPA fallback：非 API 路径返回 index.html
+  app.use((req, res, next) => {
+    const isApiPath = req.path === '/api' || req.path.startsWith('/api/')
+    const isFileRequest = path.extname(req.path) !== ''
+    if (isApiPath || req.path.startsWith('/_') || isFileRequest || req.method !== 'GET') return next()
+    res.sendFile(path.join(distDir, 'index.html'))
+  })
+} else if (process.env.NODE_ENV === 'production') {
+  console.warn('⚠️ frontend/dist 不存在，请先执行 npm run build')
+}
 
 // ==================== 404 处理 ====================
 app.use((_req, res) => {
@@ -164,7 +189,7 @@ const server = app.listen(PORT, () => {
   setTimeout(() => {
     console.log('[Diagnostic] === API Key 诊断 ===')
     const key1 = process.env.DEEPSEEK_API_KEY || process.env.DEEPSEEK_API_KEY_1
-    console.log('[Diagnostic] KEY1 已加载:', key1 ? `是 (${key1.substring(0, 12)}...)` : '否')
+    console.log('[Diagnostic] KEY1 已加载:', key1 ? '是' : '否')
     const key2Valid = process.env.DEEPSEEK_API_KEY_2 && process.env.DEEPSEEK_API_KEY_2 !== 'sk-your-key-2'
     console.log('[Diagnostic] KEY2 已加载:', key2Valid ? '是' : '否（占位符或未配置）')
     const key3Valid = process.env.DEEPSEEK_API_KEY_3 && process.env.DEEPSEEK_API_KEY_3 !== 'sk-your-key-3'

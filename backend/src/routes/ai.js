@@ -1179,7 +1179,7 @@ router.get('/ai/health', async (req, res) => {
 })
 
 // ==================== Phase 4: AI 周报元认知洞察 ====================
-router.post('/ai/weekly-insight', lightLimiter, async (req, res) => {
+router.post('/ai/weekly-insight', async (req, res) => {
   try {
     const { studyData, weekStart } = req.body
     if (!studyData) return res.status(400).json({ error: '缺少学习数据' })
