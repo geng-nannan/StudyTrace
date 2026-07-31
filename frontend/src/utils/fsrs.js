@@ -1,11 +1,10 @@
 /**
- * FSRS-5 (Free Spaced Repetition Scheduler v5)
- * 替代 SM-2 的新一代间隔重复算法
+ * FSRS-5 (Free Spaced Repetition Scheduler v5) — 标准 17 参数实现
  *
  * 核心三参数模型：
  *   D (Difficulty):  卡片固有难度 [1, 10]
  *   S (Stability):   记忆稳定度（天）
- *   R (Retrievability): 可提取概率 = exp(-ln(2) * elapsed / S)
+ *   R (Retrievability): 可提取概率
  *
  * 参考：https://github.com/open-spaced-repetition/fsrs4anki
  */
@@ -23,63 +22,94 @@ export const FSRS_DEFAULT_W = [
 export const RATING_MAP = { again: 1, hard: 2, good: 3, easy: 4 }
 export const RATING_REVERSE = { 1: 'again', 2: 'hard', 3: 'good', 4: 'easy' }
 
+// FSRS 常数
+export const DECAY = -0.5
+export const FACTOR = 19 / 81
+
 /**
  * 计算可提取概率 R
- * R = exp(-ln(2) * elapsed_days / stability)
+ * R = (1 + FACTOR * elapsedDays / stability) ^ DECAY
  */
 export function retrievability(elapsedDays, stability) {
   if (stability <= 0) return 0
-  return Math.exp(-Math.LN2 * elapsedDays / stability)
+  return Math.pow(1 + FACTOR * Math.max(0, elapsedDays) / stability, DECAY)
 }
 
 /**
  * 从 R 反算已过天数
  */
 export function elapsedFromR(r, stability) {
-  return -Math.log(Math.max(r, 0.001)) * stability / Math.LN2
+  if (stability <= 0) return 0
+  const clamped = clamp(r, 0.001, 0.999)
+  return (Math.pow(clamped, 1 / DECAY) - 1) * stability / FACTOR
 }
 
 /**
- * 计算下一个难度 D'
+ * 计算下一个难度 D'（首次）
+ * D' = w[4] - exp(w[5] * (rating - 1)) + 1
  */
-export function nextDifficulty(currentD, rating) {
-  // D' = D - w6 * (rating - 3)
-  // D ∈ [1, 10]
-  const w6 = FSRS_DEFAULT_W[5]
-  const meanRating = 2.5 // 默认均分
-  const dPrime = currentD - w6 * (rating - meanRating)
-  return clamp(dPrime, 1, 10)
+export function initialDifficulty(rating, w = FSRS_DEFAULT_W) {
+  return clamp(w[4] - Math.exp(w[5] * (rating - 1)) + 1, 1, 10)
 }
 
 /**
- * 计算下一个稳定度 S'
- * S' = S * (1 + w15 * exp(w16) * (11 - D) * S^-w8 * (exp(w9 * (rating - w10)) - 1))
+ * 计算下一个难度 D'（后续）
+ * rawD = currentD - w[6] * (rating - 3)
+ * D' = clamp(w[7] * initialDifficulty(4) + (1 - w[7]) * rawD, 1, 10)
  */
-export function nextStability(currentD, rating, currentS, w = FSRS_DEFAULT_W) {
+export function nextDifficulty(currentD, rating, w = FSRS_DEFAULT_W) {
+  const rawD = currentD - w[6] * (rating - 3)
+  return clamp(w[7] * initialDifficulty(4, w) + (1 - w[7]) * rawD, 1, 10)
+}
+
+/**
+ * 计算下一个稳定度 S'（首次）
+ * S' = w[rating - 1]
+ */
+export function initialStability(rating, w = FSRS_DEFAULT_W) {
+  return Math.max(0.01, w[rating - 1])
+}
+
+/**
+ * 计算下一个稳定度 S'（后续）
+ * again:   w[11] * D^-w[12] * ((S+1)^w[13] - 1) * exp((1-R) * w[14])
+ * 其余:    S * (1 + exp(w[8]) * (11-D) * S^-w[9] * (exp((1-R) * w[10]) - 1) * hardPenalty * easyBonus)
+ */
+export function nextStability(currentD, rating, currentS, currentR, w = FSRS_DEFAULT_W) {
   const r = clamp(rating, 1, 4)
 
   if (r === 1) {
-    // Again: S' = w0 * exp(w1) * (11 - D)^w2 * S_min
-    const sMin = w[0] * Math.exp(w[1]) * Math.pow(11 - currentD, w[2])
-    return Math.min(sMin, currentS)
+    const s = w[11] *
+      Math.pow(currentD, -w[12]) *
+      (Math.pow(currentS + 1, w[13]) - 1) *
+      Math.exp((1 - currentR) * w[14])
+    return Math.max(0.01, s)
   }
 
-  // Hard/Good/Easy: S' = S * factor
-  const sInc = 1 + w[15] * Math.exp(w[16]) * (11 - currentD) *
-    Math.pow(Math.max(currentS, 0.01), -w[7]) *
-    (Math.exp(w[8] * (r - 2.5)) - 1)
+  const hardPenalty = r === 2 ? w[15] : 1
+  const easyBonus = r === 4 ? w[16] : 1
 
-  return currentS * sInc
+  const s = currentS * (
+    1 +
+    Math.exp(w[8]) *
+    (11 - currentD) *
+    Math.pow(currentS, -w[9]) *
+    (Math.exp((1 - currentR) * w[10]) - 1) *
+    hardPenalty *
+    easyBonus
+  )
+  return Math.max(0.01, s)
 }
 
 /**
  * 计算下一个间隔
- * I = S * ln(R_target) / -ln(2)
+ * I = max(1, round(S / FACTOR * (R_target^(1/DECAY) - 1)))
  */
 export function nextInterval(stability, retentionTarget = 0.9) {
-  if (stability <= 0) return 0
+  if (stability <= 0) return 1
   return Math.max(1, Math.round(
-    stability * Math.log(retentionTarget) / -Math.LN2
+    stability / FACTOR *
+    (Math.pow(retentionTarget, 1 / DECAY) - 1)
   ))
 }
 
@@ -87,41 +117,44 @@ export function nextInterval(stability, retentionTarget = 0.9) {
  * FSRS 主调度函数
  * @param {Object} card - { fsrsDifficulty, fsrsStability, lastReviewedAt }
  * @param {number|string} rating - 1-4 or 'again'|'hard'|'good'|'easy'
- * @param {Object} [opts]
+ * @param {Object} [opts] - { now, retentionTarget, w }
  * @returns {{ difficulty, stability, retrievability, interval, nextReviewDate }}
  */
 export function fsrsSchedule(card, rating, opts = {}) {
   const r = typeof rating === 'string' ? (RATING_MAP[rating] ?? 3) : clamp(Math.round(rating), 1, 4)
   const currentD = card.fsrsDifficulty ?? 3.0
   const currentS = card.fsrsStability ?? 1.0
+  const w = opts.w || FSRS_DEFAULT_W
 
-  // 计算当前 R
-  const now = new Date()
+  // 计算当前可提取概率
+  const now = opts.now || new Date()
   let elapsedDays = 0
   if (card.lastReviewedAt) {
     elapsedDays = (now.getTime() - new Date(card.lastReviewedAt).getTime()) / 86400000
   }
   const currentR = retrievability(Math.max(0, elapsedDays), currentS)
 
-  // 更新 D 和 S
-  const D = nextDifficulty(currentD, r)
-  const S = Math.max(0.01, nextStability(D, r, currentS, opts.w || FSRS_DEFAULT_W))
+  const isFirstReview = !card.lastReviewedAt
 
-  // 计算间隔
-  const retentionTarget = opts.retentionTarget ?? 0.9
-  let interval = nextInterval(S, retentionTarget)
-
-  // Again 时用最小间隔
-  if (r === 1) {
-    interval = 0 // 10分钟后重新出现
+  let D
+  let S
+  if (isFirstReview) {
+    D = initialDifficulty(r, w)
+    S = initialStability(r, w)
+  } else {
+    D = nextDifficulty(currentD, r, w)
+    S = nextStability(D, r, currentS, currentR, w)
   }
 
-  // 新卡（首次复习）
-  if (!card.lastReviewedAt) {
-    if (r === 1) interval = 0
-    else if (r === 2) interval = 2
-    else if (r === 3) interval = 3
-    else interval = 4
+  // 计算间隔
+  let interval
+  if (r === 1) {
+    interval = 0 // 10分钟后重新出现
+  } else if (isFirstReview) {
+    // 首次业务间隔：again=10分钟、hard=2天、good=3天、easy=4天
+    interval = r === 2 ? 2 : r === 3 ? 3 : 4
+  } else {
+    interval = nextInterval(S, opts.retentionTarget ?? 0.9)
   }
 
   // 计算下次复习日期

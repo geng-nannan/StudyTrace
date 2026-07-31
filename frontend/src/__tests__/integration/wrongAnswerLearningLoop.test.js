@@ -39,11 +39,18 @@ vi.mock('../../db/db.js', () => ({
     wrongAnswers: { put: vi.fn(() => Promise.resolve()), update: vi.fn(() => Promise.resolve()), delete: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
     pendingImages: { put: vi.fn(() => Promise.resolve()), update: vi.fn(() => Promise.resolve()), delete: vi.fn(() => Promise.resolve()) },
     contentLinks: { add: vi.fn(() => Promise.resolve()) },
+    reviewLogs: { put: vi.fn(() => Promise.resolve()), add: vi.fn(() => Promise.resolve()), where: vi.fn(() => ({ equals: vi.fn(() => ({ first: vi.fn(() => Promise.resolve(null)) })) })) },
   },
 }))
 
 vi.mock('../../utils/fsrs.js', () => ({
-  fsrsSchedule: vi.fn(() => new Date(Date.now() + 86400000).toISOString()),
+  fsrsSchedule: vi.fn(() => ({
+    difficulty: 3.5,
+    stability: 2.0,
+    retrievability: 0.9,
+    interval: 3,
+    nextReviewDate: new Date(Date.now() + 86400000).toISOString(),
+  })),
   getFSRSStatus: vi.fn(() => 'learning'),
 }))
 
@@ -63,7 +70,7 @@ afterEach(() => {
 })
 
 describe('场景A：完整录入→确认→复习→掌握→同步', () => {
-  it('手动录入 → draft → 确认 → corrected → 进入Review → 作答 → 日志 → 状态同步', () => {
+  it('手动录入 → draft → 确认 → corrected → 进入Review → 作答 → 日志 → 状态同步', async () => {
     const store = createTestStore()
 
     // 1. 录入草稿
@@ -92,7 +99,7 @@ describe('场景A：完整录入→确认→复习→掌握→同步', () => {
     expect(session.items.some(i => i.sourceId === confirmResult.item.id)).toBe(true)
 
     // 5. 提交复测结果
-    const reviewResult = store.getState().submitWrongAnswerReview({
+    const reviewResult = await store.getState().submitWrongAnswerReview({
       wrongAnswerId: confirmResult.item.id,
       answerText: '2',
       rating: 'good',

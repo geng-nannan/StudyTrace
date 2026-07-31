@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { create } from 'zustand'
 import { createWrongAnswerSlice } from '../../store/slices/wrongAnswerSlice.js'
+import { db } from '../../db/db.js'
 
 vi.mock('../../utils/storage.js', () => ({
   loadDataSync: vi.fn(() => null),
@@ -26,6 +27,11 @@ vi.mock('../../db/db.js', () => ({
       put: vi.fn(() => Promise.resolve()),
       update: vi.fn(() => Promise.resolve()),
       delete: vi.fn(() => Promise.resolve()),
+    },
+    reviewLogs: {
+      put: vi.fn(() => Promise.resolve()),
+      add: vi.fn(() => Promise.resolve()),
+      where: vi.fn(() => ({ equals: vi.fn(() => ({ first: vi.fn(() => Promise.resolve(null)) })) })),
     },
   },
 }))
@@ -385,5 +391,41 @@ describe('wrongAnswerSlice workflow', () => {
     const mathRecords = store.getState().wrongAnswers.filter(w => w.subject === 'math')
     expect(mathRecords).toHaveLength(1)
     expect(mathRecords[0].id).toBe('old-wa-001')
+  })
+
+  it('离线图片持久化成功后才把无 Blob 元数据加入 Store', async () => {
+    let finishPut
+    db.pendingImages.put.mockImplementationOnce(() => new Promise(resolve => {
+      finishPut = resolve
+    }))
+    const file = new File(['image-bytes'], 'question.jpg', { type: 'image/jpeg' })
+
+    const addPromise = store.getState().addPendingImage(file, '数学')
+    expect(store.getState().pendingImages).toEqual([])
+
+    finishPut()
+    const record = await addPromise
+    const [metadata] = store.getState().pendingImages
+    expect(metadata.id).toBe(record.id)
+    expect(metadata.fileName).toBe('question.jpg')
+    expect(metadata.blob).toBeUndefined()
+  })
+
+  it('离线图片写入失败时不留下无法恢复的元数据', async () => {
+    db.pendingImages.put.mockRejectedValueOnce(new Error('quota exceeded'))
+    const file = new File(['image-bytes'], 'question.jpg', { type: 'image/jpeg' })
+
+    await expect(store.getState().addPendingImage(file, '数学')).rejects.toThrow('quota exceeded')
+    expect(store.getState().pendingImages).toEqual([])
+  })
+
+  it('离线图片删除失败时保留 Store 元数据以便重试', async () => {
+    store.setState({
+      pendingImages: [{ id: 'img-1', fileName: 'question.jpg', status: 'pending' }],
+    })
+    db.pendingImages.delete.mockRejectedValueOnce(new Error('delete failed'))
+
+    await expect(store.getState().removePendingImage('img-1')).rejects.toThrow('delete failed')
+    expect(store.getState().pendingImages).toHaveLength(1)
   })
 })

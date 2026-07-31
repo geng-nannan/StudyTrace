@@ -87,6 +87,32 @@ export function deriveWrongAnswerStatus(wrongAnswer) {
   return WRONG_ANSWER_STATUS.DRAFT
 }
 
+// ─── 到期判定 ────────────────────────────────────────────────
+
+/**
+ * 判断错题是否到期可复习（统一到期规则）。
+ *
+ * 固定规则：
+ * - mastered/graduated/archived：false
+ * - nextReviewDate 为空：true
+ * - 合法日期 ≤ now：true
+ * - 未来日期：false
+ *
+ * @param {Object} wrongAnswer
+ * @param {Date}   [now]
+ * @returns {boolean}
+ */
+export function isWrongAnswerDue(wrongAnswer, now = new Date()) {
+  if (!wrongAnswer) return false
+  if (wrongAnswer.graduated === true || wrongAnswer.mastered === true || wrongAnswer.archived === true) return false
+  if (!wrongAnswer.nextReviewDate) return true
+  try {
+    const date = new Date(wrongAnswer.nextReviewDate)
+    if (isNaN(date.getTime())) return true
+    return date <= now
+  } catch { return true }
+}
+
 // ─── 能否进入Review ──────────────────────────────────────────
 
 /**
