@@ -1,5 +1,27 @@
 # 变更日志
 
+## 2026-07-31 — v1.0.0 封版
+
+### 收尾固化（5 个主题提交）
+- **后端生产化**：CORS 白名单抽为可测模块（corsPolicy.js + 50 个后端测试）、CSP 收紧（script-src 无 unsafe-inline、object-src 'none'）、生产模式单进程托管 frontend/dist、诊断日志不再打印 API key 前缀
+- **数据库迁移**：IndexedDB v8–v12（Dashboard 查询索引、闪卡字段 nextReview→nextReviewDate 统一、错题状态兼容、标签写入事务安全）
+- **错题生命周期统一**：reviewGrading.js 纯函数（客观题判定/答案归一化）、FSRS 回归修复、复习日志合并、Beta-RC 边界回归测试
+- **按需加载与分页**：tracked loaders（防重复/防并发）、Dashboard 轻量 summary、错题首批 50 条/试卷 30 条分页、页面级 useEnsureSliceLoaded
+- **运维收尾**：轻量启动/停止脚本、启动错误兜底（boot-error.js）、清理 vite 临时文件、.gitignore 防护
+
+### 封版基线
+- 功能冻结，打 tag v1.0.0
+- 测试基线：前端 677 通过 / 后端 50 通过；生产构建正常（dist ≈ 1.5 MB）
+
+## 2026-07-29
+
+### Phase 6–9 — 错题闭环与体验简化
+- **错题**：统一收录确认、兼容生命周期状态、复测真实结果持久化、恢复/导入时保留生命周期
+- **Dashboard**：复习轮次与时长对齐、resolveNextAction 按钮路由、队列上限 10/20
+- **UX**：移除不持久的"标记已学会"按钮、精简 Notes 首次引导、移除重复 AdvancedSettings
+- **知识库**：默认 12 节点移至 demoKnowledge.js，新用户从空白开始
+- **测试**：新用户空数据/队列过滤/会话上限验收测试、错题学习闭环 E2E
+
 ## 2026-07-27
 
 ### Phase 4 — API 架构重构
