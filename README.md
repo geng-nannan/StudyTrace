@@ -13,15 +13,23 @@ StudyTrace 是面向初高中学生的知识整理与错题复习工具。
 4. 重新作答和订正
 5. 达到掌握标准
 
-## 快速开始
+## 快速开始（生产模式）
 
 ```bash
 git clone <repo>
 cd StudyTrace
 npm run install:all
 cp backend/.env.example backend/.env
-npm run dev
+# 编辑 .env 填入 DeepSeek API Key
+
+# 轻量模式（推荐）：单 Node 进程，同时提供 API 和前端
+bash "轻量启动.command"
 ```
+
+> 开发者模式（热更新、详细日志）：
+> ```bash
+> npm run dev
+> ```
 
 ## 项目结构
 

@@ -8,7 +8,17 @@
     <meta name="description" content="把笔记和错题整理到知识点，自动安排每天该复习的内容。" />
   </head>
   <body class="bg-gray-50">
-    <div id="root"></div>
+    <div id="root">
+      <p
+        id="studytrace-boot-status"
+        role="status"
+        aria-live="polite"
+        style="padding:40px;text-align:center;font-size:16px;color:#333;font-family:sans-serif"
+      >
+        ❄️ 正在加载…
+      </p>
+    </div>
+    <script src="/boot-error.js"></script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

@@ -38,12 +38,13 @@ export default function Layout() {
   const loadAllDataFromDB = useStore((s) => s.loadAllDataFromDB)
   const dataLoaded = useStore((s) => s.dataLoaded)
 
-  // 应用启动：加载 IndexedDB 数据（只运行一次）
+  // 应用启动：加载 IndexedDB 数据（仅当状态为 idle 时执行一次）
+  const dataLoadStatus = useStore((s) => s.dataLoadStatus)
   useEffect(() => {
-    if (loadAllDataFromDB && !dataLoaded) {
+    if (loadAllDataFromDB && dataLoadStatus === 'idle') {
       loadAllDataFromDB()
     }
-  }, [loadAllDataFromDB, dataLoaded])
+  }, [loadAllDataFromDB, dataLoadStatus])
 
   // 学习提醒通知（首次加载时检查，之后每小时检查一次）
   useEffect(() => {

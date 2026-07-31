@@ -1,11 +1,13 @@
 /**
  * NoteCompletionGuide — 笔记创建后的完成指引
  *
- * 简化三步：关联知识点 → 生成复习问题 → 加入复习系统
- * 闪卡作为内部实现，不在主流程中突出。
+ * 明确三态：
+ * - hasPersistedCards：Store/DB 中已经保存的卡片
+ * - hasDrafts：本次AI生成但尚未确认的草稿
+ * - confirmed：确认成功
  */
-import { useState, useMemo } from 'react'
-import { CheckCircle, ArrowRight, Plus } from '@phosphor-icons/react'
+import { useState, useMemo, useRef, useCallback } from 'react'
+import { CheckCircle, Plus } from '@phosphor-icons/react'
 
 export default function NoteCompletionGuide({
   noteId,
@@ -16,45 +18,60 @@ export default function NoteCompletionGuide({
   onLinkKnowledge,
   onGenerateCards,
   onDeleteCard,
-  onEditCard,
   onConfirmCards,
+  onSkipDraft,
   onNavigateReview,
 }) {
   const [generating, setGenerating] = useState(false)
-  const [cardCount] = useState(3)
-  const [showCardEditor, setShowCardEditor] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [knowledgeSkipped, setKnowledgeSkipped] = useState(false)
+  const confirmingRef = useRef(false)
 
   const hasKnowledge = noteKnowledgePointIds.length > 0
-  const hasCards = flashcardCount > 0 || generatedCards.length > 0
+  const hasDrafts = generatedCards.length > 0 && !confirmed
+  const hasPersistedCards = flashcardCount > 0
 
-  // Recommend knowledge points (top 3 by match heuristic)
   const recommendations = useMemo(() => {
     if (hasKnowledge) return []
     return allKnowledgePoints.slice(0, 3)
   }, [allKnowledgePoints, hasKnowledge])
 
   const currentStep = (() => {
-    if (!hasKnowledge) return 'knowledge'
-    if (!hasCards) return 'review'
+    if (!hasKnowledge && !knowledgeSkipped) return 'knowledge'
+    if (!hasPersistedCards && hasDrafts) return 'review'
+    if (hasPersistedCards || confirmed) return 'done'
+    if (!hasDrafts && !hasPersistedCards) return 'review'
     return 'done'
   })()
 
   const handleGenerate = async () => {
     setGenerating(true)
     try {
-      if (onGenerateCards) await onGenerateCards(cardCount)
+      if (onGenerateCards) await onGenerateCards(3)
     } finally {
       setGenerating(false)
     }
   }
 
-  const handleConfirmCards = () => {
-    setConfirmed(true)
-    if (onConfirmCards) onConfirmCards()
-  }
+  const handleConfirmCards = useCallback(async () => {
+    // 同步锁：防止双击
+    if (confirmingRef.current) return
+    confirmingRef.current = true
+    setConfirming(true)
+    try {
+      const saved = await onConfirmCards()
+      if (saved && saved.length > 0) {
+        setConfirmed(true)
+      }
+      // 失败时草稿保留，允许重试
+    } finally {
+      confirmingRef.current = false
+      setConfirming(false)
+    }
+  }, [onConfirmCards])
 
-  // ── Step 2: 关联知识点 ──
+  // ── Step 1: 关联知识点 ──
   if (currentStep === 'knowledge') {
     return (
       <div className="bg-white rounded-xl border border-gray-200 p-5">
@@ -99,7 +116,7 @@ export default function NoteCompletionGuide({
             手动选择
           </button>
           <button
-            onClick={() => onLinkKnowledge?.(null)}
+            onClick={() => setKnowledgeSkipped(true)}
             className="text-xs text-gray-400 hover:text-gray-600 ml-auto"
           >
             跳过
@@ -109,17 +126,17 @@ export default function NoteCompletionGuide({
     )
   }
 
-  // ── Step 3: 加入复习 ──
+  // ── Step 2: 加入复习 ──
   if (currentStep === 'review') {
     return (
       <div className="bg-white rounded-xl border border-gray-200 p-5">
-        {!hasCards && !generating && (
+        {!hasDrafts && !generating && (
           <>
             <p className="text-sm font-semibold text-gray-800 mb-1">
               加入复习系统
             </p>
             <p className="text-xs text-gray-500 mb-4">
-              系统将从笔记中提取最需要记忆的内容。
+              系统从笔记中提取需要记忆的内容。
             </p>
             <button
               onClick={handleGenerate}
@@ -128,8 +145,9 @@ export default function NoteCompletionGuide({
               生成本周复习问题
             </button>
             <button
-              onClick={onConfirmCards}
-              className="ml-2 text-xs text-gray-400 hover:text-gray-600"
+              onClick={onSkipDraft}
+              disabled={confirming}
+              className={`ml-2 text-xs ${confirming ? 'text-gray-300 cursor-not-allowed' : 'text-gray-400 hover:text-gray-600'}`}
             >
               暂时跳过
             </button>
@@ -143,38 +161,36 @@ export default function NoteCompletionGuide({
           </div>
         )}
 
-        {generatedCards.length > 0 && !confirmed && (
+        {hasDrafts && (
           <div>
             <p className="text-sm font-semibold text-gray-800 mb-1">
               已为这条知识生成 {generatedCards.length} 个复习问题
             </p>
-            {showCardEditor && (
-              <div className="space-y-2 my-3">
-                {generatedCards.map((card, i) => (
-                  <div key={i} className="p-3 bg-gray-50 rounded-lg">
-                    <p className="text-xs text-gray-500 mb-1">问题 {i + 1}</p>
-                    <p className="text-sm text-gray-800">{card.front || card.question}</p>
-                    <p className="text-xs text-gray-400 mt-1">{card.back || card.answer}</p>
-                  </div>
-                ))}
-              </div>
-            )}
+            <div className="space-y-2 my-3">
+              {generatedCards.map((card, i) => (
+                <div key={i} className="p-3 bg-gray-50 rounded-lg">
+                  <p className="text-xs text-gray-500 mb-1">问题 {i + 1}</p>
+                  <p className="text-sm text-gray-800">{card.front || card.question}</p>
+                  <p className="text-xs text-gray-400 mt-1">{card.back || card.answer}</p>
+                </div>
+              ))}
+            </div>
             <div className="flex items-center gap-2 mt-4">
               <button
                 onClick={handleConfirmCards}
-                className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 transition-colors"
+                disabled={confirming}
+                className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  confirming
+                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                    : 'bg-green-600 text-white hover:bg-green-700'
+                }`}
               >
-                确认加入复习
+                {confirming ? '正在加入…' : '确认加入复习'}
               </button>
               <button
-                onClick={() => setShowCardEditor(!showCardEditor)}
-                className="px-3 py-2 text-xs text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-              >
-                {showCardEditor ? '收起' : '编辑问题'}
-              </button>
-              <button
-                onClick={onConfirmCards}
-                className="text-xs text-gray-400 hover:text-gray-600 ml-auto"
+                onClick={onSkipDraft}
+                disabled={confirming}
+                className={`text-xs ml-auto ${confirming ? 'text-gray-300 cursor-not-allowed' : 'text-gray-400 hover:text-gray-600'}`}
               >
                 暂时跳过
               </button>
@@ -185,7 +201,7 @@ export default function NoteCompletionGuide({
     )
   }
 
-  // ── Done: 已加入今日学习系统 ──
+  // ── Done ──
   return (
     <div className="bg-green-50 rounded-xl border border-green-200 p-5">
       <div className="flex items-center gap-2 mb-2">
@@ -195,7 +211,7 @@ export default function NoteCompletionGuide({
         </p>
       </div>
       <p className="text-xs text-green-600 mb-4">
-        系统已自动安排复习时间。
+        {hasPersistedCards ? `已有 ${flashcardCount} 张复习卡` : '系统已自动安排复习时间。'}
       </p>
       <button
         onClick={onNavigateReview}

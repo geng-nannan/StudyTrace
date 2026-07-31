@@ -20,6 +20,7 @@ export default function UserMenu() {
   const lastSyncAt = useStore((s) => s.lastSyncAt)
   const signOut = useStore((s) => s.signOut)
   const exportAllData = useStore((s) => s.exportAllData)
+  const prepareDataExport = useStore((s) => s.prepareDataExport)
   const importAllData = useStore((s) => s.importAllData)
   const fileInputRef = useRef(null)
 
@@ -34,16 +35,22 @@ export default function UserMenu() {
     navigate('/auth')
   }
 
-  const handleExport = () => {
-    const data = exportAllData()
-    const blob = new Blob([data], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `StudyTrace备份_${new Date().toISOString().split('T')[0]}.json`
-    a.click()
-    URL.revokeObjectURL(url)
-    toast.success('数据已导出')
+  const handleExport = async () => {
+    try {
+      await prepareDataExport()
+      const data = exportAllData()
+      const blob = new Blob([data], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `StudyTrace备份_${new Date().toISOString().split('T')[0]}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+      toast.success('数据已导出')
+    } catch (error) {
+      console.error('[UserMenu] 导出失败:', error)
+      toast.error('导出失败，请重试')
+    }
   }
 
   const handleImport = (e) => {

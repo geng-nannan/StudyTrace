@@ -2,6 +2,8 @@ node_modules/
 dist/
 .env
 *.log
+logs/
+*.pid
 .DS_Store
 # --- Phase 0 additions ---
 coverage/
@@ -9,3 +11,5 @@ node_modules.windows-bak/
 .env.local
 .env.*.local
 .claude/context-snapshots/
+# vite/vitest 自动生成的配置时间戳缓存
+*.timestamp-*.mjs

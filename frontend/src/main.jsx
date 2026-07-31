@@ -7,7 +7,18 @@ import CompatibilityCheck from './components/shared/CompatibilityCheck.jsx'
 import './index.css'
 import './styles/pathflow.css'
 
-ReactDOM.createRoot(document.getElementById('root')).render(
+if (typeof window !== 'undefined') {
+  window.clearTimeout(window.__studyTraceBootTimer)
+  delete window.__studyTraceBootTimer
+  delete window.__studyTraceBootError
+}
+
+const rootElement = document.getElementById('root')
+if (!rootElement) {
+  throw new Error('StudyTrace 启动失败：缺少 #root 容器')
+}
+
+ReactDOM.createRoot(rootElement).render(
   <React.StrictMode>
     <ToastProvider>
       <ThemeProvider>
