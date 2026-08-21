@@ -29,10 +29,10 @@ export const NONE = 5
 const ROUTE_MAP = {
   flashcard:      '/review/flashcard',
   wrongAnswer:    '/review/wrong-answer',
-  weakKnowledge:  '/knowledge-graph',
+  weakKnowledge:  '/adaptive-path',
   plannerTask:    '/planner',
   exam:           '/exam-paper',
-  staleKnowledge: '/knowledge-graph',
+  staleKnowledge: '/adaptive-path',
 }
 
 // ─── Date Helpers ───────────────────────────────────────────
@@ -309,10 +309,14 @@ export function buildReviewQueue({
   graphNodes = [],
   plannerTasks = [],
   exams = [],
+  includeKnowledge = false, // 默认不包含薄弱/未学习知识点（保持既有队列行为）
 } = {}) {
   const allItems = [
     ..._buildFlashcardItems(flashcards),
     ..._buildWrongAnswerItems(wrongAnswers),
+    ...(includeKnowledge
+      ? [..._buildWeakKnowledgeItems(bktParams, graphNodes), ..._buildStaleKnowledgeItems(bktParams, graphNodes)]
+      : []),
   ]
 
   // Deduplicate: same sourceType + sourceId appears only once

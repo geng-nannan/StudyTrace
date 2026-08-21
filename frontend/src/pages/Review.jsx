@@ -32,6 +32,7 @@ export default function Review() {
   const exams = useStore((s) => s.exams)
   const processReview = useStore((s) => s.processReview)
   const submitWrongAnswerReview = useStore((s) => s.submitWrongAnswerReview)
+  const updateBKT = useStore((s) => s.updateBKT)
 
   // URL params
   const urlType = searchParams.get('type')
@@ -41,10 +42,13 @@ export default function Review() {
   const urlItemId = searchParams.get('itemId')
 
   // Build live queue (for initial snapshot only)
+  // 图谱节点发起的知识点复习：type=weakKnowledge/staleKnowledge 时启用知识点任务
+  const isKnowledgeReview = urlType === 'weakKnowledge' || urlType === 'staleKnowledge'
   const queueItems = useMemo(() => buildReviewQueue({
     flashcards, wrongAnswers, bktParams, graphNodes,
     plannerTasks: studyTasks, exams,
-  }), [flashcards, wrongAnswers, bktParams, graphNodes, studyTasks, exams])
+    includeKnowledge: isKnowledgeReview,
+  }), [flashcards, wrongAnswers, bktParams, graphNodes, studyTasks, exams, isKnowledgeReview])
 
   // Resolve queue respecting URL params（禁止回退到全部 queueItems）
   const resolvedQueue = useMemo(() => {
@@ -226,6 +230,21 @@ export default function Review() {
       setWaSubmitting(false)
     }
   }, [currentItem, waAnswer, waSubmitting, session, submitWrongAnswerReview])
+
+  /** 知识点任务：完成复习 — 记录一次 BKT 正确学习并推进到下一项 */
+  const handleKnowledgeDone = useCallback(() => {
+    if (!currentItem) return
+    const isKnowledge = currentItem.sourceType === 'weakKnowledge' || currentItem.sourceType === 'staleKnowledge'
+    if (!isKnowledge) return
+    if (currentItem.sourceType === 'staleKnowledge') {
+      // 首次学习：初始化 BKT（视为一次正确的首学）
+      updateBKT?.(currentItem.sourceId, true)
+    } else {
+      // 薄弱知识点复习：记录一次正确的巩固
+      updateBKT?.(currentItem.sourceId, true)
+    }
+    setSession(prev => completeItem(prev, currentItem.id))
+  }, [currentItem, updateBKT, setSession])
 
   /** 步骤3（客观题）：系统判定后评分（异步） */
   const handleWARate = useCallback(async (rating) => {
@@ -476,13 +495,17 @@ export default function Review() {
               detail={currentItem.reason || '掌握度偏低或长期未复习'} />
           </div>
           <div className="flex flex-wrap gap-2">
-            <button onClick={() => navigate('/notes')}
+            <button onClick={() => navigate(`/notes?action=new&node=${currentItem.sourceId}`)}
               className="px-4 py-2 bg-indigo-50 text-indigo-700 rounded-lg text-sm font-medium hover:bg-indigo-100 transition-colors">
-              查看相关笔记
+              新建相关笔记
             </button>
-            <button onClick={() => navigate('/wrong-answers')}
+            <button onClick={() => navigate(`/wrong-answers?node=${currentItem.sourceId}`)}
               className="px-4 py-2 bg-rose-50 text-rose-700 rounded-lg text-sm font-medium hover:bg-rose-100 transition-colors">
               查看相关错题
+            </button>
+            <button onClick={handleKnowledgeDone}
+              className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 transition-colors">
+              <span className="inline-flex items-center gap-1.5"><CuteIcon name="check" size={15} />完成复习</span>
             </button>
           </div>
         </div>

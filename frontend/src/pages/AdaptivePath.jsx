@@ -133,13 +133,45 @@ export default function AdaptivePath() {
   // ==================== 浏览全图 — 学习状态映射 ====================
   const darkMode = theme === 'dark'
 
+  // 掌握度颜色映射：P(L) 低→红、中→黄、高→绿；无 BKT 记录则未着色（保留 group 色）
+  const masteryColors = useMemo(() => {
+    return graphNodes.map(n => {
+      const params = bktParams[String(n.id)]
+      const pL = params ? (params.pL ?? params.pL0 ?? 0.5) : 0
+      let color
+      if (pL >= 0.85) color = '#22c55e'      // 已掌握
+      else if (pL >= 0.6) color = '#f59e0b'  // 学习中
+      else if (pL > 0) color = '#ef4444'     // 薄弱
+      else color = '#94a3b8'                 // 未开始（灰色占位，getNodeColor 会回退 group 色）
+      return { id: String(n.id), color, mastery: pL }
+    })
+  }, [graphNodes, bktParams])
+
+  // 学习状态映射：与路径规划 Tab 一致（mastered/reviewing/new），供节点状态角标使用
+  const browseNodeStatusMap = useMemo(() => {
+    const map = {}
+    graphNodes.forEach(n => {
+      const params = bktParams[String(n.id)]
+      const pL = params ? (params.pL ?? params.pL0 ?? 0.5) : 0
+      if (pL >= 0.85) map[String(n.id)] = 'mastered'
+      else if (pL > 0) map[String(n.id)] = 'reviewing'
+      else map[String(n.id)] = 'new'
+    })
+    return map
+  }, [graphNodes, bktParams])
+
   const handleGraphNodeClick = useCallback((node) => {
-    // Node click in browse mode — could expand to show details
+    // Browse mode node click: 组件内部详情面板已展示节点信息；
+    // 保持浏览模式上下文，不强制切 Tab（深链 ?node= 才会跳详情侧栏）
   }, [])
 
   const handleGraphNodeDoubleClick = useCallback((node) => {
-    // Double-click: focus node
-  }, [])
+    // Double-click: 跳到路径规划 Tab 查看完整节点详情（含前置依赖）
+    if (node?.id != null) {
+      selectDagNode(String(node.id))
+      setActiveTab('path')
+    }
+  }, [selectDagNode])
 
   // 图谱统计概览
   const graphStats = useMemo(() => {
@@ -268,6 +300,26 @@ export default function AdaptivePath() {
                       pathNodeStatusMap[String(selectedNode.id)] === 'unlocked' ? '🔓 可解锁' :
                       '🔒 锁定'
                     }</p>
+                    <p className="text-sm"><span className="text-gray-400">掌握度:</span> <span className="font-medium">{
+                      (() => {
+                        const pL = bktParams[String(selectedNode.id)]?.pL ?? bktParams[String(selectedNode.id)]?.pL0 ?? 0
+                        return pL > 0 ? `${Math.round(pL * 100)}%` : '未学习'
+                      })()
+                    }</span></p>
+                  </div>
+
+                  {/* 学习动作 */}
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <button
+                      onClick={() => navigate(`/review?type=weakKnowledge&id=${encodeURIComponent(selectedNode.id)}`)}
+                      disabled={pathNodeStatusMap[String(selectedNode.id)] === 'mastered'}
+                      className="flex-1 min-w-[7rem] px-3 py-2 bg-green-600 text-white rounded-lg text-xs font-medium hover:bg-green-700 transition-colors disabled:bg-gray-200 disabled:text-gray-400 disabled:cursor-not-allowed">
+                      <span className="inline-flex items-center justify-center gap-1"><CuteIcon name="check" size={14} />{pathNodeStatusMap[String(selectedNode.id)] === 'mastered' ? '已掌握' : '去复习'}</span>
+                    </button>
+                    <button onClick={() => navigate('/notes?action=new')}
+                      className="flex-1 min-w-[7rem] px-3 py-2 bg-indigo-50 text-indigo-700 rounded-lg text-xs font-medium hover:bg-indigo-100 transition-colors">
+                      <span className="inline-flex items-center justify-center gap-1"><CuteIcon name="pen" size={14} />新建笔记</span>
+                    </button>
                   </div>
 
                   <div className="mt-3">
@@ -367,6 +419,14 @@ export default function AdaptivePath() {
                 )}
               </div>
             )}
+
+            {/* 掌握度图例 */}
+            <div className="flex items-center gap-3 text-xs text-gray-500 ml-auto md:ml-0">
+              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-red-500" />薄弱</span>
+              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-amber-500" />学习中</span>
+              <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full bg-green-500" />已掌握</span>
+              <span className="text-gray-400">· 未学习节点显示分组色，节点越大掌握度越高</span>
+            </div>
           </div>
 
           {/* D3 Force Graph */}
@@ -390,6 +450,7 @@ export default function AdaptivePath() {
                   layoutMode={layoutMode}
                   onNodeClick={handleGraphNodeClick}
                   onNodeDoubleClick={handleGraphNodeDoubleClick}
+                  onStartReview={(node) => navigate(`/review?type=weakKnowledge&id=${encodeURIComponent(node.id)}`)}
                   connectionStyle={connectionStyle}
                   showArrows={true}
                   lockedNodes={lockedNodes}
@@ -397,6 +458,8 @@ export default function AdaptivePath() {
                   cardMode={cardMode}
                   showGrid={showGrid}
                   annotations={annotations}
+                  nodeStatusMap={browseNodeStatusMap}
+                  masteryColors={masteryColors}
                 />
               )}
             </ErrorBoundary>

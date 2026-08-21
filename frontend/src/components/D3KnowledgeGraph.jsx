@@ -90,6 +90,7 @@ export default function D3KnowledgeGraph({
   forceParams = DEFAULT_FORCE_PARAMS, // 功能75
   nodeStatusMap = EMPTY_OBJECT,           // T19: 节点学习状态映射 { nodeId: 'mastered'|'reviewing'|'new' }
   masteryColors = EMPTY_ARRAY,          // T28: 掌握度颜色映射 [{ id, color, mastery }]
+  onStartReview,                        // 浏览全图：从节点详情发起知识点复习
 }) {
   const svgRef = useRef(null); const minimapRef = useRef(null); const containerRef = useRef(null)
   const simRef = useRef(null); const transformRef = useRef(zoomIdentity)
@@ -919,6 +920,20 @@ export default function D3KnowledgeGraph({
                   return cn ? (<span key={cid} className={`px-2 py-0.5 rounded-full text-xs cursor-pointer transition-colors ${darkMode ? 'bg-gray-700 hover:bg-gray-600 text-gray-300' : 'bg-gray-100 hover:bg-gray-200 text-gray-600'}`}>{groupIcons[cn.group] || groupIcons[4]} {cn.label}</span>) : null
                 })}
               </div>
+            </div>
+          )}
+          {onStartReview && (
+            <div className="mt-3">
+              <button
+                onClick={() => onStartReview(selectedNode)}
+                className={`w-full py-2 rounded-lg text-xs font-medium transition-colors ${
+                  darkMode
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                    : 'bg-green-600 hover:bg-green-700 text-white'
+                }`}
+              >
+                去复习这个知识点
+              </button>
             </div>
           )}
         </div>

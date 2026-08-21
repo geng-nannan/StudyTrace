@@ -222,6 +222,29 @@ describe('buildReviewQueue', () => {
     const result = buildReviewQueue({ bktParams, graphNodes })
     expect(result.filter(r => r.sourceType === 'staleKnowledge')).toHaveLength(0)
   })
+
+  it('includeKnowledge=true adds weak & stale knowledge items', () => {
+    const bktParams = {
+      n1: makeBktParam(0.4),
+      n2: makeBktParam(0.2),
+    }
+    const graphNodes = [
+      makeGraphNode({ id: 'n1', label: 'Algebra' }),
+      makeGraphNode({ id: 'n2', label: 'Calculus' }),
+      makeGraphNode({ id: 'untracked1', label: 'Unknown Topic' }),
+    ]
+    const result = buildReviewQueue({ bktParams, graphNodes, includeKnowledge: true })
+    const weak = result.filter(r => r.sourceType === 'weakKnowledge')
+    const stale = result.filter(r => r.sourceType === 'staleKnowledge')
+    // 两个薄弱 + 一个未学习
+    expect(weak).toHaveLength(2)
+    expect(stale).toHaveLength(1)
+    // 薄弱项带正确路由（不再指向不存在的 /knowledge-graph）
+    expect(weak[0].actionRoute).toBe('/adaptive-path')
+    expect(stale[0].actionRoute).toBe('/adaptive-path')
+    // 薄弱项关联 sourceId 与知识点 id
+    expect(weak.map(w => w.sourceId).sort()).toEqual(['n1', 'n2'])
+  })
 })
 
 describe('explainPriority', () => {
