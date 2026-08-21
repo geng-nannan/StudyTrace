@@ -5,12 +5,13 @@ import { useApplePress } from '../utils/applePress.js'
 import { useToast } from '../components/ToastProvider.jsx'
 import { isSupabaseReady } from '../lib/supabase.js'
 import { migrateV7KnowledgeModel } from '../db/migration.js'
+import CuteIcon from '../components/CuteIcon.jsx'
 
 const TABS = [
-  { id: 'appearance', label: '外观', icon: '🎨' },
-  { id: 'data', label: '数据备份与恢复', icon: '💾' },
-  { id: 'general', label: '通知', icon: '🔔' },
-  { id: 'advanced', label: '高级设置', icon: '🔬' },
+  { id: 'appearance', label: '外观', icon: 'settings' },
+  { id: 'data', label: '数据备份与恢复', icon: 'archive' },
+  { id: 'general', label: '通知', icon: 'bell' },
+  { id: 'advanced', label: '高级设置', icon: 'brain' },
 ]
 
 // ----- 个人资料 -----
@@ -33,7 +34,7 @@ function ProfileSettings() {
       <SettingCard title="学习身份" desc="设置你的名字和年级，让 AI 给出更个性化的建议">
         <div className="flex items-center gap-5 mb-5">
           <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-400 to-indigo-500 flex items-center justify-center text-2xl shadow-lg">
-            {draft.name ? draft.name[0] : '🎓'}
+            {draft.name ? draft.name[0] : <CuteIcon name="graduation" size={30} className="text-white/90" />}
           </div>
           <div>
             <p className="font-semibold text-gray-800">{draft.name || '未设置昵称'}</p>
@@ -133,7 +134,7 @@ function AiSettings() {
 
   return (
     <div className="space-y-6">
-      <SettingCard title="🤖 DeepSeek API 配置" desc="配置 AI 功能所需的 API Key，数据仅存储在本地浏览器">
+      <SettingCard icon="robot" title="DeepSeek API 配置" desc="配置 AI 功能所需的 API Key，数据仅存储在本地浏览器">
         <div className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-gray-500 mb-1">API Key</label>
@@ -146,8 +147,9 @@ function AiSettings() {
                 className="flex-1 px-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm font-mono"
               />
               <button onClick={() => setShowKey(v => !v)}
+                aria-label={showKey ? '隐藏 API Key' : '显示 API Key'}
                 className="px-3 py-2 bg-gray-100 text-gray-500 rounded-xl hover:bg-gray-200 text-sm transition-colors">
-                {showKey ? '🙈' : '👁️'}
+                <CuteIcon name={showKey ? 'eyeOff' : 'eye'} size={18} decorative={false} />
               </button>
             </div>
             <p className="text-xs text-gray-400 mt-1.5">
@@ -180,22 +182,24 @@ function AiSettings() {
           </button>
           <button onClick={handleTest} disabled={testing}
             className="flex-1 py-2.5 bg-gray-100 text-gray-700 rounded-xl font-medium hover:bg-gray-200 transition-colors disabled:opacity-50">
-            {testing ? '测试中...' : '🔌 测试连接'}
+            {testing ? '测试中...' : (
+              <span className="inline-flex items-center gap-1.5"><CuteIcon name="plug" size={16} decorative={false} />测试连接</span>
+            )}
           </button>
         </div>
       </SettingCard>
 
-      <SettingCard title="📋 AI 功能说明" desc="StudyTrace 中使用 AI 的所有功能">
+      <SettingCard title="AI 功能说明" desc="StudyTrace 中使用 AI 的所有功能">
         <div className="space-y-2">
           {[
-            { icon: '📝', name: '笔记 AI 生成', desc: '根据知识点自动生成结构化笔记' },
-            { icon: '🃏', name: '闪卡 AI 生成', desc: '从笔记内容自动提取问答对' },
-            { icon: '🕸️', name: '知识图谱 AI', desc: '智能生成图谱结构和问答' },
-            { icon: '🗺️', name: '思维导图生成', desc: '生成知识点思维导图' },
-            { icon: '🎓', name: '费曼学习评审', desc: 'AI 扮演学生评估理解深度' },
+            { icon: 'note', name: '笔记 AI 生成', desc: '根据知识点自动生成结构化笔记' },
+            { icon: 'book', name: '闪卡 AI 生成', desc: '从笔记内容自动提取问答对' },
+            { icon: 'network', name: '知识图谱 AI', desc: '智能生成图谱结构和问答' },
+            { icon: 'map', name: '思维导图生成', desc: '生成知识点思维导图' },
+            { icon: 'graduation', name: '费曼学习评审', desc: 'AI 扮演学生评估理解深度' },
           ].map((f, i) => (
             <div key={i} className="flex items-start gap-3 p-3 bg-gray-50 rounded-xl">
-              <span className="text-xl mt-0.5">{f.icon}</span>
+              <CuteIcon name={f.icon} size={20} className="mt-0.5 text-primary" />
               <div>
                 <p className="text-sm font-medium text-gray-700">{f.name}</p>
                 <p className="text-xs text-gray-400">{f.desc}</p>
@@ -203,8 +207,9 @@ function AiSettings() {
             </div>
           ))}
         </div>
-        <p className="text-xs text-gray-400 mt-3">
-          ⚠️ API Key 仅存储在本地浏览器，不会上传至任何服务器。请勿分享给他人。
+        <p className="text-xs text-gray-400 mt-3 flex items-start gap-1.5">
+          <CuteIcon name="warning" size={14} className="mt-0.5 shrink-0" decorative={false} />
+          <span>API Key 仅存储在本地浏览器，不会上传至任何服务器。请勿分享给他人。</span>
         </p>
       </SettingCard>
     </div>
@@ -250,7 +255,7 @@ function NotificationSettings() {
 
   return (
     <div className="space-y-6">
-      <SettingCard title="🔔 学习提醒" desc="在侧边栏显示关键学习提醒">
+      <SettingCard icon="bell" title="学习提醒" desc="在侧边栏显示关键学习提醒">
         <Toggle checked={showNotifications} onChange={handleToggle} />
       </SettingCard>
 
@@ -339,7 +344,7 @@ function ObsidianVaultSetting() {
   }
 
   return (
-    <SettingCard title="📁 Obsidian vault 路径" desc="设置本地 Markdown 笔记存放目录，启用后可在知识库切换「本地文件」模式">
+    <SettingCard icon="folder" title="Obsidian vault 路径" desc="设置本地 Markdown 笔记存放目录，启用后可在知识库切换「本地文件」模式">
       <div className="space-y-3">
         <div>
           <label className="block text-xs font-medium text-gray-500 mb-1">vault 路径</label>
@@ -368,7 +373,9 @@ function ObsidianVaultSetting() {
           </button>
           <button onClick={handleTest} disabled={testing}
             className="px-4 py-2 bg-gray-100 text-gray-600 rounded-lg text-sm hover:bg-gray-200 transition-colors disabled:opacity-50">
-            {testing ? '测试中...' : '🔌 测试连接'}
+            {testing ? '测试中...' : (
+              <span className="inline-flex items-center gap-1.5"><CuteIcon name="plug" size={16} decorative={false} />测试连接</span>
+            )}
           </button>
         </div>
         {status && (
@@ -433,7 +440,7 @@ function AppearanceSettings() {
                 ? 'bg-primary text-white shadow-lg shadow-primary/25'
                 : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
             }`}>
-              {t === 'light' ? '☀️ 浅色' : t === 'dark' ? '🌙 深色' : '🖥️ 跟随系统'}
+              <span className="inline-flex items-center gap-1.5"><CuteIcon name={t === 'light' ? 'sun' : t === 'dark' ? 'moon' : 'monitor'} size={16} decorative={false} />{t === 'light' ? '浅色' : t === 'dark' ? '深色' : '跟随系统'}</span>
             </button>
           ))}
         </div>
@@ -647,7 +654,7 @@ function DataSettings() {
   return (
     <div className="space-y-6">
       {/* 数据统计 */}
-      <SettingCard title="📊 数据概览" desc="当前本地存储的数据量">
+      <SettingCard icon="analytics" title="数据概览" desc="当前本地存储的数据量">
         <div className="grid grid-cols-3 gap-3">
           {[
             { label: '笔记', count: notesCount, color: 'text-blue-500' },
@@ -663,17 +670,17 @@ function DataSettings() {
       </SettingCard>
 
       {/* 导入导出 */}
-      <SettingCard title="📦 数据备份" desc="导出或导入完整的学习数据">
+      <SettingCard icon="archive" title="数据备份" desc="导出或导入完整的学习数据">
         <div className="flex gap-3">
           <button onClick={handleExport}
             {...exportBtn.handlers} style={exportBtn.style}
             className="flex-1 px-4 py-3 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary-dark transition-colors shadow-lg shadow-primary/25">
-            📥 导出全部数据
+            <span className="inline-flex items-center gap-1.5"><CuteIcon name="download" size={16} decorative={false} />导出全部数据</span>
           </button>
           <button onClick={() => fileInputRef.current?.click()}
             {...importBtn.handlers} style={importBtn.style}
             className="flex-1 px-4 py-3 bg-gray-100 text-gray-700 rounded-xl text-sm font-medium hover:bg-gray-200 transition-colors">
-            📤 导入数据
+            <span className="inline-flex items-center gap-1.5"><CuteIcon name="upload" size={16} decorative={false} />导入数据</span>
           </button>
           <input ref={fileInputRef} type="file" accept=".json" onChange={handleImport} className="hidden" />
         </div>
@@ -690,7 +697,7 @@ function DataSettings() {
       <MigrationCard />
 
       {/* 危险操作 */}
-      <SettingCard title="⚠️ 危险操作" desc="以下操作不可撤销，请谨慎使用">
+      <SettingCard icon="warning" title="危险操作" desc="以下操作不可撤销，请谨慎使用">
         <div className="space-y-4">
           <p className="text-sm text-gray-600 font-medium">删除全部学习数据</p>
           <p className="text-xs text-gray-400">
@@ -705,8 +712,9 @@ function DataSettings() {
             </button>
           ) : (
             <div className="p-4 bg-red-50 border border-red-200 rounded-xl space-y-3">
-              <p className="text-sm text-red-700 font-medium">
-                ⚠️ 请先确认已导出备份
+              <p className="text-sm text-red-700 font-medium flex items-center gap-1.5">
+                <CuteIcon name="warning" size={15} decorative={false} />
+                <span>请先确认已导出备份</span>
               </p>
               <p className="text-xs text-red-600">
                 请在下方输入「删除全部数据」以确认此操作：
@@ -784,7 +792,7 @@ function AdvancedSettings() {
   return (
     <div className="space-y-6">
       {/* 每日目标 */}
-      <SettingCard title="🎯 每日目标" desc="番茄钟、每日复习、笔记和闪卡目标">
+      <SettingCard icon="target" title="每日目标" desc="番茄钟、每日复习、笔记和闪卡目标">
         {goalItems.map(item => (
           <div key={item.key} className="mb-4">
             <div className="flex items-center gap-3">
@@ -799,13 +807,13 @@ function AdvancedSettings() {
         ))}
         {studyMinutes > 0 && (
           <div className="mt-2 text-xs text-gray-500 flex items-center gap-2">
-            <span>⏱️</span>
+            <CuteIcon name="clock" size={14} />
             <span>今日已学习 <strong className="text-gray-700">{studyMinutes}</strong> 分钟</span>
           </div>
         )}
       </SettingCard>
 
-      <SettingCard title="🔬 高级" desc="复习算法、AI 服务等技术配置（默认即可）">
+      <SettingCard icon="brain" title="高级" desc="复习算法、AI 服务等技术配置（默认即可）">
         <button
           onClick={() => setShowAdvanced(!showAdvanced)}
           className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700 transition-colors"
@@ -865,9 +873,9 @@ function AdvancedSettings() {
               <p className="text-sm font-medium text-gray-700 mb-1">存储容量</p>
               <p className="text-xs text-gray-400 mb-2">当前本地存储使用情况</p>
               <div className="space-y-1 text-sm text-gray-600">
-                <div className="flex justify-between"><span>📝 笔记</span><span>{notesCount} 篇</span></div>
-                <div className="flex justify-between"><span>🃏 闪卡</span><span>{flashcardsCount} 张</span></div>
-                <div className="flex justify-between"><span>❌ 错题</span><span>{wrongAnswersCount} 道</span></div>
+                <div className="flex justify-between"><span className="inline-flex items-center gap-1.5"><CuteIcon name="note" size={14} />笔记</span><span>{notesCount} 篇</span></div>
+                <div className="flex justify-between"><span className="inline-flex items-center gap-1.5"><CuteIcon name="book" size={14} />闪卡</span><span>{flashcardsCount} 张</span></div>
+                <div className="flex justify-between"><span className="inline-flex items-center gap-1.5"><CuteIcon name="warning" size={14} />错题</span><span>{wrongAnswersCount} 道</span></div>
                 <div className="border-t border-gray-100 pt-1 mt-1 flex justify-between font-medium">
                   <span>估计占用</span><span>{estimatedSize} KB</span>
                 </div>
@@ -952,7 +960,7 @@ function MigrationCard() {
   }
 
   return (
-    <SettingCard title="🔄 知识模型升级" desc="将错题/考试中的科目提取到统一知识模型（幂等安全，可多次执行）">
+    <SettingCard icon="refresh" title="知识模型升级" desc="将错题/考试中的科目提取到统一知识模型（幂等安全，可多次执行）">
       <button onClick={handleMigrate} disabled={migrating}
         className="px-4 py-2.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-sm font-medium hover:bg-indigo-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
         {migrating ? '迁移中...' : '执行 v7 数据迁移'}
@@ -982,10 +990,13 @@ function MigrationCard() {
 }
 
 // ----- 工具组件 -----
-function SettingCard({ title, desc, children }) {
+function SettingCard({ title, desc, icon, children }) {
   return (
     <div className="bg-white rounded-2xl border border-gray-100 p-5">
-      <h4 className="text-sm font-semibold text-gray-800 mb-1">{title}</h4>
+      <h4 className="text-sm font-semibold text-gray-800 mb-1 flex items-center gap-1.5">
+        {icon && <CuteIcon name={icon} size={16} className="text-gray-400" />}
+        {title}
+      </h4>
       {desc && <p className="text-xs text-gray-400 mb-4">{desc}</p>}
       {children}
     </div>
@@ -1011,7 +1022,7 @@ function ResetDefaultsButton({ onReset }) {
       <button onClick={() => setConfirming(true)}
         {...resetPress.handlers} style={resetPress.style}
         className="px-4 py-2.5 bg-gray-100 text-gray-600 rounded-lg text-sm font-medium hover:bg-gray-200 transition-colors">
-        🔄 恢复默认设置
+        <span className="inline-flex items-center gap-1.5"><CuteIcon name="refresh" size={15} decorative={false} />恢复默认设置</span>
       </button>
     )
   }
@@ -1084,7 +1095,7 @@ function AccountSettings() {
       <div className="space-y-6">
         <SettingCard title="云账户同步" desc="仅同步学习统计和账号信息。笔记、闪卡和错题内容仍保存在当前设备，请定期导出备份。">
           <div className="text-center py-4">
-            <div className="text-5xl mb-4">☁️</div>
+            <div className="flex justify-center mb-4"><CuteIcon name="cloud" size={48} className="text-gray-300" /></div>
             <p className="text-gray-600 mb-2 font-medium">尚未登录云账户</p>
             <p className="text-sm text-gray-400 mb-6">
               {isSupabaseReady()
@@ -1166,7 +1177,9 @@ function AccountSettings() {
           {...btn.handlers} style={btn.style}
           className="mt-4 px-4 py-2 text-sm bg-primary/10 text-primary rounded-lg hover:bg-primary/20 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {syncing ? '同步中...' : '🔄 立即同步'}
+          {syncing ? '同步中...' : (
+            <span className="inline-flex items-center gap-1.5"><CuteIcon name="refresh" size={15} decorative={false} />立即同步</span>
+          )}
         </button>
       </SettingCard>
 
@@ -1213,7 +1226,7 @@ export default function Settings() {
     <div className="p-6 max-w-4xl mx-auto">
       {/* 头部 */}
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-gray-800 mb-1">⚙️ 设置</h1>
+        <h1 className="text-2xl font-bold text-gray-800 mb-1 flex items-center gap-2"><CuteIcon name="settings" size={23} className="text-primary" />设置</h1>
         <p className="text-sm text-gray-400">自定义你的学习体验</p>
       </div>
 
@@ -1228,7 +1241,7 @@ export default function Settings() {
                   ? 'bg-primary/10 text-primary shadow-sm'
                   : 'text-gray-500 hover:bg-gray-50 hover:text-gray-700'
               }`}>
-              <span>{tab.icon}</span>
+              <CuteIcon name={tab.icon} size={17} />
               <span>{tab.label}</span>
             </button>
           ))}

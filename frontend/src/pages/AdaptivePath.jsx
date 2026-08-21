@@ -13,10 +13,11 @@ import PathGuide, { resetGuide } from '../components/path/PathGuide.jsx'
 import D3KnowledgeGraph from '../components/D3KnowledgeGraph.jsx'
 import ErrorBoundary from '../components/ErrorBoundary.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
+import CuteIcon from '../components/CuteIcon.jsx'
 
 const TABS = [
-  { key: 'path', label: '路径规划', icon: '🧭', desc: '告诉我该学什么' },
-  { key: 'browse', label: '浏览全图', icon: '🕸️', desc: '看看所有知识的关系' },
+  { key: 'path', label: '路径规划', icon: 'map', desc: '告诉我该学什么' },
+  { key: 'browse', label: '浏览全图', icon: 'network', desc: '看看所有知识的关系' },
 ]
 
 export default function AdaptivePath() {
@@ -164,7 +165,7 @@ export default function AdaptivePath() {
       <div className="mb-4">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-3xl font-bold text-gray-800">🧭 知识图谱</h1>
+            <h1 className="text-3xl font-bold text-gray-800 flex items-center gap-2"><CuteIcon name="map" size={28} className="text-primary" />知识图谱</h1>
             <p className="text-gray-400 text-sm mt-1">
               {activeTab === 'path'
                 ? '金色节点 = 你当前最适合学的内容。每学完一个，系统自动推荐下一个。'
@@ -175,7 +176,7 @@ export default function AdaptivePath() {
             onClick={() => { resetGuide(); setGuideKey(k => k + 1) }}
             className="px-3 py-1.5 text-sm text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors font-medium"
           >
-            💡 使用帮助
+            <CuteIcon name="help" size={16} />使用帮助
           </button>
         </div>
 
@@ -191,7 +192,7 @@ export default function AdaptivePath() {
                   : 'text-gray-500 hover:text-gray-700'
               }`}
             >
-              <span>{tab.icon}</span>
+              <CuteIcon name={tab.icon} size={17} />
               <span>{tab.label}</span>
               <span className="text-xs text-gray-400 font-normal hidden sm:inline">— {tab.desc}</span>
             </button>
@@ -212,7 +213,7 @@ export default function AdaptivePath() {
                   : 'bg-gray-100 text-gray-500 border border-gray-200'
               }`}
             >
-              {dagZpdHighlight ? '✨ 推荐高亮' : '推荐高亮'}
+              {dagZpdHighlight ? <span className="inline-flex items-center gap-1.5"><CuteIcon name="sparkle" size={14} />推荐高亮</span> : '推荐高亮'}
             </button>
 
             <button
@@ -220,7 +221,7 @@ export default function AdaptivePath() {
               disabled={pathRecommendationsLoading}
               className="px-3 py-1.5 bg-primary/10 text-primary rounded-lg text-sm font-medium hover:bg-primary/20 transition-colors disabled:opacity-50"
             >
-              🔄 刷新推荐
+              <CuteIcon name="refresh" size={16} />刷新推荐
             </button>
 
             {/* Status summary */}
@@ -256,7 +257,7 @@ export default function AdaptivePath() {
               {/* Selected node detail */}
               {selectedNode && (
                 <div className="bg-white rounded-xl border border-gray-200 p-4">
-                  <h3 className="font-semibold text-gray-800 mb-3">📋 节点详情</h3>
+                  <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2"><CuteIcon name="clipboard" size={17} className="text-primary" />节点详情</h3>
                   <div className="space-y-2">
                     <p className="text-sm"><span className="text-gray-400">名称:</span> <span className="font-medium">{selectedNode.label}</span></p>
                     <p className="text-sm"><span className="text-gray-400">分类:</span> {selectedNode.category || '未分类'}</p>
@@ -291,7 +292,7 @@ export default function AdaptivePath() {
               {/* Path Recommendations */}
               <div>
                 <h3 className="font-semibold text-gray-800 mb-3 flex items-center gap-2">
-                  🎯 推荐学习路径
+                  <CuteIcon name="target" size={17} className="text-amber-500" />推荐学习路径
                   {pathRecommendationsLoading && <span className="text-xs text-gray-400">加载中...</span>}
                 </h3>
                 {pathRecommendations.length === 0 && !pathRecommendationsLoading ? (

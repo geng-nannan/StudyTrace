@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import QuestionRenderer from '../components/exam/QuestionRenderer.jsx'
 import { formatTimeChinese } from '../utils/format.js'
+import CuteIcon from '../components/CuteIcon.jsx'
 
 export default function ExamResult() {
   const { id } = useParams()
@@ -88,7 +89,7 @@ export default function ExamResult() {
     return (
       <div className="flex items-center justify-center h-full">
         <div className="text-center">
-          <p className="text-lg text-gray-500">⏳ 加载中...</p>
+          <p className="text-lg text-gray-500 inline-flex items-center gap-2"><CuteIcon name="clock" size={18} />加载中...</p>
         </div>
       </div>
     )
@@ -221,7 +222,7 @@ export default function ExamResult() {
       {/* 知识点掌握分析 */}
       {tagAnalysis.length > 0 && (
         <div className="bg-white rounded-xl p-6 border border-gray-100 mb-6">
-          <h2 className="text-lg font-semibold text-gray-800 mb-4">📊 知识点掌握分析</h2>
+          <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2"><CuteIcon name="analytics" size={19} className="text-primary" />知识点掌握分析</h2>
           <div className="space-y-3">
             {tagAnalysis.map(item => (
               <div key={item.tag} className="flex items-center gap-4">
@@ -240,7 +241,7 @@ export default function ExamResult() {
                   </span>
                 </div>
                 {item.rate < 60 && (
-                  <span className="text-xs text-red-500 flex-shrink-0">⚠️ 薄弱</span>
+                  <span className="text-xs text-red-500 flex-shrink-0 inline-flex items-center gap-1"><CuteIcon name="warning" size={13} />薄弱</span>
                 )}
               </div>
             ))}
@@ -250,7 +251,7 @@ export default function ExamResult() {
 
       {/* 逐题回顾 */}
       <div className="bg-white rounded-xl p-6 border border-gray-100 mb-6">
-        <h2 className="text-lg font-semibold text-gray-800 mb-4">📝 逐题回顾</h2>
+        <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2"><CuteIcon name="note" size={19} className="text-primary" />逐题回顾</h2>
         <div className="space-y-4">
           {paper.questions?.map((q, idx) => {
             const gr = gradedResults.find(r => r.questionIndex === q.index)
@@ -283,7 +284,7 @@ export default function ExamResult() {
                   {/* 解答题 AI 评分复核 */}
                   {q.questionType === 'essay' && gr?.isReferenceScore && (
                     <div className="mt-3 p-4 bg-purple-50 rounded-lg border border-purple-200">
-                      <p className="text-sm font-medium text-purple-700 mb-2">🤖 AI 评分复核</p>
+                      <p className="text-sm font-medium text-purple-700 mb-2 inline-flex items-center gap-1.5"><CuteIcon name="robot" size={16} />AI 评分复核</p>
                       <div className="flex items-center gap-3">
                         <label className="text-sm text-gray-600">调整分数：</label>
                         <input
@@ -302,7 +303,7 @@ export default function ExamResult() {
                         <span className="text-xs text-gray-400">/ {q.points} 分（参考分，可调整）</span>
                       </div>
                       {gr.aiFeedback && (
-                        <p className="text-sm text-purple-600 mt-2">💬 {gr.aiFeedback}</p>
+                        <p className="text-sm text-purple-600 mt-2">{gr.aiFeedback}</p>
                       )}
                     </div>
                   )}
@@ -319,19 +320,19 @@ export default function ExamResult() {
           onClick={() => navigate('/adaptive-path')}
           className="px-6 py-2.5 bg-white text-gray-600 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors"
         >
-          🕸️ 查看知识图谱
+          <CuteIcon name="network" size={17} />查看知识图谱
         </button>
         <button
           onClick={() => navigate('/exam-papers')}
           className="px-6 py-2.5 bg-white text-gray-600 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors"
         >
-          📋 返回试卷列表
+          <CuteIcon name="clipboard" size={17} />返回试卷列表
         </button>
         <button
           onClick={() => navigate('/exam-papers')}
           className="px-6 py-2.5 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors"
         >
-          ➕ 再做一张
+          <span className="inline-flex items-center gap-1.5"><CuteIcon name="wand" size={16} />再做一张</span>
         </button>
       </div>
     </div>

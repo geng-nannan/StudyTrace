@@ -8,6 +8,7 @@ import SortableList from '../components/SortableList.jsx'
 import ContextMenu, { useContextMenu } from '../components/ContextMenu.jsx'
 import SplitPane from '../components/SplitPane.jsx'
 import GlobalTagSelector from '../components/tags/GlobalTagSelector.jsx'
+import CuteIcon from '../components/CuteIcon.jsx'
 
 export default function Flashcards() {
   const navigate = useNavigate()
@@ -225,17 +226,17 @@ export default function Flashcards() {
       {/* 顶部标题栏 */}
       <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-gray-200 flex-shrink-0">
         <div>
-          <h2 className="text-2xl font-bold text-gray-800">🃏 闪卡</h2>
+          <h2 className="text-2xl font-bold text-gray-800 flex items-center gap-2"><CuteIcon name="book" size={24} className="text-amber-500" />闪卡</h2>
           <p className="text-sm text-gray-500 mt-0.5">SM-2 间隔重复 · 科学记忆</p>
         </div>
         <div className="flex gap-2">
           <button onClick={() => setShowImport(true)}
             className="px-3 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors text-sm">
-            📥 导入
+            <CuteIcon name="upload" size={16} />导入
           </button>
           <button onClick={handleExportAll}
             className="px-3 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors text-sm">
-            📤 导出
+            <CuteIcon name="archive" size={16} />导出
           </button>
           <button onClick={openNew}
             className="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors font-medium text-sm">
@@ -252,7 +253,7 @@ export default function Flashcards() {
               {/* 搜索和过滤（固定区） */}
               <div className="p-4 pb-2 flex-shrink-0 space-y-2">
                 <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">🔍</span>
+                  <CuteIcon name="search" size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                   <input type="text" placeholder="搜索闪卡..." value={search} onChange={e => setSearch(e.target.value)}
                     className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50" />
                 </div>
@@ -285,12 +286,13 @@ export default function Flashcards() {
                   </select>
                   <button onClick={handleGenerate} disabled={!genNoteId || generating}
                     className="px-3 py-1.5 bg-amber-500 text-white rounded-lg hover:bg-amber-600 transition-colors disabled:opacity-50 text-xs whitespace-nowrap">
-                    {generating ? '⏳' : '⚡ 生成'}
+                    {generating ? '生成中…' : <><CuteIcon name="wand" size={14} />生成</>}
                   </button>
                 </div>
                 {genResult && (
-                  <div className={`text-xs px-3 py-1.5 rounded-lg ${genResult.success ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
-                    {genResult.success ? `✅ 成功生成 ${genResult.count} 张闪卡！` : `❌ ${genResult.error}`}
+                  <div className={`text-xs px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 ${genResult.success ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
+                    <CuteIcon name={genResult.success ? 'checkCircle' : 'warning'} size={14} />
+                    {genResult.success ? `成功生成 ${genResult.count} 张闪卡！` : genResult.error}
                   </div>
                 )}
                 {/* 草稿预览：显示已生成但未确认的闪卡 */}
@@ -327,9 +329,9 @@ export default function Flashcards() {
                 )}
                 {/* T26: 快捷跳转按钮 */}
                 <div className="flex gap-1.5">
-                  <button onClick={() => navigate('/notes')} className="px-2 py-1 rounded text-xs bg-amber-50 text-amber-600 hover:bg-amber-100 transition-colors">📝 笔记</button>
-                  <button onClick={() => navigate('/review')} className="px-2 py-1 rounded text-xs bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors">📖 复习</button>
-                  <button onClick={() => navigate('/adaptive-path')} className="px-2 py-1 rounded text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors">🕸️ 图谱</button>
+                  <button onClick={() => navigate('/notes')} className="px-2 py-1 rounded text-xs bg-amber-50 text-amber-600 hover:bg-amber-100 transition-colors inline-flex items-center gap-1"><CuteIcon name="note" size={13} />笔记</button>
+                  <button onClick={() => navigate('/review')} className="px-2 py-1 rounded text-xs bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors inline-flex items-center gap-1"><CuteIcon name="book" size={13} />复习</button>
+                  <button onClick={() => navigate('/adaptive-path')} className="px-2 py-1 rounded text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors inline-flex items-center gap-1"><CuteIcon name="network" size={13} />图谱</button>
                 </div>
               </div>
 
@@ -337,7 +339,7 @@ export default function Flashcards() {
               <div className="flex-1 overflow-y-auto px-4 pb-4">
                 {filteredCards.length === 0 ? (
                   <div className="text-center text-gray-400 py-12">
-                    <p className="text-3xl mb-2">🃏</p>
+                    <CuteIcon name="book" size={36} className="text-amber-400 mb-2" />
                     <p className="text-sm">{search || filterNoteId || filterTag || showStarredOnly ? '没有找到匹配的闪卡' : '还没有闪卡'}</p>
                   </div>
                 ) : (
@@ -389,7 +391,9 @@ export default function Flashcards() {
               <div className="h-full flex flex-col bg-white">
                 {/* 编辑区头部 */}
                 <div className="flex items-center justify-between px-6 py-3 border-b border-gray-100 flex-shrink-0">
-                  <h3 className="text-base font-semibold text-gray-800">{editingCard ? '✏️ 编辑闪卡' : '＋ 新建闪卡'}</h3>
+                  <h3 className="text-base font-semibold text-gray-800 inline-flex items-center gap-1.5">
+                    {editingCard ? <><CuteIcon name="pen" size={16} />编辑闪卡</> : <>＋ 新建闪卡</>}
+                  </h3>
                   <button onClick={handleCloseEditor}
                     className="text-gray-400 hover:text-gray-600 text-lg leading-none">&times;</button>
                 </div>
@@ -450,7 +454,7 @@ export default function Flashcards() {
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setShowImport(false)}>
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg" onClick={e => e.stopPropagation()}>
             <div className="p-6 border-b border-gray-100">
-              <h3 className="text-xl font-semibold text-gray-800">📥 批量导入闪卡</h3>
+              <h3 className="text-xl font-semibold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="download" size={20} />批量导入闪卡</h3>
               <p className="text-sm text-gray-500 mt-1">格式：每对闪卡用 Q: 和 A: 开头</p>
             </div>
             <div className="p-6">

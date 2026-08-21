@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useStore } from '../../store/useStore.js'
+import CuteIcon from '../CuteIcon.jsx'
 
 /**
  * 跨模块关联内容卡片 — 显示某内容在其他模块的关联情况
@@ -17,11 +18,11 @@ export default function RelatedContentCard({ sourceType, sourceId, onNavigate, c
 
   // 类型图标映射
   const typeIcons = {
-    notes: '📝',
-    flashcards: '🃏',
-    nodes: '🕸️',
-    feynman: '🎓',
-    reflections: '💭',
+    notes: 'note',
+    flashcards: 'book',
+    nodes: 'network',
+    feynman: 'graduation',
+    reflections: 'insight',
   }
   const typeLabels = {
     notes: '笔记',
@@ -36,7 +37,7 @@ export default function RelatedContentCard({ sourceType, sourceId, onNavigate, c
   if (totalLinks === 0) {
     return (
       <div className="px-4 py-3 bg-gray-50 rounded-lg border border-gray-100 text-sm text-gray-400">
-        🔗 暂无关联内容
+        <span className="inline-flex items-center gap-1"><CuteIcon name="link" size={15} />暂无关联内容</span>
       </div>
     )
   }
@@ -44,13 +45,13 @@ export default function RelatedContentCard({ sourceType, sourceId, onNavigate, c
   if (compact) {
     return (
       <div className="flex items-center gap-2 text-xs text-gray-500">
-        <span>🔗</span>
+        <CuteIcon name="link" size={15} />
         {Object.entries(summary).filter(([, v]) => v > 0).map(([key, count]) => (
           <span key={key} className="cursor-pointer hover:text-primary transition-colors" onClick={() => {
             const items = linked[key]
             if (items?.length > 0) onNavigate?.(key, items[0].id)
           }}>
-            {typeIcons[key]}{count}
+            <CuteIcon name={typeIcons[key]} size={14} />{count}
           </span>
         ))}
       </div>
@@ -61,7 +62,7 @@ export default function RelatedContentCard({ sourceType, sourceId, onNavigate, c
     <div className="bg-white rounded-lg border border-gray-100 shadow-sm">
       <div className="px-4 py-2.5 border-b border-gray-50 flex items-center justify-between">
         <h4 className="text-sm font-medium text-gray-700 flex items-center gap-1.5">
-          🔗 关联内容
+          <CuteIcon name="link" size={16} />关联内容
           <span className="text-[10px] text-gray-400">({totalLinks})</span>
         </h4>
       </div>
@@ -78,7 +79,7 @@ export default function RelatedContentCard({ sourceType, sourceId, onNavigate, c
               }
             }}
           >
-            <span>{typeIcons[key]}</span>
+            <CuteIcon name={typeIcons[key]} size={14} />
             <span>{typeLabels[key]}</span>
             <span className={`font-bold ${count > 0 ? 'text-primary' : 'text-gray-300'}`}>{count}</span>
           </span>
@@ -95,7 +96,7 @@ export default function RelatedContentCard({ sourceType, sourceId, onNavigate, c
                 className="w-full text-left px-2 py-1.5 rounded text-xs hover:bg-primary/5 flex items-center justify-between transition-colors group"
               >
                 <span className="text-gray-600 truncate group-hover:text-primary">
-                  {typeIcons[key]} {item.title || item.front || item.label || item.concept || '未命名'}
+                  <CuteIcon name={typeIcons[key]} size={14} /> {item.title || item.front || item.label || item.concept || '未命名'}
                 </span>
                 <span className="text-[10px] text-gray-400 shrink-0 ml-2">
                   {item.linkType}

@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useToast } from '../components/ToastProvider.jsx'
 import { useApplePress } from '../utils/applePress.js'
 import { CalendarDays, Sparkles, CheckCircle2, Circle, Clock, AlertTriangle, ChevronLeft, ChevronRight, Trash2, Plus, Loader2 } from 'lucide-react'
+import CuteIcon from '../components/CuteIcon.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import { getMonday, getMondayDate } from '../utils/date.js'
 import { formatDateShort } from '../utils/format.js'
@@ -320,7 +321,7 @@ export default function Planner() {
                 : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'
             }`}
           >
-            📋 计划
+            <CuteIcon name="clipboard" size={16} />计划
           </button>
           <button
             onClick={() => handleTabChange('exams')}
@@ -330,7 +331,7 @@ export default function Planner() {
                 : 'text-gray-500 hover:text-gray-700 hover:bg-gray-50'
             }`}
           >
-            📅 考试日程
+            <CuteIcon name="calendar" size={16} />考试日程
           </button>
         </div>
 
@@ -432,11 +433,11 @@ export default function Planner() {
             title="学习计划"
             description="在这里管理每日学习任务和考试安排。还没有计划，AI 生成或手动创建一个。"
             primaryAction={{
-              label: plannerGenerating ? '生成中...' : '🚀 AI 生成计划',
+              label: plannerGenerating ? '生成中...' : 'AI 生成计划',
               onClick: handleGeneratePlan,
             }}
             secondaryAction={{
-              label: '📝 手动添加',
+              label: '手动添加',
               onClick: () => setShowAddModal(true),
             }}
           />
@@ -447,9 +448,9 @@ export default function Planner() {
         {activeTab === 'exams' && <>
         {/* Stats */}
         <div className="grid grid-cols-3 gap-4">
-          <StatCard icon="📌" label="即将到来" value={upcoming.length} color="text-indigo-600" />
-          <StatCard icon="🔴" label="7天内紧急" value={upcoming.filter(e => daysLeft(e.examDate) <= 7).length} color="text-red-500" />
-          <StatCard icon="✅" label="已完成" value={past.length} color="text-gray-400" />
+          <StatCard icon="calendar" label="即将到来" value={upcoming.length} color="text-indigo-600" />
+          <StatCard icon="warning" label="7天内紧急" value={upcoming.filter(e => daysLeft(e.examDate) <= 7).length} color="text-red-500" />
+          <StatCard icon="checkCircle" label="已完成" value={past.length} color="text-gray-400" />
         </div>
 
         {/* Add exam button */}
@@ -487,7 +488,7 @@ export default function Planner() {
         {/* Exam list */}
         {examDisplayList.length === 0 ? (
           <div className="text-center py-16 text-gray-400">
-            <p className="text-5xl mb-4">📅</p>
+            <CuteIcon name="calendar" size={48} className="text-indigo-300 mb-4" />
             <p className="text-base">
               {examFilter === 'upcoming' ? '还没有即将到来的考试，快去添加吧！' : '暂无记录'}
             </p>
@@ -519,7 +520,7 @@ export default function Planner() {
       {activeTab === 'planner' && showAddModal && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 px-4" onClick={() => setShowAddModal(false)}>
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6" onClick={e => e.stopPropagation()}>
-            <h2 className="text-lg font-bold text-gray-800 mb-4">📝 添加学习任务</h2>
+            <h2 className="text-lg font-bold text-gray-800 mb-4 flex items-center gap-2"><CuteIcon name="note" size={19} className="text-primary" />添加学习任务</h2>
             <div className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">任务标题 *</label>
@@ -619,8 +620,8 @@ export default function Planner() {
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => { setShowExamForm(false); setExamEditId(null); }}>
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <div className="p-6">
-              <h2 className="text-lg font-bold text-gray-800 mb-5">
-                {examEditId ? '✏️ 编辑考试' : '➕ 添加考试'}
+              <h2 className="text-lg font-bold text-gray-800 mb-5 inline-flex items-center gap-1.5">
+                {examEditId ? <><CuteIcon name="pen" size={17} />编辑考试</> : <><CuteIcon name="plus" size={17} />添加考试</>}
               </h2>
               <form onSubmit={handleExamSubmit} className="space-y-4">
                 <FormField label="考试名称 *">
@@ -915,9 +916,9 @@ function ExamCard({ exam, onEdit, onDelete }) {
           </div>
 
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
-            <span>📆 {new Date(exam.examDate).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })}</span>
-            {exam.location && <span>📍 {exam.location}</span>}
-            {exam.totalScore != null && <span>📊 满分 {exam.totalScore} 分</span>}
+            <span className="inline-flex items-center gap-1"><CuteIcon name="calendar" size={13} />{new Date(exam.examDate).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })}</span>
+            {exam.location && <span className="inline-flex items-center gap-1"><CuteIcon name="map" size={13} />{exam.location}</span>}
+            {exam.totalScore != null && <span className="inline-flex items-center gap-1"><CuteIcon name="analytics" size={13} />满分 {exam.totalScore} 分</span>}
           </div>
 
           {exam.notes && (
@@ -929,7 +930,7 @@ function ExamCard({ exam, onEdit, onDelete }) {
           {/* 冲刺清单 */}
           {isUrgent && sprintChecklist.length > 0 && (
             <div className="mt-3 p-3 bg-gradient-to-r from-red-50 to-orange-50 rounded-lg border border-orange-100">
-              <p className="text-xs font-bold text-orange-600 mb-2">🚀 冲刺清单</p>
+              <p className="text-xs font-bold text-orange-600 mb-2 inline-flex items-center gap-1.5"><CuteIcon name="wand" size={14} />冲刺清单</p>
               <div className="space-y-1.5">
                 {sprintChecklist.map((item, i) => (
                   <div key={i} className="flex items-center gap-2 text-xs">
@@ -966,7 +967,7 @@ function ExamCard({ exam, onEdit, onDelete }) {
             className="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
             title="编辑"
           >
-            ✏️
+            <CuteIcon name="pen" size={15} decorative={false} />
           </button>
           <button
             onClick={onDelete}
@@ -974,7 +975,7 @@ function ExamCard({ exam, onEdit, onDelete }) {
             className="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
             title="删除"
           >
-            🗑️
+            <CuteIcon name="trash" size={15} decorative={false} />
           </button>
         </div>
       </div>
@@ -986,7 +987,7 @@ function ExamCard({ exam, onEdit, onDelete }) {
 function StatCard({ icon, label, value, color }) {
   return (
     <div className="bg-white rounded-xl border border-gray-100 p-4 flex items-center gap-3 shadow-sm">
-      <span className="text-2xl">{icon}</span>
+      <CuteIcon name={icon} size={25} className={color} />
       <div>
         <p className={`text-2xl font-bold leading-none ${color}`}>{value}</p>
         <p className="text-xs text-gray-400 mt-0.5">{label}</p>

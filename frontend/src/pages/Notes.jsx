@@ -12,6 +12,7 @@ import useGuidance from '../hooks/useGuidance.js'
 import PageGuide from '../components/guidance/PageGuide.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import NoteCompletionGuide from '../components/notes/NoteCompletionGuide.jsx'
+import CuteIcon from '../components/CuteIcon.jsx'
 import { NotePencil, MagnifyingGlass, Cards, BookOpenText, Graph, Link as LinkIcon } from '@phosphor-icons/react'
 const ICON = { size: 18, weight: 'bold' }
 
@@ -554,7 +555,7 @@ export default function Notes() {
       {shouldShowPageGuide('notes') && (
         <div className="px-6 py-2 flex-shrink-0">
           <PageGuide
-            title="📝 知识库页面"
+            title="知识库页面"
             description="在这里创建和组织你的学习笔记，支持 Markdown 和 [[双向链接]]"
             steps={[
               '点击「+ 新建」或使用快捷键 Ctrl+N 创建笔记',
@@ -729,11 +730,11 @@ export default function Notes() {
                                 x: e.clientX,
                                 y: e.clientY,
                                 items: [
-                                  { icon: '✏️', label: '编辑', onClick: () => openEdit(note) },
-                                  { icon: '🗑️', label: '删除', onClick: () => handleDelete(note.id, note.title) },
-                                  { icon: '📋', label: '复制内容', onClick: () => { navigator.clipboard.writeText(note.content); toast.success('已复制到剪贴板') } },
-                                  { icon: '🃏', label: '生成闪卡', onClick: () => handleGenerate(note.id) },
-                                  { icon: '🕸️', label: '查看知识图谱', onClick: () => navigate('/adaptive-path') },
+                                  { icon: <CuteIcon name="pen" size={15} />, label: '编辑', onClick: () => openEdit(note) },
+                                  { icon: <CuteIcon name="trash" size={15} />, label: '删除', onClick: () => handleDelete(note.id, note.title) },
+                                  { icon: <CuteIcon name="clipboard" size={15} />, label: '复制内容', onClick: () => { navigator.clipboard.writeText(note.content); toast.success('已复制到剪贴板') } },
+                                  { icon: <CuteIcon name="book" size={15} />, label: '生成闪卡', onClick: () => handleGenerate(note.id) },
+                                  { icon: <CuteIcon name="network" size={15} />, label: '查看知识图谱', onClick: () => navigate('/adaptive-path') },
                                 ]
                               })
                             }}
@@ -770,11 +771,13 @@ export default function Notes() {
               <div className="h-full flex flex-col bg-white">
                 {/* 编辑区头部 */}
                 <div className="flex items-center justify-between px-6 py-3 border-b border-gray-100 flex-shrink-0">
-                  <h3 className="text-base font-semibold text-gray-800">{editingNote ? '✏️ 编辑笔记' : '＋ 新建笔记'}</h3>
+                  <h3 className="text-base font-semibold text-gray-800 inline-flex items-center gap-1.5">
+                    {editingNote ? <><CuteIcon name="pen" size={16} />编辑笔记</> : <>＋ 新建笔记</>}
+                  </h3>
                   <div className="flex items-center gap-2">
                     <button onClick={() => setPreviewMode(!previewMode)}
-                      className="text-xs px-2.5 py-1.5 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors">
-                      {previewMode ? '✏️ 编辑' : '👁️ 预览'}
+                      className="text-xs px-2.5 py-1.5 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors inline-flex items-center gap-1">
+                      {previewMode ? <><CuteIcon name="pen" size={13} />编辑</> : <><CuteIcon name="eye" size={13} />预览</>}
                     </button>
                     <button onClick={handleCloseEditor}
                       className="text-gray-400 hover:text-gray-600 text-lg leading-none">&times;</button>
@@ -905,7 +908,7 @@ export default function Notes() {
                   )}
                   {/* 生成结果提示 */}
                   {generating && (
-                    <div className="text-xs text-amber-600 animate-pulse">🤖 AI 正在分析笔记内容...</div>
+                    <div className="text-xs text-amber-600 animate-pulse inline-flex items-center gap-1.5"><CuteIcon name="robot" size={14} />AI 正在分析笔记内容...</div>
                   )}
                   {genResult && genResult.noteId === editingNote?.id && (
                     <div className={`text-xs px-3 py-2 rounded-lg ${genResult.success ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>

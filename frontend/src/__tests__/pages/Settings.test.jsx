@@ -100,7 +100,7 @@ describe('Settings 页面', () => {
 
   it('首次进入显示外观设置', () => {
     renderSettings()
-    expect(screen.getByText('⚙️ 设置')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '设置' })).toBeInTheDocument()
     expect(screen.getByText('节点形状')).toBeInTheDocument()
   })
 
@@ -110,14 +110,14 @@ describe('Settings 页面', () => {
     for (const label of tabs) {
       const btn = screen.getByText(label)
       fireEvent.click(btn)
-      expect(screen.getByText('⚙️ 设置')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: '设置' })).toBeInTheDocument()
     }
   })
 
   it('通知页不出现番茄钟、复习算法、BKT', () => {
     renderSettings()
     fireEvent.click(screen.getByText('通知'))
-    expect(screen.getByText('🔔 学习提醒')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '学习提醒' })).toBeInTheDocument()
     expect(screen.queryByText(/番茄钟/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/复习算法/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/BKT|贝叶斯|知识点掌握追踪/i)).not.toBeInTheDocument()
@@ -126,7 +126,7 @@ describe('Settings 页面', () => {
   it('数据备份页不含每日番茄钟次数和复习算法', () => {
     renderSettings()
     fireEvent.click(screen.getByText('数据备份与恢复'))
-    expect(screen.getByText('📊 数据概览')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '数据概览' })).toBeInTheDocument()
     expect(screen.queryByText('每日番茄钟次数')).not.toBeInTheDocument()
     expect(screen.queryByText(/复习算法/i)).not.toBeInTheDocument()
   })
@@ -134,7 +134,7 @@ describe('Settings 页面', () => {
   it('高级设置页包含每日目标', () => {
     const { container } = renderSettings()
     fireEvent.click(screen.getByText('高级设置'))
-    expect(screen.getByText('🎯 每日目标')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '每日目标' })).toBeInTheDocument()
     // 高级设置内的每日目标包含各项目标条目
     expect(container.textContent).toMatch(/每日番茄钟次数/)
   })

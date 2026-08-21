@@ -4,6 +4,7 @@ import { useStore } from '../store/useStore.js'
 import { useToast } from '../components/ToastProvider.jsx'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import { formatDate } from '../utils/format.js'
+import CuteIcon from '../components/CuteIcon.jsx'
 import { CheckCircle, ArrowRight } from '@phosphor-icons/react'
 
 // ─── Constants ────────────────────────────────────────────────
@@ -265,9 +266,9 @@ export default function WrongAnswerDetail() {
         </div>
         {/* 更多信息（折叠） */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-400">
-          {wrongAnswer.sourceName && <span>📄 {wrongAnswer.sourceName}</span>}
-          {wrongAnswer.sourceDate && <span>📅 {formatDate(wrongAnswer.sourceDate)}</span>}
-          {wrongAnswer.pageNumber != null && <span>📄 第 {wrongAnswer.pageNumber} 页</span>}
+          {wrongAnswer.sourceName && <span className="inline-flex items-center gap-1"><CuteIcon name="file" size={13} />{wrongAnswer.sourceName}</span>}
+          {wrongAnswer.sourceDate && <span className="inline-flex items-center gap-1"><CuteIcon name="calendar" size={13} />{formatDate(wrongAnswer.sourceDate)}</span>}
+          {wrongAnswer.pageNumber != null && <span className="inline-flex items-center gap-1"><CuteIcon name="file" size={13} />第 {wrongAnswer.pageNumber} 页</span>}
           {wrongAnswer.questionNumber != null && <span># {wrongAnswer.questionNumber} 题</span>}
           <span className="ml-auto">录入于 {formatDate(wrongAnswer.createdAt)}</span>
         </div>
@@ -569,8 +570,9 @@ export default function WrongAnswerDetail() {
       {/* ════════════════════════════════════════════════ */}
       <div className="flex items-center justify-between pt-4 border-t border-gray-200">
         <button onClick={() => setConfirmDeleteOpen(true)}
-          className="px-4 py-2 text-sm text-red-500 hover:bg-red-50 rounded-xl transition-colors">
-          🗑️ 删除
+          className="px-4 py-2 text-sm text-red-500 hover:bg-red-50 rounded-xl transition-colors inline-flex items-center gap-1.5">
+          <CuteIcon name="trash" size={15} />
+          删除
         </button>
       </div>
 

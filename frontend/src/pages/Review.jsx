@@ -14,6 +14,7 @@ import useGuidance from '../hooks/useGuidance.js'
 import WhyRecommended from '../components/guidance/WhyRecommended.jsx'
 import PageGuide from '../components/guidance/PageGuide.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
+import CuteIcon from '../components/CuteIcon.jsx'
 
 // ─── Component ─────────────────────────────────────────────────
 
@@ -274,7 +275,7 @@ export default function Review() {
     return (
       <div className="p-8 max-w-xl mx-auto">
         {shouldShowPageGuide('review') && (
-          <PageGuide title="📖 今日复习页面" description="系统自动聚合所有待复习内容，一次只专注一项"
+          <PageGuide title="今日复习页面" description="系统自动聚合所有待复习内容，一次只专注一项"
             steps={['专注当前任务', '诚实评分', '自动进入下一项']}
             onDismiss={() => dismissPageGuide('review')} />
         )}
@@ -291,7 +292,7 @@ export default function Review() {
     return (
       <div className="p-8 max-w-xl mx-auto">
         <div className="bg-gradient-to-br from-green-50 to-emerald-50 rounded-2xl border border-green-200 p-8 text-center">
-          <p className="text-4xl mb-3">🎉</p>
+          <CuteIcon name="checkCircle" size={48} className="text-green-500 mx-auto mb-3" />
           <h2 className="text-xl font-bold text-gray-800 mb-4">本轮复习完成</h2>
           <div className="mb-6">
             <p className="text-2xl font-bold text-green-600">{sessionStats.completed}</p>
@@ -364,13 +365,15 @@ export default function Review() {
           {waAnswered && isObjective && (
             <>
               <div className={`p-3 rounded-lg mb-4 ${waIsCorrect ? 'bg-green-50 border border-green-200' : 'bg-red-50 border border-red-200'}`}>
-                <p className="text-sm font-medium mb-1">{waIsCorrect ? '✅ 回答正确' : '❌ 回答错误'}</p>
+                <p className="text-sm font-medium mb-1 inline-flex items-center gap-1.5">
+                  {waIsCorrect ? <><CuteIcon name="checkCircle" size={16} className="text-green-600" />回答正确</> : <><CuteIcon name="warning" size={16} className="text-red-600" />回答错误</>}
+                </p>
                 <p className="text-xs text-gray-500 mb-1">你的答案：{waAnswer}</p>
                 <p className="text-xs text-gray-500">正确答案：{wa?.correctAnswer || '无'}</p>
               </div>
               {wa?.explanation && (
                 <div className="bg-blue-50 rounded-xl p-4 mb-4">
-                  <p className="text-sm font-medium text-blue-800 mb-1">📖 解析</p>
+                  <p className="text-sm font-medium text-blue-800 mb-1 inline-flex items-center gap-1.5"><CuteIcon name="book" size={15} />解析</p>
                   <p className="text-sm text-blue-700">{wa.explanation}</p>
                 </div>
               )}
@@ -409,7 +412,7 @@ export default function Review() {
               {!waShowReference ? (
                 <button onClick={handleShowReference}
                   className="w-full py-2.5 bg-gradient-to-r from-indigo-500 to-purple-500 text-white rounded-lg text-sm font-medium hover:from-indigo-600 hover:to-purple-600 transition-colors mb-3">
-                  👁️ 查看参考答案
+                  <span className="inline-flex items-center gap-1.5"><CuteIcon name="eye" size={16} />查看参考答案</span>
                 </button>
               ) : (
                 <>
@@ -419,7 +422,7 @@ export default function Review() {
                   </div>
                   {wa?.explanation && (
                     <div className="bg-blue-50 rounded-xl p-4 mb-4">
-                      <p className="text-sm font-medium text-blue-800 mb-1">📖 解析</p>
+                      <p className="text-sm font-medium text-blue-800 mb-1 inline-flex items-center gap-1.5"><CuteIcon name="book" size={15} />解析</p>
                       <p className="text-sm text-blue-700">{wa.explanation}</p>
                     </div>
                   )}

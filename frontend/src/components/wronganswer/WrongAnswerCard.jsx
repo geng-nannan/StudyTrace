@@ -3,6 +3,7 @@ import { useStore } from '../../store/useStore.js'
 import { useToast } from '../ToastProvider.jsx'
 import { useApplePress } from '../../utils/applePress.js'
 import ConfirmDialog from '../ConfirmDialog.jsx'
+import CuteIcon from '../CuteIcon.jsx'
 import { useState } from 'react'
 import { formatDate } from '../../utils/format.js'
 
@@ -127,8 +128,9 @@ export default function WrongAnswerCard({ data, onDelete }) {
             <button onClick={(e) => { e.stopPropagation(); handleDelete() }}
               {...deletePress.handlers}
               style={deletePress.style}
+              aria-label="删除错题"
               className="text-xs px-2 py-1 text-red-500 hover:bg-red-50 rounded-lg transition-colors">
-              🗑️
+              <CuteIcon name="trash" size={15} decorative={false} />
             </button>
           </div>
         </div>

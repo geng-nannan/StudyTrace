@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useCallback, useRef } from 'react'
+import CuteIcon from './CuteIcon.jsx'
 
 const ToastContext = createContext(null)
 
@@ -38,9 +39,9 @@ export function ToastProvider({ children }) {
   }
 
   const typeIcon = {
-    success: '✅',
-    error: '❌',
-    info: 'ℹ️',
+    success: 'checkCircle',
+    error: 'warning',
+    info: 'insight',
   }
 
   return (
@@ -53,7 +54,7 @@ export function ToastProvider({ children }) {
             className={`toast-item ${typeClass[t.type]} ${t.leaving ? 'leaving' : ''}`}
             onClick={() => dismiss(t.id)}
           >
-            <span>{typeIcon[t.type]}</span>
+            <CuteIcon name={typeIcon[t.type]} size={18} />
             <span>{t.message}</span>
           </div>
         ))}

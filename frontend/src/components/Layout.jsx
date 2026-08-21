@@ -6,6 +6,7 @@ import KeyboardShortcuts from './KeyboardShortcuts.jsx'
 import ConfirmDialog from './ConfirmDialog.jsx'
 import AiAssistant from './ai/AiAssistant.jsx'
 import UserMenu from './UserMenu.jsx'
+import CuteIcon from './CuteIcon.jsx'
 import { ChartBar, Notebook, Target, MagnifyingGlass, Keyboard as KeyboardIcon } from '@phosphor-icons/react'
 
 const ICON_PROPS = { size: 20, weight: 'bold' }
@@ -201,13 +202,15 @@ export default function Layout() {
         {/* 全局撤销提示条 */}
         {recentlyDeleted && (
           <div className="sticky top-0 z-40 flex items-center justify-between bg-amber-50 border-b border-amber-200 px-4 py-2.5 animate-slide-down md:relative">
-            <span className="text-sm text-amber-800 truncate">
-              🗑️ 已删除{recentlyDeleted.type === 'note' ? '笔记' : '闪卡'}
+            <span className="text-sm text-amber-800 truncate inline-flex items-center gap-1.5">
+              <CuteIcon name="trash" size={15} />
+              已删除{recentlyDeleted.type === 'note' ? '笔记' : '闪卡'}
               「{recentlyDeleted.item.title || recentlyDeleted.item.front || ''}」
             </span>
             <div className="flex items-center gap-2 shrink-0">
-              <button onClick={undoDelete} className="px-3 py-1 text-sm bg-amber-500 text-white rounded-lg hover:bg-amber-600 font-medium">
-                ↩️ 撤销
+              <button onClick={undoDelete} className="px-3 py-1 text-sm bg-amber-500 text-white rounded-lg hover:bg-amber-600 font-medium inline-flex items-center gap-1.5">
+                <CuteIcon name="refresh" size={14} />
+                撤销
               </button>
               <button onClick={dismissUndo} className="px-2 py-1 text-xs text-amber-600 hover:text-amber-800">
                 ✕

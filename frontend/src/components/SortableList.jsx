@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
+import CuteIcon from './CuteIcon.jsx'
 
 /**
  * SortableList — 拖拽排序 + 键盘导航列表组件
@@ -200,7 +201,7 @@ export default function SortableList({
       {/* 过滤中提示 */}
       {disabled && (
         <div className="col-span-full mb-2 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700 flex items-center gap-2">
-          <span>🔍</span>
+          <CuteIcon name="search" size={15} />
           <span>搜索/过滤中，拖拽排序已暂停。清除过滤条件后可重新排序。</span>
         </div>
       )}
@@ -208,7 +209,7 @@ export default function SortableList({
       {/* 正常首次提示 */}
       {!disabled && showHint && items.length >= 2 && (
         <div className="col-span-full mb-2 p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-700 flex items-center gap-2">
-          <span>💡</span>
+          <CuteIcon name="insight" size={15} />
           <span>拖拽卡片可自由排序 · 键盘 <kbd className="px-1.5 py-0.5 bg-blue-100 rounded text-[10px] font-mono">↑↓</kbd> 导航 <kbd className="px-1.5 py-0.5 bg-blue-100 rounded text-[10px] font-mono">Ctrl+↑↓</kbd> 移动位置</span>
           <button onClick={() => setShowHint(false)} className="ml-auto text-blue-400 hover:text-blue-600">✕</button>
         </div>

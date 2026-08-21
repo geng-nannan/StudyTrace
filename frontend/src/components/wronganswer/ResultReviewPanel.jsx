@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react'
 import { useStore } from '../../store/useStore.js'
 import { useToast } from '../ToastProvider.jsx'
+import CuteIcon from '../CuteIcon.jsx'
 
 const TYPE_LABELS = {
   choice: '📝 选择题',
@@ -97,7 +98,7 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose }) {
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <div>
-            <h2 className="text-lg font-bold text-gray-800">📋 识别结果确认</h2>
+            <h2 className="text-lg font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="clipboard" size={19} />识别结果确认</h2>
             <p className="text-sm text-gray-500 mt-0.5">
               共 {totalQuestions} 题，
               <span className="text-green-600 font-medium">正确 {correctCount}</span>，
@@ -294,7 +295,7 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose }) {
 
           {questions.length === 0 && (
             <div className="text-center py-12 text-gray-400">
-              <p className="text-5xl mb-3">📭</p>
+              <CuteIcon name="package" size={44} className="mx-auto mb-3 text-gray-300" />
               <p>未识别到任何题目</p>
               <p className="text-sm mt-1">请确保图片清晰，包含完整的题目内容</p>
             </div>

@@ -3,6 +3,8 @@
  * 支持三种题型：choice（选择题）/ fill（填空题）/ essay（解答题）
  * 支持两种模式：作答模式（默认）和查看模式（readOnly）
  */
+import CuteIcon from '../CuteIcon.jsx'
+
 const DIFFICULTY_LABELS = { easy: '简单', medium: '中等', hard: '困难' }
 const DIFFICULTY_COLORS = {
   easy: 'text-green-600 bg-green-50',
@@ -88,14 +90,14 @@ export default function QuestionRenderer({
 
             {gradedResult?.aiFeedback && (
               <div className="px-4 py-3 bg-purple-50 rounded-lg border border-purple-200">
-                <span className="text-sm font-medium text-purple-600">🤖 AI 评语</span>
+                <span className="text-sm font-medium text-purple-600 inline-flex items-center gap-1.5"><CuteIcon name="robot" size={15} />AI 评语</span>
                 <p className="text-sm text-purple-700 mt-1">{gradedResult.aiFeedback}</p>
               </div>
             )}
 
             {question.explanation && (
               <div className="px-4 py-3 bg-amber-50 rounded-lg border border-amber-200">
-                <span className="text-sm font-medium text-amber-600">📖 解析</span>
+                <span className="text-sm font-medium text-amber-600 inline-flex items-center gap-1.5"><CuteIcon name="book" size={15} />解析</span>
                 <p className="text-sm text-gray-600 mt-1 leading-relaxed">{question.explanation}</p>
               </div>
             )}

@@ -13,6 +13,7 @@ import {
   BookOpen, XCircle, BarChart3, GraduationCap,
   TrendingUp, RotateCcw, Target, X
 } from 'lucide-react'
+import CuteIcon from '../components/CuteIcon.jsx'
 
 const SUBJECTS = ['全部', '语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '道法', '其他']
 const SORT_OPTIONS = [
@@ -33,8 +34,8 @@ const ERROR_TYPES = [
 ]
 
 const TABS = [
-  { key: 'list', label: '📋 错题列表' },
-  { key: 'trend', label: '📈 趋势统计' },
+  { key: 'list', label: '错题列表', icon: 'clipboard' },
+  { key: 'trend', label: '趋势统计', icon: 'analytics' },
 ]
 
 export default function WrongAnswers() {
@@ -284,7 +285,8 @@ export default function WrongAnswers() {
               className="px-5 py-2.5 bg-white text-primary border border-primary font-medium rounded-xl
                 hover:bg-primary/5 transition-all shadow-sm flex items-center gap-2"
             >
-              ✏️ 手动录入
+              <CuteIcon name="pen" size={16} />
+              手动录入
             </button>
             <button
               onClick={() => setScanModalOpen(true)}
@@ -293,7 +295,8 @@ export default function WrongAnswers() {
               className="px-5 py-2.5 bg-primary text-white font-medium rounded-xl hover:bg-primary/90
                 transition-all shadow-sm flex items-center gap-2"
             >
-              📸 扫描试卷
+              <CuteIcon name="camera" size={16} />
+              扫描试卷
             </button>
           </div>
         )}
@@ -311,6 +314,7 @@ export default function WrongAnswers() {
                 : 'text-gray-500 hover:text-gray-700'
             }`}
           >
+            <CuteIcon name={tab.icon} size={16} />
             {tab.label}
           </button>
         ))}
@@ -318,7 +322,7 @@ export default function WrongAnswers() {
 
       {showFirstCaptureBanner && firstCaptureId && (
         <NextStepBanner
-          title="✅ 错题已录入！"
+          title="错题已录入！"
           description="接下来试试完成订正，巩固知识点"
           primaryAction={{ label: '完成订正', onClick: () => navigate(`/wrong-answers/${firstCaptureId}`) }}
           onDismiss={() => setShowFirstCaptureBanner(false)}
@@ -408,7 +412,7 @@ export default function WrongAnswers() {
               <GuidedEmptyState
                 title="错题库"
                 description="在这里管理练习和考试中的错题。还没有记录，扫描试卷开始。"
-                primaryAction={{ label: '📸 开始扫描', onClick: () => setScanModalOpen(true) }}
+                primaryAction={{ label: '开始扫描', onClick: () => setScanModalOpen(true) }}
               />
             ) : (
               <div className="flex flex-col items-center justify-center py-16 text-gray-400">
@@ -608,7 +612,7 @@ export default function WrongAnswers() {
             onClick={e => e.stopPropagation()}>
             {/* Header */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-              <h2 className="text-lg font-bold text-gray-800">✏️ 手动录入错题</h2>
+              <h2 className="text-lg font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="pen" size={18} />手动录入错题</h2>
               <button onClick={() => setManualEntryOpen(false)}
                 className="text-gray-400 hover:text-gray-600 text-xl leading-none p-1">✕</button>
             </div>
@@ -736,7 +740,7 @@ export default function WrongAnswers() {
                 className="px-5 py-2.5 text-sm text-gray-600 hover:bg-gray-100 rounded-xl transition-colors">取消</button>
               <button onClick={handleManualSubmit}
                 className="px-6 py-2.5 text-sm font-medium bg-primary text-white rounded-xl hover:bg-primary/90 shadow-sm transition-all">
-                💾 保存错题
+                <span className="inline-flex items-center gap-1.5"><CuteIcon name="check" size={16} />保存错题</span>
               </button>
             </div>
           </div>

@@ -4,6 +4,7 @@ import imageCompression from 'browser-image-compression'
 import { useStore } from '../../store/useStore.js'
 import { env } from '../../config/env.js'
 import { useToast } from '../ToastProvider.jsx'
+import CuteIcon from '../CuteIcon.jsx'
 
 const SUBJECTS = ['语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '道法', '其他']
 
@@ -182,7 +183,7 @@ export default function ScanModal({ open, onClose, onComplete }) {
       >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h2 className="text-lg font-bold text-gray-800">📸 扫描试卷</h2>
+          <h2 className="text-lg font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="camera" size={19} />扫描试卷</h2>
           <button
             onClick={handleClose}
             className="text-gray-400 hover:text-gray-600 text-xl leading-none p-1"
@@ -206,7 +207,7 @@ export default function ScanModal({ open, onClose, onComplete }) {
             {!isScanning && <input {...getInputProps()} />}
             <div className="space-y-2">
               <span className="text-4xl block">
-                {isScanning ? '⏳' : isDragActive ? '📥' : '📷'}
+                {isScanning ? <CuteIcon name="clock" size={40} /> : isDragActive ? <CuteIcon name="upload" size={40} /> : <CuteIcon name="camera" size={40} />}
               </span>
               {isScanning ? (
                 <p className="text-gray-500 text-sm">正在处理中...</p>
@@ -302,7 +303,7 @@ export default function ScanModal({ open, onClose, onComplete }) {
           {scanningStatus.error && !isScanning && (
             <div className="bg-red-50 border border-red-200 rounded-xl p-4">
               <p className="text-sm text-red-700 flex items-center gap-2">
-                <span>⚠️</span> {scanningStatus.error}
+                <CuteIcon name="warning" size={16} /> {scanningStatus.error}
               </p>
             </div>
           )}
@@ -333,7 +334,7 @@ export default function ScanModal({ open, onClose, onComplete }) {
                 识别中...
               </span>
             ) : (
-              '🔍 开始识别'
+              <span className="inline-flex items-center gap-1.5"><CuteIcon name="search" size={16} />开始识别</span>
             )}
           </button>
         </div>

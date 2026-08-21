@@ -9,10 +9,11 @@ import {
   knowledgeMasteryRate,
 } from '../services/learningProgress.js'
 import { BarChart3, BookOpen, Layers, TrendingUp } from 'lucide-react'
+import CuteIcon from '../components/CuteIcon.jsx'
 
 const TABS = [
-  { key: 'overview', label: '📊 学习进展' },
-  { key: 'weekly', label: '📋 本周总结' },
+  { key: 'overview', label: '学习进展', icon: 'analytics' },
+  { key: 'weekly', label: '本周总结', icon: 'clipboard' },
 ]
 
 export default function Analytics() {
@@ -140,6 +141,7 @@ export default function Analytics() {
                   : 'text-gray-500 hover:text-gray-700'
               }`}
             >
+              <CuteIcon name={tab.icon} size={16} />
               {tab.label}
             </button>
           ))}
@@ -290,26 +292,26 @@ export default function Analytics() {
             {/* 本周概览数字 */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-white rounded-xl border border-gray-100 p-5">
-                <p className="text-xs text-gray-500 mb-1">📅 学习时长</p>
+                <p className="text-xs text-gray-500 mb-1 inline-flex items-center gap-1"><CuteIcon name="calendar" size={13} />学习时长</p>
                 <p className="text-2xl font-bold text-indigo-600">{weeklyTotalHours}<span className="text-sm text-gray-400 font-normal"> 小时</span></p>
               </div>
               <div className="bg-white rounded-xl border border-gray-100 p-5">
-                <p className="text-xs text-gray-500 mb-1">🔄 本周复习次数</p>
+                <p className="text-xs text-gray-500 mb-1 inline-flex items-center gap-1"><CuteIcon name="refresh" size={13} />本周复习次数</p>
                 <p className="text-2xl font-bold text-green-600">{weeklyReviews}<span className="text-sm text-gray-400 font-normal"> 次</span></p>
               </div>
               <div className="bg-white rounded-xl border border-gray-100 p-5">
-                <p className="text-xs text-gray-500 mb-1">📝 新建内容</p>
+                <p className="text-xs text-gray-500 mb-1 inline-flex items-center gap-1"><CuteIcon name="note" size={13} />新建内容</p>
                 <p className="text-2xl font-bold text-blue-600">{weeklyStats.newNotes + weeklyStats.newFlashcards}<span className="text-sm text-gray-400 font-normal"> 项</span></p>
               </div>
               <div className="bg-white rounded-xl border border-gray-100 p-5">
-                <p className="text-xs text-gray-500 mb-1">🏆 错题已掌握</p>
+                <p className="text-xs text-gray-500 mb-1 inline-flex items-center gap-1"><CuteIcon name="trophy" size={13} />错题已掌握</p>
                 <p className="text-2xl font-bold text-amber-600">{weeklyStats.graduatedThisWeek}<span className="text-sm text-gray-400 font-normal"> 道</span></p>
               </div>
             </div>
 
             {/* 每日学习时长 */}
             <div className="bg-white rounded-xl border border-gray-100 p-5">
-              <h4 className="text-sm font-semibold text-gray-700 mb-4">📊 每日学习时长</h4>
+              <h4 className="text-sm font-semibold text-gray-700 mb-4 inline-flex items-center gap-1.5"><CuteIcon name="analytics" size={16} />每日学习时长</h4>
               {weeklyStudyMinutes.some(d => d.minutes > 0) ? (
                 <div className="space-y-2">
                   {weeklyStudyMinutes.map((data, i) => (
@@ -333,10 +335,10 @@ export default function Analytics() {
             {/* 本周分类统计 */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="bg-white rounded-xl border border-gray-100 p-5">
-                <h4 className="text-sm font-semibold text-gray-700 mb-3">📦 本周新增</h4>
+                <h4 className="text-sm font-semibold text-gray-700 mb-3 inline-flex items-center gap-1.5"><CuteIcon name="package" size={16} />本周新增</h4>
                 <div className="space-y-3">
                   <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-600">📝 笔记</span>
+                    <span className="text-sm text-gray-600 inline-flex items-center gap-1"><CuteIcon name="note" size={13} />笔记</span>
                     <span className="font-semibold text-indigo-600">{weeklyStats.newNotes} 篇</span>
                   </div>
                   <div className="flex justify-between items-center">
@@ -346,18 +348,18 @@ export default function Analytics() {
                 </div>
               </div>
               <div className="bg-white rounded-xl border border-gray-100 p-5">
-                <h4 className="text-sm font-semibold text-gray-700 mb-3">📈 学习指标</h4>
+                <h4 className="text-sm font-semibold text-gray-700 mb-3 inline-flex items-center gap-1.5"><CuteIcon name="analytics" size={16} />学习指标</h4>
                 <div className="space-y-3">
                   <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-600">🔥 连续学习</span>
+                    <span className="text-sm text-gray-600 inline-flex items-center gap-1"><CuteIcon name="zap" size={13} />连续学习</span>
                     <span className="font-semibold text-red-500">{currentStreak} 天</span>
                   </div>
                   <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-600">📋 待复习闪卡</span>
+                    <span className="text-sm text-gray-600 inline-flex items-center gap-1"><CuteIcon name="clipboard" size={13} />待复习闪卡</span>
                     <span className="font-semibold text-amber-600">{dueCount} 张</span>
                   </div>
                   <div className="flex justify-between items-center">
-                    <span className="text-sm text-gray-600">📋 错题复测通过率</span>
+                    <span className="text-sm text-gray-600 inline-flex items-center gap-1"><CuteIcon name="clipboard" size={13} />错题复测通过率</span>
                     <span className="font-semibold text-green-600">{retestRate != null ? `${retestRate}%` : '暂无数据'}</span>
                   </div>
                 </div>
@@ -367,7 +369,7 @@ export default function Analytics() {
             {/* 习惯连锁提醒 */}
             {currentStreak >= 3 && (
               <div className="bg-gradient-to-r from-amber-50 to-orange-50 rounded-xl border border-amber-200 p-4">
-                <p className="text-sm font-medium text-amber-700">🔥 已连续学习 {currentStreak} 天，继续保持！</p>
+                <p className="text-sm font-medium text-amber-700 inline-flex items-center gap-1.5"><CuteIcon name="zap" size={15} />已连续学习 {currentStreak} 天，继续保持！</p>
                 <p className="text-xs text-amber-600 mt-1">习惯的力量正在积累，每天坚持一点就会看到改变。</p>
               </div>
             )}

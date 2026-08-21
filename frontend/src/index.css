@@ -41,6 +41,29 @@
 
 html {
   font-size: var(--font-base);
+  overflow-x: clip;
+}
+
+body { overflow-x: clip; }
+
+/* Hallmark · playful icon motion: light feedback, never a distraction. */
+.cute-icon {
+  display: inline-block;
+  vertical-align: -0.16em;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 160ms cubic-bezier(.2, .8, .2, 1), color 160ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button:hover > .cute-icon, a:hover > .cute-icon,
+  button:hover .cute-icon, a:hover .cute-icon { transform: translateY(-1px) rotate(-3deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cute-icon { transition: none; }
+  button:hover > .cute-icon, a:hover > .cute-icon,
+  button:hover .cute-icon, a:hover .cute-icon { transform: none; }
 }
 
 /* ==================== 深色模式 ==================== */

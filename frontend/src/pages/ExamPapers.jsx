@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import ExamCard from '../components/exam/ExamCard.jsx'
+import CuteIcon from '../components/CuteIcon.jsx'
 
 const TYPE_OPTIONS = [
   { value: 'basic', label: '基础卷', desc: '原题40% + 变形40% + 新题20%，偏易-中', color: 'bg-blue-500' },
@@ -167,7 +168,7 @@ export default function ExamPapers() {
       {/* 页头 */}
       <div className="flex items-center justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-gray-800">📄 试卷中心</h1>
+          <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2"><CuteIcon name="file" size={24} className="text-blue-500" />试卷中心</h1>
           <p className="text-sm text-gray-500 mt-1">基于错题库智能生成试卷，全链路考试复习闭环</p>
         </div>
         <button
@@ -175,7 +176,7 @@ export default function ExamPapers() {
           disabled={!checkDailyLimit()}
           className="px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {checkDailyLimit() ? '✨ 生成试卷' : `今日已达上限 (${dailyGenerateCount}/5)`}
+          {checkDailyLimit() ? <><CuteIcon name="sparkle" size={16} />生成试卷</> : `今日已达上限 (${dailyGenerateCount}/5)`}
         </button>
       </div>
 
@@ -187,7 +188,7 @@ export default function ExamPapers() {
             mainTab === 'papers' ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'
           }`}
         >
-          📋 全部试卷
+          <CuteIcon name="clipboard" size={16} />全部试卷
         </button>
         <button
           onClick={() => setMainTab('exams')}
@@ -195,7 +196,7 @@ export default function ExamPapers() {
             mainTab === 'exams' ? 'border-blue-500 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'
           }`}
         >
-          📅 考试驱动计划
+          <CuteIcon name="calendar" size={16} />考试驱动计划
         </button>
       </div>
 
@@ -262,7 +263,7 @@ export default function ExamPapers() {
             </div>
           ) : (
             <div className="text-center py-20 text-gray-400">
-              <p className="text-5xl mb-4">📝</p>
+              <CuteIcon name="file" size={48} className="text-blue-300 mb-4" />
               <p className="text-lg">还没有试卷</p>
               <p className="text-sm mt-2">点击右上角「生成试卷」开始创建</p>
             </div>
@@ -349,7 +350,7 @@ export default function ExamPapers() {
             ))
           ) : (
             <div className="text-center py-20 text-gray-400">
-              <p className="text-5xl mb-4">📅</p>
+              <CuteIcon name="calendar" size={48} className="text-blue-300 mb-4" />
               <p className="text-lg">暂无近期考试</p>
               <p className="text-sm mt-2">请在「考试日程」中添加考试</p>
             </div>
@@ -363,7 +364,7 @@ export default function ExamPapers() {
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <div className="p-6">
               <div className="flex items-center justify-between mb-6">
-                <h2 className="text-xl font-bold text-gray-800">✨ 生成试卷</h2>
+                <h2 className="text-xl font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="sparkle" size={20} />生成试卷</h2>
                 <button onClick={() => setShowGenerateModal(false)} className="text-gray-400 hover:text-gray-600">✕</button>
               </div>
 
@@ -475,7 +476,7 @@ export default function ExamPapers() {
                 disabled={examPaperGenerating || !genConfig.subject}
                 className="w-full py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium"
               >
-                {examPaperGenerating ? '⏳ 正在生成...' : '✨ 立即生成'}
+                {examPaperGenerating ? <span className="inline-flex items-center gap-1.5"><CuteIcon name="clock" size={15} />正在生成...</span> : <span className="inline-flex items-center gap-1.5"><CuteIcon name="sparkle" size={15} />立即生成</span>}
               </button>
               {!checkDailyLimit() && (
                 <p className="text-xs text-red-500 text-center mt-2">今日生成次数已达上限（{dailyGenerateCount}/5）</p>

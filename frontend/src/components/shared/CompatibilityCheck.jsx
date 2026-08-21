@@ -3,6 +3,7 @@
  * Displays warnings for Safari-specific issues
  */
 import { memo, useState, useEffect } from 'react'
+import CuteIcon from '../CuteIcon.jsx'
 
 function CompatibilityCheck() {
   const [warnings, setWarnings] = useState([])
@@ -51,7 +52,7 @@ function CompatibilityCheck() {
                 w.type === 'error' ? 'text-red-500' :
                 w.type === 'warning' ? 'text-amber-500' : 'text-blue-500'
               }>
-                {w.type === 'error' ? '❌' : w.type === 'warning' ? '⚠️' : 'ℹ️'}
+                <CuteIcon name={w.type === 'info' ? 'insight' : 'warning'} size={16} />
               </span>
               <span className="text-gray-700">{w.message}</span>
             </div>

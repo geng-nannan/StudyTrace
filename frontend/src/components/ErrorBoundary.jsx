@@ -33,7 +33,7 @@ export default class ErrorBoundary extends Component {
           overflow: 'auto',
         }}>
           <div style={{ fontSize: '18px', fontWeight: 'bold', marginBottom: '12px' }}>
-            ⚠️ 页面渲染异常
+            页面渲染异常
           </div>
           <div style={{ marginBottom: '8px', fontWeight: 'bold' }}>
             {error?.name}: {error?.message}

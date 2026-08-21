@@ -3,6 +3,7 @@
  * 显示已答/总题数 + 用时 + 题号导航缩略图
  */
 import { formatTime } from '../../utils/format.js'
+import CuteIcon from '../CuteIcon.jsx'
 
 export default function ExamProgress({
   currentIndex,
@@ -20,7 +21,7 @@ export default function ExamProgress({
       <div className="flex items-center justify-between mb-2">
         <span className="text-sm text-gray-500">答题进度</span>
         <div className="flex items-center gap-3">
-          <span className="text-sm text-gray-500 tabular-nums">⏱ {formatTime(elapsed)}</span>
+          <span className="text-sm text-gray-500 tabular-nums inline-flex items-center gap-1"><CuteIcon name="clock" size={15} />{formatTime(elapsed)}</span>
           <span className="text-sm text-gray-400">{answeredCount}/{totalQuestions}</span>
         </div>
       </div>

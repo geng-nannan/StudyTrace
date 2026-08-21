@@ -3,6 +3,7 @@
  * 首次进入时自动弹出，3 步引导，可永久关闭或通过按钮重新打开
  */
 import { useState, useEffect, useCallback } from 'react'
+import CuteIcon from '../CuteIcon.jsx'
 
 const STORAGE_KEY = 'pathflow_guide_dismissed'
 
@@ -37,7 +38,7 @@ export default function PathGuide({ onClose }) {
       >
         {/* Header */}
         <div className="bg-gradient-to-r from-indigo-500 to-purple-500 px-6 py-4">
-          <h3 className="text-white text-lg font-bold">👋 知识图谱使用指南</h3>
+          <h3 className="text-white text-lg font-bold inline-flex items-center gap-1.5"><CuteIcon name="sparkle" size={20} />知识图谱使用指南</h3>
           <p className="text-indigo-100 text-sm mt-0.5">3 步上手，轻松规划你的学习路径</p>
         </div>
 

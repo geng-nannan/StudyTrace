@@ -3,6 +3,7 @@
  * 支持点击进入作答/查看结果
  */
 import { PAPER_TYPE_LABELS, PAPER_TYPE_COLORS, PAPER_STATUS_LABELS } from '../../store/slices/examPaperSlice.js'
+import CuteIcon from '../CuteIcon.jsx'
 
 export default function ExamCard({ paper, onTake, onResult, onDelete }) {
   const typeColor = PAPER_TYPE_COLORS[paper.paperType] || '#6366f1'
@@ -80,8 +81,9 @@ export default function ExamCard({ paper, onTake, onResult, onDelete }) {
           </button>
         )}
         {onDelete && (
-          <button onClick={onDelete} className="text-sm py-1.5 px-2 text-gray-300 hover:text-red-500 transition-colors">
-            🗑
+          <button onClick={onDelete} aria-label="删除试卷"
+            className="text-sm py-1.5 px-2 text-gray-300 hover:text-red-500 transition-colors">
+            <CuteIcon name="trash" size={16} decorative={false} />
           </button>
         )}
       </div>

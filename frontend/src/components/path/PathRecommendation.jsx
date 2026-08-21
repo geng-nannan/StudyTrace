@@ -2,6 +2,7 @@
  * PathRecommendation — Recommendation card for a learning path node
  */
 import { memo } from 'react'
+import CuteIcon from '../CuteIcon.jsx'
 
 function PathRecommendation({ recommendation, onStartLearning }) {
   const handleStart = () => {
@@ -14,7 +15,7 @@ function PathRecommendation({ recommendation, onStartLearning }) {
     <div className="bg-white rounded-xl border border-gray-200 p-4 hover:shadow-md transition-shadow">
       <div className="flex items-start justify-between mb-3">
         <div className="flex items-center gap-2">
-          <span className="text-lg">📚</span>
+          <CuteIcon name="book" size={20} className="text-indigo-400" />
           <h4 className="font-semibold text-gray-800">{recommendation.label || recommendation.nodeId}</h4>
         </div>
         <span className="px-2 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-700">
@@ -59,7 +60,7 @@ function PathRecommendation({ recommendation, onStartLearning }) {
         onClick={handleStart}
         className="w-full py-2 bg-gradient-to-r from-amber-400 to-orange-500 text-white rounded-lg text-sm font-medium hover:from-amber-500 hover:to-orange-600 transition-all shadow-sm"
       >
-        🚀 开始学习
+        <span className="inline-flex items-center gap-1.5"><CuteIcon name="wand" size={15} />开始学习</span>
       </button>
     </div>
   )

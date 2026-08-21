@@ -100,7 +100,7 @@ describe('Analytics 页面 — 有数据', () => {
     await act(async () => {
       screen.getByText(/本周总结/).click()
     })
-    const el = await screen.findByText(/📅 学习时长/)
+    const el = await screen.findByText(/^学习时长$/)
     expect(el).toBeInTheDocument()
   })
 })

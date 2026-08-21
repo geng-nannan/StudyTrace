@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import QuestionRenderer from '../components/exam/QuestionRenderer.jsx'
 import ExamProgress from '../components/exam/ExamProgress.jsx'
+import CuteIcon from '../components/CuteIcon.jsx'
 
 export default function ExamTake() {
   const { id } = useParams()
@@ -89,7 +90,7 @@ export default function ExamTake() {
     return (
       <div className="flex items-center justify-center h-full">
         <div className="text-center">
-          <p className="text-lg text-gray-500 mb-2">⏳ 加载中...</p>
+          <p className="text-lg text-gray-500 mb-2 inline-flex items-center gap-2"><CuteIcon name="clock" size={18} />加载中...</p>
         </div>
       </div>
     )
@@ -220,7 +221,7 @@ export default function ExamTake() {
               onClick={() => setShowSubmitConfirm(true)}
               className="px-6 py-2.5 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors font-medium"
             >
-              ✅ 提交试卷
+              <span className="inline-flex items-center gap-1.5"><CuteIcon name="check" size={16} />提交试卷</span>
             </button>
           ) : (
             <button
@@ -257,7 +258,7 @@ export default function ExamTake() {
               </div>
             </div>
             {unansweredCount > 0 && (
-              <p className="text-xs text-amber-500 mb-4">⚠️ 还有 {unansweredCount} 题未作答，提交后无法修改</p>
+              <p className="text-xs text-amber-500 mb-4 inline-flex items-center gap-1.5"><CuteIcon name="warning" size={14} />还有 {unansweredCount} 题未作答，提交后无法修改</p>
             )}
             <div className="flex gap-3">
               <button
@@ -271,7 +272,7 @@ export default function ExamTake() {
                 disabled={examPaperGrading}
                 className="flex-1 py-2.5 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors font-medium disabled:opacity-50"
               >
-                {examPaperGrading ? '⏳ 批改中...' : '确认提交'}
+                {examPaperGrading ? <span className="inline-flex items-center gap-1.5"><CuteIcon name="clock" size={15} />批改中...</span> : '确认提交'}
               </button>
             </div>
           </div>

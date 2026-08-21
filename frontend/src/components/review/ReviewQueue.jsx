@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import ReviewQueueItem from './ReviewQueueItem.jsx'
+import CuteIcon from '../CuteIcon.jsx'
 
 const TABS = [
   { key: 'all', label: '全部' },
@@ -45,7 +46,7 @@ export default function ReviewQueue({ items = [], onItemAction }) {
   if (!items.length) {
     return (
       <div className="flex flex-col items-center justify-center gap-4 py-20 text-gray-400">
-        <span className="text-5xl">📭</span>
+        <CuteIcon name="package" size={48} className="text-indigo-300" />
         <p className="text-sm">队列空了，去学习吧</p>
       </div>
     )
@@ -76,7 +77,7 @@ export default function ReviewQueue({ items = [], onItemAction }) {
       {/* Empty state for filtered results */}
       {filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-4 py-16 text-gray-400">
-          <span className="text-4xl">✅</span>
+          <CuteIcon name="checkCircle" size={38} className="text-emerald-400" />
           <p className="text-sm">当前标签下没有待复习项</p>
         </div>
       ) : (

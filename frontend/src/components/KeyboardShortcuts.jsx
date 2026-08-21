@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useApplePress } from '../utils/applePress.js'
+import CuteIcon from './CuteIcon.jsx'
 
 /**
  * 键盘快捷键帮助模态框
@@ -84,7 +85,7 @@ export default function KeyboardShortcuts({ isOpen, onClose }) {
         onClick={e => e.stopPropagation()}
       >
         <div className="p-6 border-b border-gray-100 flex items-center justify-between sticky top-0 bg-white z-10">
-          <h3 className="text-xl font-semibold text-gray-800">⌨️ 键盘快捷键</h3>
+          <h3 className="text-xl font-semibold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="keyboard" size={20} />键盘快捷键</h3>
           <button
             onClick={onClose}
             {...closeBtn.handlers}
