@@ -13,3 +13,6 @@ node_modules.windows-bak/
 .claude/context-snapshots/
 # vite/vitest 自动生成的配置时间戳缓存
 *.timestamp-*.mjs
+# AI 工具本地工作数据
+.workbuddy/
+.omx/

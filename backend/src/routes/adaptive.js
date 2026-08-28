@@ -1,6 +1,10 @@
 /**
  * 自适应路径 API 路由
  * PathFlow: ZPD 路径生成 + BKT 更新 + 难度调节 + 心流会话 + 能量配置
+ *
+ * 当前前端仅调用 /adaptive-difficulty/adjust（闪卡难度调节）；
+ * ZPD 路径由前端 pathSlice 本地计算。其余端点暂无前端调用者，
+ * 保留以兼容潜在外部消费者，清理前需另行确认。
  */
 const express = require('express')
 const router = express.Router()

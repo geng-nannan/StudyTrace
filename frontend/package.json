@@ -11,6 +11,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@phosphor-icons/react": "^2.1.10",
     "@supabase/supabase-js": "^2.110.8",
     "@xyflow/react": "^12.3.0",
     "browser-image-compression": "^2.0.2",

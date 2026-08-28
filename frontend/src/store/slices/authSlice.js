@@ -323,23 +323,13 @@ function buildCloudPayload(get) {
     unlocked_achievement_ids: state.achievements || [],
     unlocked_achievements_list: (state.unlockedAchievements || []).slice(-50),
 
-    // 番茄钟统计（按天汇总）
-    pomodoro_summary: summarizePomodoroByDay(state.pomodoroSessions || []),
-
-    // 心流摘要
-    flow_session_count: (state.flowSessions || []).filter(s => s.completed).length,
-    avg_flow_score: calcAvgFlowScore(state.flowSessions || []),
-
     // 能量档案
     energy_profile: state.energyProfile || {},
 
     // 习惯强度
     habit_strength: state.habitStrength || {},
-
-    // 考试统计
-    total_papers: (state.examPapers || []).length,
-    graded_papers: (state.examPapers || []).filter(p => p.status === 'graded').length,
-    avg_score_rate: calcAvgScoreRate(state.examPapers || []),
+    // 注意：云同步仅上传 pullFromCloud 能完整回填的字段（画像/统计/目标/成就/能量/习惯）。
+    // 番茄钟、心流、考试等派生统计可由本地数据随时重算，不再上传，避免 push/pull 不对称。
   }
 }
 
@@ -425,33 +415,6 @@ function applyCloudData(set, get, data) {
   }
 
   console.log('[Auth] 云端数据已合并到本地')
-}
-
-/** 番茄钟按天汇总 */
-function summarizePomodoroByDay(sessions) {
-  const summary = {}
-  sessions.forEach(s => {
-    if (!s.completed || !s.startTime) return
-    const day = s.startTime.split('T')[0]
-    summary[day] = (summary[day] || 0) + 1
-  })
-  return summary
-}
-
-/** 计算平均心流分数 */
-function calcAvgFlowScore(sessions) {
-  const completed = sessions.filter(s => s.completed && s.flowScore != null)
-  if (completed.length === 0) return 0
-  const sum = completed.reduce((s, sess) => s + (sess.flowScore || 0), 0)
-  return Math.round((sum / completed.length) * 10) / 10
-}
-
-/** 计算平均得分率 */
-function calcAvgScoreRate(papers) {
-  const graded = papers.filter(p => p.status === 'graded' && p.totalScore > 0)
-  if (graded.length === 0) return 0
-  const sum = graded.reduce((s, p) => s + (p.score || 0) / (p.totalScore || 1), 0)
-  return Math.round((sum / graded.length) * 100)
 }
 
 /** 翻译 Supabase 错误为中文 */

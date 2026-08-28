@@ -126,7 +126,9 @@ const adaptiveLimiter = rateLimit({
 app.use('/api/adaptive-path', adaptiveLimiter)
 app.use('/api/adaptive-difficulty', adaptiveLimiter)
 app.use('/api/bkt', adaptiveLimiter)
-// flow-sessions 和 energy-profile 路由已移除（前端使用 IndexedDB 本地存储）
+// 注意：adaptive.js 中的 zpd / bkt/update / flow-sessions / energy-profile 端点
+// 当前前端未调用（前端仅使用 /api/adaptive-difficulty/adjust 与本地 IndexedDB），
+// 端点暂时保留以兼容潜在的外部消费者，清理前需另行确认。
 app.use('/api', require('./routes/adaptive.js'))
 
 // Obsidian vault 本地笔记（读写 .md 文件）

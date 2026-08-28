@@ -1,86 +1,86 @@
-@echo off
-chcp 65001 >nul
-title StudyTrace - ÖÇ»ÛÖªÊ¶¿â
-setlocal enabledelayedexpansion
-
-set "ROOT=%~dp0"
-
-echo ============================================
-echo   StudyTrace ÖÇ»ÛÖªÊ¶¿â
-echo   AI Çý¶¯µÄ×ÔÊÊÓ¦Ñ§Ï°ÏµÍ³
-echo ============================================
-echo.
-
-:: ¼ì²é Node.js
-node --version >nul 2>&1
-if %errorlevel% neq 0 (
-    echo [´íÎó] Î´¼ì²âµ½ Node.js£¬ÇëÏÈ°²×° Node.js 16+
-    echo ÏÂÔØµØÖ·£ºhttps://nodejs.org/
-    pause
-    exit /b 1
-)
-for /f "tokens=*" %%i in ('node --version') do set NODE_VER=%%i
-echo [OK] Node.js ÒÑ¾ÍÐ÷ (!NODE_VER!)
-
-:: ÇÐ»»µ½½Å±¾ËùÔÚÄ¿Â¼
-cd /d "%ROOT%"
-
-:: ¼ì²éºó¶Ë .env ÅäÖÃ
-if not exist "backend\.env" (
-    if exist "backend\.env.example" (
-        echo [!] Î´ÕÒµ½ backend\.env£¬×Ô¶¯´Ó .env.example ´´½¨...
-        copy "backend\.env.example" "backend\.env" >nul
-        echo [OK] ÒÑ´´½¨ backend\.env£¬ÈçÐè AI ¹¦ÄÜÇë±à¼­²¢ÌîÈë DEEPSEEK_API_KEY
-    )
-)
-
-:: °²×°ÒÀÀµ
-echo.
-echo [*] ÕýÔÚ°²×°ÒÀÀµ£¨Ê×´ÎÔËÐÐÔ¼Ðè1-2·ÖÖÓ£©...
-echo.
-
-echo --- °²×°¸ùÄ¿Â¼ÒÀÀµ ---
-cd /d "%ROOT%"
-call npm install --no-audit --no-fund
-
-echo --- °²×°Ç°¶ËÒÀÀµ ---
-cd /d "%ROOT%frontend"
-call npm install --no-audit --no-fund
-
-echo --- °²×°ºó¶ËÒÀÀµ ---
-cd /d "%ROOT%backend"
-call npm install --no-audit --no-fund
-
-:: »Øµ½¸ùÄ¿Â¼
-cd /d "%ROOT%"
-
-echo.
-echo ============================================
-echo   Æô¶¯·þÎñ
-echo   Ç°¶Ë: http://localhost:3000
-echo   ºó¶Ë: http://localhost:3001
-echo ============================================
-echo.
-
-:: É±µô¿ÉÄÜÕ¼ÓÃ¶Ë¿ÚµÄ¾É½ø³Ì
-for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":3001.*LISTENING" 2^>nul') do taskkill /F /PID %%a >nul 2>&1
-for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":3000.*LISTENING" 2^>nul') do taskkill /F /PID %%a >nul 2>&1
-
-:: Æô¶¯ºó¶Ë
-start "StudyTrace-Backend" cmd /c "cd /d "%ROOT%backend" && node src/index.js"
-echo [OK] ºó¶ËÆô¶¯ÖÐ (¶Ë¿Ú 3001)...
-
-:: µÈºó¶ËÆðÀ´
-timeout /t 2 >nul
-
-:: Æô¶¯Ç°¶Ë
-start "StudyTrace-Frontend" cmd /c "cd /d "%ROOT%frontend" && npx vite --port 3000"
-echo [OK] Ç°¶ËÆô¶¯ÖÐ (¶Ë¿Ú 3000)...
-
-timeout /t 3 >nul
-start http://localhost:3000
-echo [OK] ä¯ÀÀÆ÷¼´½«´ò¿ª£¡
-
-echo.
-echo °´ÈÎÒâ¼üÍË³ö´Ë´°¿Ú£¨·þÎñ»á¼ÌÐøÔËÐÐ£©
-pause >nul
+@echo off
+chcp 65001 >nul
+title StudyTrace - æ™ºå­¦ç¬”è®°
+setlocal enabledelayedexpansion
+
+set "ROOT=%~dp0"
+
+echo ============================================
+echo   StudyTrace æ™ºå­¦ç¬”è®°
+echo   çŸ¥è¯†æ•´ç†ä¸Žé”™é¢˜å¤ä¹ å·¥å…·
+echo ============================================
+echo.
+
+:: æ£€æŸ¥ Node.jsï¼ˆREADME è¦æ±‚ 18+ï¼‰
+node --version >nul 2>&1
+if %errorlevel% neq 0 (
+    echo [é”™è¯¯] æœªæ£€æµ‹åˆ° Node.jsï¼Œè¯·å…ˆå®‰è£… Node.js 18+
+    echo ä¸‹è½½åœ°å€ï¼šhttps://nodejs.org/
+    pause
+    exit /b 1
+)
+for /f "tokens=*" %%i in ('node --version') do set NODE_VER=%%i
+echo [OK] Node.js å·²å°±ç»ª (!NODE_VER!)
+
+:: åˆ‡æ¢åˆ°è„šæœ¬æ‰€åœ¨ç›®å½•
+cd /d "%ROOT%"
+
+:: æ£€æŸ¥åŽç«¯ .env é…ç½®
+if not exist "backend\.env" (
+    if exist "backend\.env.example" (
+        echo [!] æœªæ‰¾åˆ° backend\.envï¼Œè‡ªåŠ¨ä»Ž .env.example åˆ›å»º...
+        copy "backend\.env.example" "backend\.env" >nul
+        echo [OK] å·²åˆ›å»º backend\.envï¼Œå¦‚éœ€ AI åŠŸèƒ½è¯·ç¼–è¾‘å¹¶å¡«å…¥ DEEPSEEK_API_KEY
+    )
+)
+
+:: å®‰è£…ä¾èµ–
+echo.
+echo [*] æ­£åœ¨å®‰è£…ä¾èµ–ï¼ˆé¦–æ¬¡è¿è¡Œçº¦éœ€1-2åˆ†é’Ÿï¼‰...
+echo.
+
+echo --- å®‰è£…æ ¹ç›®å½•ä¾èµ– ---
+cd /d "%ROOT%"
+call npm install --no-audit --no-fund
+
+echo --- å®‰è£…å‰ç«¯ä¾èµ– ---
+cd /d "%ROOT%frontend"
+call npm install --no-audit --no-fund
+
+echo --- å®‰è£…åŽç«¯ä¾èµ– ---
+cd /d "%ROOT%backend"
+call npm install --no-audit --no-fund
+
+:: å›žåˆ°æ ¹ç›®å½•
+cd /d "%ROOT%"
+
+echo.
+echo ============================================
+echo   å¯åŠ¨æœåŠ¡
+echo   å‰ç«¯: http://localhost:3000
+echo   åŽç«¯: http://localhost:3001
+echo ============================================
+echo.
+
+:: æ€æŽ‰å¯èƒ½å ç”¨ç«¯å£çš„æ—§è¿›ç¨‹
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":3001.*LISTENING" 2^>nul') do taskkill /F /PID %%a >nul 2>&1
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":3000.*LISTENING" 2^>nul') do taskkill /F /PID %%a >nul 2>&1
+
+:: å¯åŠ¨åŽç«¯
+start "StudyTrace-Backend" cmd /c "cd /d "%ROOT%backend" && node src/index.js"
+echo [OK] åŽç«¯å¯åŠ¨ä¸­ (ç«¯å£ 3001)...
+
+:: ç­‰åŽç«¯èµ·æ¥
+timeout /t 2 >nul
+
+:: å¯åŠ¨å‰ç«¯
+start "StudyTrace-Frontend" cmd /c "cd /d "%ROOT%frontend" && npx vite --port 3000"
+echo [OK] å‰ç«¯å¯åŠ¨ä¸­ (ç«¯å£ 3000)...
+
+timeout /t 3 >nul
+start http://localhost:3000
+echo [OK] æµè§ˆå™¨å³å°†æ‰“å¼€ï¼
+
+echo.
+echo æŒ‰ä»»æ„é”®é€€å‡ºæ­¤çª—å£ï¼ˆæœåŠ¡ä¼šç»§ç»­è¿è¡Œï¼‰
+pause >nul

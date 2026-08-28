@@ -1,5 +1,24 @@
 # 变更日志
 
+## 2026-08-28 — 缺口修复批次
+
+经两轮 AI 交叉审查（缺口筛查 + 逐条核验）后集中修复：
+
+- **依赖归位**：`@phosphor-icons/react` 从根 package.json 移入 `frontend/package.json`（原先为幽灵依赖，fresh clone 按 README 安装会构建失败）
+- **AI 配置 UI 修正**：删除从未接入设置导航的死组件 `AiSettings`；高级设置中误导性的"API Key"明文输入改为服务端配置说明（AI 密钥由 `backend/.env` 管理），保留学习助手 API 地址与连接测试
+- **云同步 push/pull 对齐**：`authSlice.buildCloudPayload` 移除 pull 端从不回填的派生字段（番茄钟汇总、心流摘要、考试统计），消除"上传后重新登录不能回填"的不对称；设置页新增「云账户」标签（AccountSettings 接入导航），同步范围说明与真实 payload 一致
+- **Windows 启动脚本**：`start.bat` 由 GBK 转为 UTF-8 + 统一 CRLF（原编码与 `chcp 65001` 矛盾导致中文乱码），Node 版本要求对齐 README 的 18+
+- **文档对齐**：README 填入真实 clone 地址、移除"番茄钟"宣传（无产品入口）、补云同步范围说明；PRODUCT.md 措辞与代码事实对齐；ARCHITECTURE.md 后端目录树按实际结构重写（KeyPool 在 routes/ai.js，无 services 目录）；过时的 AI 执行书移入 `docs/archive/`；`docs/README.md` 加历史文档标注；adaptive 路由注释与实现对齐
+- **仓库卫生**：`.gitignore` 补充 `.workbuddy/`、`.omx/`
+- **ClickEffects（点击特效）**：补 7 条单元测试（Provider 契约/节流/undo-redo/开关/自动清理/maxHistory）；修复 reducer 缺失 `CLEANUP` case（效果永不清理、DOM 与内存堆积）和 `maxHistory` 不生效两处 bug，随本批次正式提交
+
+## 2026-08-21 ~ 08-27 — v1.0.0 之后（补记）
+
+- `93a0441` feat(ui): unify shared interface icons — CuteIcon 统一图标（+4 条测试）
+- `109c6ee` feat(graph): connect knowledge graph to learning actions
+- `bec7a70` chore(scripts): track cross-platform launch scripts (Mac/Windows)
+- `fb1998a` docs: open-source ready README with MIT license
+
 ## 2026-07-31 — v1.0.0 封版
 
 ### 收尾固化（5 个主题提交）

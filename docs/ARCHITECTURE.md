@@ -89,13 +89,20 @@ Zustand 内存       → 运行时状态，从 IndexedDB 异步填充
 ```
 backend/
 ├── src/
-│   ├── index.js         → Express 入口（含 CSP、CORS、限流）
-│   ├── routes/          → 路由定义（/api/ai/*）
-│   ├── services/        → AI 服务（KeyPool 密钥轮换）
-│   ├── utils/           → CORS 策略
-│   └── config/          → 配置（ai.js: 默认模型 deepseek-v4-flash）
+│   ├── index.js         → Express 入口（含 CSP、CORS、限流、生产模式静态托管）
+│   ├── routes/
+│   │   ├── ai.js        → AI 代理路由（/api/ai/*，内含 KeyPool 密钥轮换实现）
+│   │   ├── adaptive.js  → 自适应引擎（/api/adaptive-difficulty/adjust 等；多数端点暂无前端调用）
+│   │   ├── local-notes.js → Obsidian vault Markdown 笔记读写（/api/local-notes）
+│   │   ├── config.js    → 配置接口（/api/config，Obsidian vault 路径等）
+│   │   └── health.js    → 健康检查
+│   └── utils/           → 工具（safeNotePath.js、corsPolicy.js 等）
+├── test/                → 后端测试（50 条，含 CORS 策略）
 ├── .env.example         → 环境变量模板
 ```
+
+> 说明：早期文档中的 `src/services/`（KeyPool）与 `src/config/` 目录实际不存在，
+> KeyPool 实现位于 `routes/ai.js` 内。
 
 ## 安全
 

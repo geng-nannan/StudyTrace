@@ -11,6 +11,7 @@ const TABS = [
   { id: 'appearance', label: '外观', icon: 'settings' },
   { id: 'data', label: '数据备份与恢复', icon: 'archive' },
   { id: 'general', label: '通知', icon: 'bell' },
+  { id: 'account', label: '云账户', icon: 'cloud' },
   { id: 'advanced', label: '高级设置', icon: 'brain' },
 ]
 
@@ -97,121 +98,6 @@ function ProfileSettings() {
           </div>
         </SettingCard>
       )}
-    </div>
-  )
-}
-
-// ----- AI 配置 -----
-function AiSettings() {
-  const aiConfig = useStore(s => s.aiConfig)
-  const setAiConfig = useStore(s => s.setAiConfig)
-  const toast = useToast()
-  const [draft, setDraft] = useState(aiConfig)
-  const [showKey, setShowKey] = useState(false)
-  const [testing, setTesting] = useState(false)
-
-  const handleSave = () => {
-    setAiConfig(draft)
-    toast?.success('AI 配置已保存 ✅')
-  }
-
-  const handleTest = async () => {
-    setTesting(true)
-    try {
-      const { default: aiClient } = await import('../services/aiClient.js')
-      const data = await aiClient.health()
-      if (data?.status === 'ok') {
-        toast?.success('✅ 服务端连接成功！')
-      } else {
-        toast?.error(`❌ 后端异常：${data?.message || '请检查后端服务是否已启动'}`)
-      }
-    } catch (e) {
-      toast?.error('❌ 无法连接后端，请确保服务已启动')
-    } finally {
-      setTesting(false)
-    }
-  }
-
-  return (
-    <div className="space-y-6">
-      <SettingCard icon="robot" title="DeepSeek API 配置" desc="配置 AI 功能所需的 API Key，数据仅存储在本地浏览器">
-        <div className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">API Key</label>
-            <div className="flex gap-2">
-              <input
-                type={showKey ? 'text' : 'password'}
-                placeholder="sk-..."
-                value={draft.apiKey}
-                onChange={e => setDraft({ ...draft, apiKey: e.target.value })}
-                className="flex-1 px-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm font-mono"
-              />
-              <button onClick={() => setShowKey(v => !v)}
-                aria-label={showKey ? '隐藏 API Key' : '显示 API Key'}
-                className="px-3 py-2 bg-gray-100 text-gray-500 rounded-xl hover:bg-gray-200 text-sm transition-colors">
-                <CuteIcon name={showKey ? 'eyeOff' : 'eye'} size={18} decorative={false} />
-              </button>
-            </div>
-            <p className="text-xs text-gray-400 mt-1.5">
-              前往 <a href="https://platform.deepseek.com" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">platform.deepseek.com</a> 获取 API Key
-            </p>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">模型</label>
-            <select value={draft.model} onChange={e => setDraft({ ...draft, model: e.target.value })}
-              className="w-full px-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm bg-white">
-              <option value="deepseek-chat">deepseek-chat（通用，推荐）</option>
-              <option value="deepseek-reasoner">deepseek-reasoner（深度推理）</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Base URL（高级）</label>
-            <input
-              type="text"
-              value={draft.baseUrl}
-              onChange={e => setDraft({ ...draft, baseUrl: e.target.value })}
-              className="w-full px-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm font-mono"
-            />
-            <p className="text-xs text-gray-400 mt-1">默认：https://api.deepseek.com/v1</p>
-          </div>
-        </div>
-        <div className="flex gap-3 mt-5">
-          <button onClick={handleSave}
-            className="flex-1 py-2.5 bg-primary text-white rounded-xl font-medium hover:bg-primary/90 transition-colors">
-            保存配置
-          </button>
-          <button onClick={handleTest} disabled={testing}
-            className="flex-1 py-2.5 bg-gray-100 text-gray-700 rounded-xl font-medium hover:bg-gray-200 transition-colors disabled:opacity-50">
-            {testing ? '测试中...' : (
-              <span className="inline-flex items-center gap-1.5"><CuteIcon name="plug" size={16} decorative={false} />测试连接</span>
-            )}
-          </button>
-        </div>
-      </SettingCard>
-
-      <SettingCard title="AI 功能说明" desc="StudyTrace 中使用 AI 的所有功能">
-        <div className="space-y-2">
-          {[
-            { icon: 'note', name: '笔记 AI 生成', desc: '根据知识点自动生成结构化笔记' },
-            { icon: 'book', name: '闪卡 AI 生成', desc: '从笔记内容自动提取问答对' },
-            { icon: 'network', name: '知识图谱 AI', desc: '智能生成图谱结构和问答' },
-            { icon: 'map', name: '思维导图生成', desc: '生成知识点思维导图' },
-            { icon: 'graduation', name: '费曼学习评审', desc: 'AI 扮演学生评估理解深度' },
-          ].map((f, i) => (
-            <div key={i} className="flex items-start gap-3 p-3 bg-gray-50 rounded-xl">
-              <CuteIcon name={f.icon} size={20} className="mt-0.5 text-primary" />
-              <div>
-                <p className="text-sm font-medium text-gray-700">{f.name}</p>
-                <p className="text-xs text-gray-400">{f.desc}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-        <p className="text-xs text-gray-400 mt-3 flex items-start gap-1.5">
-          <CuteIcon name="warning" size={14} className="mt-0.5 shrink-0" decorative={false} />
-          <span>API Key 仅存储在本地浏览器，不会上传至任何服务器。请勿分享给他人。</span>
-        </p>
-      </SettingCard>
     </div>
   )
 }
@@ -778,6 +664,24 @@ function AdvancedSettings() {
     toast?.success('AI 配置已保存')
   }
 
+  const [testing, setTesting] = useState(false)
+  const handleTestAi = async () => {
+    setTesting(true)
+    try {
+      const { default: aiClient } = await import('../services/aiClient.js')
+      const data = await aiClient.health()
+      if (data?.status === 'ok') {
+        toast?.success('✅ 服务端连接成功！')
+      } else {
+        toast?.error(`❌ 后端异常：${data?.message || '请检查后端服务是否已启动'}`)
+      }
+    } catch (e) {
+      toast?.error('❌ 无法连接后端，请确保服务已启动')
+    } finally {
+      setTesting(false)
+    }
+  }
+
   const estimatedSize = useMemo(() => {
     return (notesCount * 2 + flashcardsCount * 1.5 + wrongAnswersCount * 3).toFixed(1)
   }, [notesCount, flashcardsCount, wrongAnswersCount])
@@ -842,15 +746,23 @@ function AdvancedSettings() {
             {/* AI 服务 */}
             <div>
               <p className="text-sm font-medium text-gray-700 mb-1">AI 服务</p>
-              <p className="text-xs text-gray-400 mb-2">用于闪卡生成、错题分析等功能</p>
+              <p className="text-xs text-gray-400 mb-2">
+                AI 功能由服务端提供，密钥在后端 backend/.env 中配置，无需在此填写。
+                此地址仅供「就当前内容提问」悬浮助手使用。
+              </p>
               <div className="space-y-2">
-                <input type="text" value={aiDraft.apiKey || ''}
-                  onChange={e => setAiDraft({ ...aiDraft, apiKey: e.target.value })}
-                  placeholder="API Key" className="w-full px-4 py-2 border border-gray-200 rounded-xl text-sm font-mono" />
+                <input type="text" value={aiDraft.baseUrl || ''}
+                  onChange={e => setAiDraft({ ...aiDraft, baseUrl: e.target.value })}
+                  placeholder="/api" aria-label="学习助手 API 地址"
+                  className="w-full px-4 py-2 border border-gray-200 rounded-xl text-sm font-mono" />
                 <div className="flex gap-2">
                   <button onClick={handleSaveAi}
                     className="px-4 py-2 bg-gray-100 text-gray-700 rounded-xl text-sm hover:bg-gray-200 transition-colors">
-                    保存 API 配置
+                    保存
+                  </button>
+                  <button onClick={handleTestAi} disabled={testing}
+                    className="px-4 py-2 bg-gray-100 text-gray-700 rounded-xl text-sm hover:bg-gray-200 transition-colors disabled:opacity-50">
+                    {testing ? '测试中...' : '测试连接'}
                   </button>
                 </div>
               </div>
@@ -1125,10 +1037,10 @@ function AccountSettings() {
               <span className="text-green-500">✅</span> 每日目标和成就
             </li>
             <li className="flex items-center gap-2">
-              <span className="text-green-500">✅</span> 考试得分
+              <span className="text-green-500">✅</span> 能量档案与习惯强度
             </li>
             <li className="flex items-center gap-2 mt-3 pt-3 border-t border-gray-100">
-              <span className="text-gray-400">🔒</span> 笔记和闪卡内容保存在本地，不会上传
+              <span className="text-gray-400">🔒</span> 笔记、闪卡和错题内容保存在本地，不会上传，请定期导出备份
             </li>
           </ul>
         </SettingCard>
@@ -1196,10 +1108,10 @@ function AccountSettings() {
             <span className="text-green-500">✅</span> 每日目标和成就
           </li>
           <li className="flex items-center gap-2">
-            <span className="text-green-500">✅</span> 考试得分和心流数据
+            <span className="text-green-500">✅</span> 能量档案与习惯强度
           </li>
           <li className="flex items-center gap-2 mt-3 pt-3 border-t border-gray-100">
-            <span className="text-gray-400">🔒</span> 笔记和闪卡内容保存在本地，不会上传
+            <span className="text-gray-400">🔒</span> 笔记、闪卡和错题内容保存在本地，不会上传，请定期导出备份
           </li>
         </ul>
       </SettingCard>
@@ -1217,6 +1129,7 @@ export default function Settings() {
       case 'appearance': return <AppearanceSettings />
       case 'data': return <DataSettings />
       case 'general': return <NotificationSettings />
+      case 'account': return <AccountSettings />
       case 'advanced': return <AdvancedSettings />
       default: return null
     }
