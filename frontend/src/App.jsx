@@ -6,6 +6,7 @@ import ErrorBoundary from './components/ErrorBoundary.jsx'
 import LoadingSpinner from './components/LoadingSpinner.jsx'
 import useEnsureSliceLoaded from './hooks/useEnsureSliceLoaded.js'
 import { useStore } from './store/useStore.js'
+import { ClickEffectsProvider, ClickEffectsOverlay } from './components/ClickEffects.jsx'
 
 const EMPTY_LOADERS = Object.freeze([])
 const PAGE_LOADERS = Object.freeze({
@@ -106,6 +107,8 @@ const LazyExamResult = lazy(() => import('./pages/ExamResult.jsx'))
 // PathFlow 懒加载页面
 const LazyAdaptivePath = lazy(() => import('./pages/AdaptivePath.jsx'))
 const LazyPlanner = lazy(() => import('./pages/Planner.jsx'))
+// ClickEffects 演示页面
+const LazyClickEffectsDemo = lazy(() => import('./pages/ClickEffectsDemo.jsx'))
 
 function App() {
   const initAuth = useStore((state) => state.initAuth)
@@ -115,40 +118,44 @@ function App() {
   }, [initAuth])
 
   return (
-    <BrowserRouter>
-      <Routes>
-        {/* 认证页面 — 独立布局，无侧边栏 */}
-        <Route path="/auth" element={<Suspense fallback={<LoadingSpinner />}><LazyAuth /></Suspense>} />
-        <Route path="/" element={<Layout />}>
-          <Route index element={<Navigate to="/dashboard" replace />} />
-          <Route path="dashboard" element={<Dashboard />} />
-          <Route path="notes" element={<Notes />} />
-          <Route path="notes/:noteId" element={<Notes />} />
-          <Route path="flashcards" element={<Flashcards />} />
-          <Route path="review" element={<Review />} />
-          <Route path="graph" element={<Navigate to="/adaptive-path" replace />} />
-          <Route path="settings" element={<Settings />} />
-          <Route path="wrong-answers" element={<WrongAnswersPage />} />
-          <Route path="wrong-answers/:id" element={<WrongAnswerDetailPage />} />
-          <Route path="analytics" element={<Analytics />} />
-          <Route path="exam-papers" element={<ExamPapersPage />} />
-          <Route path="exam-papers/:id/take" element={<ExamTakePage />} />
-          <Route path="exam-papers/:id/result" element={<ExamResultPage />} />
-          {/* 旧路由保持 redirect */}
-          <Route path="achievements" element={<Navigate to="/analytics" replace />} />
-          <Route path="reflections" element={<Navigate to="/analytics" replace />} />
-          <Route path="feynman" element={<Navigate to="/notes" replace />} />
-          <Route path="exams" element={<Navigate to="/planner?tab=exams" replace />} />
-          <Route path="ai-chat" element={<Navigate to="/notes" replace />} />
-          <Route path="weekly-report" element={<Navigate to="/analytics?tab=weekly" replace />} />
-          <Route path="capacity-monitor" element={<Navigate to="/settings" replace />} />
-          <Route path="focus" element={<Navigate to="/dashboard" replace />} />
-          <Route path="focus-center" element={<Navigate to="/dashboard" replace />} />
-          <Route path="adaptive-path" element={<AdaptivePathPage />} />
-          <Route path="planner" element={<PlannerPage />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
+    <ClickEffectsProvider>
+      <BrowserRouter>
+        <Routes>
+          {/* 认证页面 — 独立布局，无侧边栏 */}
+          <Route path="/auth" element={<Suspense fallback={<LoadingSpinner />}><LazyAuth /></Suspense>} />
+          <Route path="/" element={<Layout />}>
+            <Route index element={<Navigate to="/dashboard" replace />} />
+            <Route path="dashboard" element={<Dashboard />} />
+            <Route path="notes" element={<Notes />} />
+            <Route path="notes/:noteId" element={<Notes />} />
+            <Route path="flashcards" element={<Flashcards />} />
+            <Route path="review" element={<Review />} />
+            <Route path="graph" element={<Navigate to="/adaptive-path" replace />} />
+            <Route path="settings" element={<Settings />} />
+            <Route path="wrong-answers" element={<WrongAnswersPage />} />
+            <Route path="wrong-answers/:id" element={<WrongAnswerDetailPage />} />
+            <Route path="analytics" element={<Analytics />} />
+            <Route path="exam-papers" element={<ExamPapersPage />} />
+            <Route path="exam-papers/:id/take" element={<ExamTakePage />} />
+            <Route path="exam-papers/:id/result" element={<ExamResultPage />} />
+            {/* 旧路由保持 redirect */}
+            <Route path="achievements" element={<Navigate to="/analytics" replace />} />
+            <Route path="reflections" element={<Navigate to="/analytics" replace />} />
+            <Route path="feynman" element={<Navigate to="/notes" replace />} />
+            <Route path="exams" element={<Navigate to="/planner?tab=exams" replace />} />
+            <Route path="ai-chat" element={<Navigate to="/notes" replace />} />
+            <Route path="weekly-report" element={<Navigate to="/analytics?tab=weekly" replace />} />
+            <Route path="capacity-monitor" element={<Navigate to="/settings" replace />} />
+            <Route path="focus" element={<Navigate to="/dashboard" replace />} />
+            <Route path="focus-center" element={<Navigate to="/dashboard" replace />} />
+            <Route path="adaptive-path" element={<AdaptivePathPage />} />
+            <Route path="planner" element={<PlannerPage />} />
+            <Route path="click-effects-demo" element={<Suspense fallback={<LoadingSpinner />}><LazyClickEffectsDemo /></Suspense>} />
+          </Route>
+        </Routes>
+        <ClickEffectsOverlay />
+      </BrowserRouter>
+    </ClickEffectsProvider>
   )
 }
 
