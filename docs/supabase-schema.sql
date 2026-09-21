@@ -63,13 +63,17 @@ CREATE POLICY "Users own profile"
   WITH CHECK (auth.uid() = id);
 
 -- 4. 自动创建 profile（注册时触发）
+-- ST-SEC-006：SECURITY DEFINER 函数必须固定 search_path，
+-- 防止 search path 劫持导致的对象解析攻击。
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 BEGIN
   INSERT INTO public.profiles (id) VALUES (NEW.id);
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public;
+
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC;
 
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
@@ -100,3 +104,39 @@ CREATE POLICY "Users own sync logs"
   WITH CHECK (auth.uid() = user_id);
 
 CREATE INDEX IF NOT EXISTS idx_sync_log_user ON sync_log(user_id, created_at DESC);
+
+-- ============================================================
+-- 7. 线上 RLS 冒烟核验清单（ST-SEC-006）
+-- 在 Supabase SQL Editor 中逐条执行，期望结果写在每条注释里。
+-- 任何一条不符合期望 → 线上脚本与仓库不一致，禁止开放公网访问。
+-- ============================================================
+
+-- 7.1 两张表的 RLS 必须处于启用状态
+-- 期望：各返回一行 relrowsecurity = true
+SELECT relname, relrowsecurity FROM pg_class
+WHERE relname IN ('profiles', 'sync_log') AND relkind = 'r';
+
+-- 7.2 确认没有多余的宽松策略（期望只有 "Users own profile" / "Users own sync logs"）
+SELECT tablename, policyname, cmd, qual, with_check
+FROM pg_policies
+WHERE schemaname = 'public' AND tablename IN ('profiles', 'sync_log');
+
+-- 7.3 触发器函数已固定 search_path（期望 search_path 含 pg_catalog, public）
+SELECT proname, proconfig, prosrc
+FROM pg_proc
+WHERE proname = 'handle_new_user';
+
+-- 7.4 匿名角色对两表应无任何直接授权
+-- 期望：返回 0 行
+SELECT grantee, table_name, privilege_type
+FROM information_schema.role_table_grants
+WHERE table_schema = 'public'
+  AND table_name IN ('profiles', 'sync_log')
+  AND grantee IN ('anon', 'public');
+
+-- 7.5 模拟跨用户读取（以匿名身份）
+-- 期望：返回 0 行（RLS 拦截，而非报错或返回他人数据）
+SET LOCAL ROLE anon;
+SELECT count(*) FROM public.profiles;  -- 期望 0
+SELECT count(*) FROM public.sync_log;  -- 期望 0
+RESET ROLE;
