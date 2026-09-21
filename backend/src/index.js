@@ -17,6 +17,9 @@ if (_envNodeEnv && _envNodeEnv !== process.env.NODE_ENV) {
 
 const app = express()
 const PORT = process.env.PORT || 3001
+// 安全基线（漏洞补缺书 ST-SEC-001）：默认只监听回环地址。
+// 局域网/公网暴露必须显式设置 HOST（如 0.0.0.0），且以完成统一认证为前提。
+const HOST = process.env.HOST || '127.0.0.1'
 
 // ==================== 安全：Helmet 安全头 ====================
 app.use(
@@ -180,12 +183,18 @@ app.use((err, req, res, _next) => {
 })
 
 // ==================== 启动服务器 ====================
-const server = app.listen(PORT, () => {
+const server = app.listen(PORT, HOST, () => {
   console.log(`✅ StudyTrace 后端服务已启动`)
+  console.log(`   - 地址：${HOST}:${PORT}`)
   console.log(`   - 端口：${PORT}`)
   console.log(`   - 环境：${process.env.NODE_ENV || 'development'}`)
   console.log(`   - 进程 ID：${process.pid}`)
   console.log(`   - 开始时间：${new Date().toLocaleString('zh-CN')}`)
+  if (HOST !== '127.0.0.1' && HOST !== 'localhost') {
+    console.warn(
+      `⚠️ 当前监听非回环地址 ${HOST}，局域网/公网设备可访问本服务。请确认已完成统一认证整改（docs/漏洞补缺书.md ST-SEC-001/002）`
+    )
+  }
 
   // 启动后 2 秒打印 API Key 诊断信息
   setTimeout(() => {
