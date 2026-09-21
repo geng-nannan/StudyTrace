@@ -115,7 +115,8 @@ export default function Notes() {
 
   const fetchLocalNotes = useCallback(async () => {
     try {
-      const res = await fetch(API)
+      const { buildAuthHeaders } = await import('../services/apiClient.js')
+      const res = await fetch(API, { headers: await buildAuthHeaders() })
       const json = await res.json()
       if (json.success) setLocalNotes(json.data)
     } catch {}
@@ -123,16 +124,17 @@ export default function Notes() {
 
   /** 本地笔记保存/创建（按 id 有无判定 PUT / POST） */
   const saveLocalNote = useCallback(async (noteId, data) => {
+    const { buildAuthHeaders } = await import('../services/apiClient.js')
     if (noteId) {
       await fetch(`${API}/${noteId}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await buildAuthHeaders()) },
         body: JSON.stringify(data),
       })
     } else {
       const res = await fetch(API, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await buildAuthHeaders()) },
         body: JSON.stringify(data),
       })
       const json = await res.json()
@@ -143,7 +145,8 @@ export default function Notes() {
 
   /** 本地笔记删除 */
   const deleteLocalNote = useCallback(async (noteId) => {
-    await fetch(`${API}/${noteId}`, { method: 'DELETE' })
+    const { buildAuthHeaders } = await import('../services/apiClient.js')
+    await fetch(`${API}/${noteId}`, { method: 'DELETE', headers: await buildAuthHeaders() })
     await fetchLocalNotes()
   }, [fetchLocalNotes])
 

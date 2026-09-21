@@ -6,6 +6,7 @@ import { useToast } from '../components/ToastProvider.jsx'
 import { isSupabaseReady } from '../lib/supabase.js'
 import { migrateV7KnowledgeModel } from '../db/migration.js'
 import CuteIcon from '../components/CuteIcon.jsx'
+import { getPairingToken, setPairingToken } from '../services/apiClient.js'
 
 const TABS = [
   { id: 'appearance', label: '外观', icon: 'settings' },
@@ -630,6 +631,57 @@ function DataSettings() {
 }
 
 // ----- 高级设置 -----
+// ----- 服务配对（安全整改 ST-SEC-001/002）-----
+function ServicePairingCard() {
+  const toast = useToast()
+  const [token, setToken] = useState(() => getPairingToken())
+  const [authRequired, setAuthRequired] = useState(false)
+
+  useEffect(() => {
+    const onAuthRequired = () => setAuthRequired(true)
+    window.addEventListener('studytrace:auth-required', onAuthRequired)
+    return () => window.removeEventListener('studytrace:auth-required', onAuthRequired)
+  }, [])
+
+  const handleSave = () => {
+    setPairingToken(token)
+    setAuthRequired(false)
+    toast?.success(token ? '配对令牌已保存' : '配对令牌已清除')
+  }
+
+  return (
+    <SettingCard icon="link" title="服务配对" desc="后端接口需要配对令牌才能访问（本机模式）">
+      {authRequired && (
+        <p className="mb-2 text-xs text-red-500">
+          检测到后端要求认证，请粘贴 backend/.auth-token 中的令牌完成配对
+        </p>
+      )}
+      <input
+        type="password"
+        value={token}
+        onChange={e => setToken(e.target.value)}
+        placeholder="粘贴配对令牌（backend/.auth-token 文件内容）"
+        aria-label="服务配对令牌"
+        autoComplete="off"
+        className="w-full px-4 py-2 border border-gray-200 rounded-xl text-sm font-mono"
+      />
+      <div className="flex gap-2 mt-2">
+        <button onClick={handleSave}
+          className="px-4 py-2 bg-gray-100 text-gray-700 rounded-xl text-sm hover:bg-gray-200 transition-colors">
+          保存
+        </button>
+        <button onClick={() => { setToken(''); setPairingToken(''); setAuthRequired(false); toast?.success('配对令牌已清除') }}
+          className="px-4 py-2 bg-gray-100 text-gray-700 rounded-xl text-sm hover:bg-gray-200 transition-colors">
+          清除
+        </button>
+      </div>
+      <p className="mt-2 text-xs text-gray-400">
+        令牌由后端首次启动时自动生成于 backend/.auth-token，仅本机有效；云登录用户无需配对。
+      </p>
+    </SettingCard>
+  )
+}
+
 function AdvancedSettings() {
   const [showAdvanced, setShowAdvanced] = useState(false)
   const toast = useToast()
@@ -793,6 +845,9 @@ function AdvancedSettings() {
                 </div>
               </div>
             </div>
+
+            {/* 服务配对（本机模式认证） */}
+            <ServicePairingCard />
 
             {/* Obsidian vault 路径 */}
             <ObsidianVaultSetting />

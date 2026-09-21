@@ -16,3 +16,6 @@ node_modules.windows-bak/
 # AI 工具本地工作数据
 .workbuddy/
 .omx/
+
+# 本地配对令牌（安全整改 ST-SEC-001/002，严禁入库）
+.auth-token

@@ -115,9 +115,10 @@ export default function AiAssistant() {
         ? '\n\n--- 对话历史 ---\n' + recentMessages.map(m => `[${m.role === 'user' ? '学生' : 'AI'}]: ${m.content}`).join('\n')
         : ''
       const apiBase = aiConfig.baseUrl || env.apiBase
+      const { buildAuthHeaders } = await import('../../services/apiClient.js')
       const response = await fetch(`${apiBase}/ai/quiz`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await buildAuthHeaders()) },
         body: JSON.stringify({
           question: userMessage + conversationHistory,
           context: pageCtx.hint || undefined,

@@ -103,10 +103,17 @@ const heavyLimiter = rateLimit({
 })
 
 // ==================== 路由 ====================
-// 健康检查（不限流）
+// 健康检查（不限流；ST-SEC-004 整改时收窄暴露面）
 app.use('/', require('./routes/health.js'))
 
-// AI 接口（分类限流）
+// ==================== 安全：统一认证（ST-SEC-001/002） ====================
+// 云模式校验 Supabase JWT；本地模式使用 backend/.auth-token 配对令牌。
+// 认证必须发生在业务处理与上游 Key 调用之前。
+const { createAuthMiddleware } = require('./middleware/auth.js')
+const requireAuth = createAuthMiddleware()
+
+// AI 接口（分类限流；认证先于限流与业务）
+app.use('/api/ai', requireAuth)
 app.use('/api/ai/quiz', lightLimiter)
 app.use('/api/ai/feynman-review', lightLimiter)
 app.use('/api/ai/weekly-insight', lightLimiter)
@@ -134,11 +141,11 @@ app.use('/api/bkt', adaptiveLimiter)
 // 端点暂时保留以兼容潜在的外部消费者，清理前需另行确认。
 app.use('/api', require('./routes/adaptive.js'))
 
-// Obsidian vault 本地笔记（读写 .md 文件）
-app.use('/api/local-notes', require('./routes/local-notes.js'))
+// Obsidian vault 本地笔记（读写 .md 文件；鉴权见 ST-SEC-001）
+app.use('/api/local-notes', requireAuth, require('./routes/local-notes.js'))
 
-// 可配置的后端设置（vault 路径等）
-app.use('/api/config', require('./routes/config.js').router)
+// 可配置的后端设置（vault 路径等；鉴权见 ST-SEC-001）
+app.use('/api/config', requireAuth, require('./routes/config.js').router)
 
 // ==================== 生产环境静态文件托管 ====================
 const path = require('path')
@@ -190,6 +197,12 @@ const server = app.listen(PORT, HOST, () => {
   console.log(`   - 环境：${process.env.NODE_ENV || 'development'}`)
   console.log(`   - 进程 ID：${process.pid}`)
   console.log(`   - 开始时间：${new Date().toLocaleString('zh-CN')}`)
+  if (process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY) {
+    console.log('   - 认证：云模式（Supabase JWT）')
+  } else {
+    console.log('   - 认证：本地配对模式')
+    console.log('   - 配对令牌：backend/.auth-token（复制到前端 设置 → 高级 → 服务配对 完成一次配对）')
+  }
   if (HOST !== '127.0.0.1' && HOST !== 'localhost') {
     console.warn(
       `⚠️ 当前监听非回环地址 ${HOST}，局域网/公网设备可访问本服务。请确认已完成统一认证整改（docs/漏洞补缺书.md ST-SEC-001/002）`
