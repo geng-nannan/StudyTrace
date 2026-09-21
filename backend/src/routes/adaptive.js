@@ -8,6 +8,7 @@
  */
 const express = require('express')
 const router = express.Router()
+const { clientSafeMessage } = require('../utils/errorResponse.js')
 
 // ==================== 内联引擎 ====================
 
@@ -314,7 +315,7 @@ router.post('/adaptive-path/zpd', (req, res) => {
     })
   } catch (err) {
     console.error('[AdaptivePath] ZPD 计算失败:', err)
-    res.status(500).json({ code: -1, error: err.message || '服务器内部错误' })
+    res.status(500).json({ code: -1, error: clientSafeMessage(err, '服务器内部错误') })
   }
 })
 
@@ -349,7 +350,7 @@ router.post('/adaptive-difficulty/adjust', (req, res) => {
     })
   } catch (err) {
     console.error('[AdaptivePath] 难度调节失败:', err)
-    res.status(500).json({ code: -1, error: err.message || '服务器内部错误' })
+    res.status(500).json({ code: -1, error: clientSafeMessage(err, '服务器内部错误') })
   }
 })
 
@@ -386,7 +387,7 @@ router.post('/bkt/update', (req, res) => {
     })
   } catch (err) {
     console.error('[AdaptivePath] BKT 更新失败:', err)
-    res.status(500).json({ code: -1, error: err.message || '服务器内部错误' })
+    res.status(500).json({ code: -1, error: clientSafeMessage(err, '服务器内部错误') })
   }
 })
 
@@ -408,7 +409,7 @@ router.post('/flow-sessions', (req, res) => {
     })
   } catch (err) {
     console.error('[AdaptivePath] 心流会话存储失败:', err)
-    res.status(500).json({ code: -1, error: err.message || '服务器内部错误' })
+    res.status(500).json({ code: -1, error: clientSafeMessage(err, '服务器内部错误') })
   }
 })
 
@@ -426,7 +427,7 @@ router.get('/flow-sessions', (req, res) => {
     })
   } catch (err) {
     console.error('[AdaptivePath] 获取心流会话失败:', err)
-    res.status(500).json({ code: -1, error: err.message || '服务器内部错误' })
+    res.status(500).json({ code: -1, error: clientSafeMessage(err, '服务器内部错误') })
   }
 })
 
@@ -449,7 +450,7 @@ router.get('/energy-profile', (req, res) => {
     })
   } catch (err) {
     console.error('[AdaptivePath] 获取能量曲线失败:', err)
-    res.status(500).json({ code: -1, error: err.message || '服务器内部错误' })
+    res.status(500).json({ code: -1, error: clientSafeMessage(err, '服务器内部错误') })
   }
 })
 

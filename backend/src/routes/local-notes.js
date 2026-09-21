@@ -9,6 +9,7 @@ const path = require('path')
 const router = express.Router()
 const { getVaultPath } = require('./config.js')
 const { validateNoteId, resolveSafeNotePath, checkFileSafety, safeFmValue } = require('../utils/safeNotePath.js')
+const { clientSafeMessage } = require('../utils/errorResponse.js')
 
 function getNotesDir() {
   const vaultPath = getVaultPath()
@@ -104,9 +105,10 @@ router.get('/', (_req, res) => {
         updatedAt: stat.mtime.toISOString(),
       }
     }).filter(Boolean)
-    res.json({ success: true, data: notes, vaultPath: getVaultPath() })
+    res.json({ success: true, data: notes })
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message })
+    console.error('[local-notes]', err.message)
+    res.status(500).json({ success: false, error: clientSafeMessage(err, '笔记操作失败，请稍后重试') })
   }
 })
 
@@ -138,7 +140,8 @@ router.get('/:id', (req, res) => {
       },
     })
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message })
+    console.error('[local-notes]', err.message)
+    res.status(500).json({ success: false, error: clientSafeMessage(err, '笔记操作失败，请稍后重试') })
   }
 })
 
@@ -182,7 +185,8 @@ router.post('/', (req, res) => {
     res.json({ success: true, data: { id: noteId } })
   } catch (err) {
     try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath) } catch {}
-    res.status(500).json({ success: false, error: err.message })
+    console.error('[local-notes]', err.message)
+    res.status(500).json({ success: false, error: clientSafeMessage(err, '笔记写入失败，请稍后重试') })
   }
 })
 
@@ -223,7 +227,8 @@ router.put('/:id', (req, res) => {
   } catch (err) {
     // 清理临时文件
     try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath) } catch {}
-    res.status(500).json({ success: false, error: err.message })
+    console.error('[local-notes]', err.message)
+    res.status(500).json({ success: false, error: clientSafeMessage(err, '笔记写入失败，请稍后重试') })
   }
 })
 

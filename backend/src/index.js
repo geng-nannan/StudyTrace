@@ -66,12 +66,10 @@ app.use(compression())
 const timeout = require('connect-timeout')
 app.use('/api', timeout('180s'))
 
-// ==================== 日志：Morgan 请求日志 ====================
-if (process.env.NODE_ENV !== 'production') {
-  app.use(morgan('dev')) // 开发环境：彩色日志
-} else {
-  app.use(morgan('combined')) // 生产环境：详细日志
-}
+// ==================== 日志：Morgan 请求日志（ST-SEC-004：URL 去掉 query，防敏感参数入日志） ====================
+morgan.token('urlClean', (req) => (req.originalUrl || req.url || '').split('?')[0])
+const logFormat = ':method :urlClean :status :res[content-length] - :response-time ms'
+app.use(morgan(logFormat))
 
 // ==================== 请求 ID 中间件 ====================
 app.use((req, _res, next) => {
@@ -138,6 +136,12 @@ function aiInputGuard(req, res, next) {
 // AI 接口（认证 → 输入守卫 → 分类限流 → 业务）
 app.use('/api/ai', requireAuth, aiInputGuard)
 app.use('/api/ai/quiz', lightLimiter)
+
+// 受保护的管理诊断端点（ST-SEC-004：诊断信息从公开健康检查移到此处）
+const { collectDiagnostics } = require('./routes/health.js')
+app.get('/api/admin/diagnostics', requireAuth, (_req, res) => {
+  res.json({ success: true, data: collectDiagnostics() })
+})
 app.use('/api/ai/feynman-review', lightLimiter)
 app.use('/api/ai/weekly-insight', lightLimiter)
 app.use('/api/ai/generate-graph', heavyLimiter)
@@ -193,22 +197,31 @@ app.use((_req, res) => {
   res.status(404).json({ error: '接口不存在' })
 })
 
-// ==================== 统一错误处理中间件 ====================
+// ==================== 统一错误处理中间件（ST-SEC-004 脱敏） ====================
 // eslint-disable-next-line no-unused-vars
 app.use((err, req, res, _next) => {
   const status = err.status || 500
+  const isProd = process.env.NODE_ENV === 'production'
   // 把 connect-timeout 的英文错译成正文中文
   let message = err.message || '服务器内部错误'
   if (message.includes('Response timeout') || message.includes('timeout')) {
     message = '请求超时，AI 服务响应时间过长，请稍后重试或减少生成内容量'
   }
+  if (err.type === 'entity.too.large' || status === 413) {
+    message = '请求内容过大，请缩减后重试'
+  }
+  // production：5xx 一律不透传内部错误原文（堆栈/路径/上游错误只进服务端日志）
+  if (isProd && status >= 500) {
+    message = '服务器内部错误，请稍后重试'
+  }
 
-  console.error(`[Error] ${req.id} ${req.method} ${req.url}`, err)
+  const logUrl = (req.originalUrl || req.url || '').split('?')[0]
+  console.error(`[Error] ${req.id} ${req.method} ${logUrl}`, err)
 
   res.status(status).json({
     error: message,
     requestId: req.id,
-    ...(process.env.NODE_ENV !== 'production' && { stack: err.stack }),
+    ...(!isProd && { stack: err.stack }),
   })
 })
 
@@ -225,6 +238,9 @@ const server = app.listen(PORT, HOST, () => {
   } else {
     console.log('   - 认证：本地配对模式')
     console.log('   - 配对令牌：backend/.auth-token（复制到前端 设置 → 高级 → 服务配对 完成一次配对）')
+  }
+  if (!process.env.NODE_ENV) {
+    console.warn('⚠️ 未设置 NODE_ENV，按 development 运行：错误响应会包含调试堆栈。生产/局域网部署必须显式设置 NODE_ENV=production')
   }
   if (HOST !== '127.0.0.1' && HOST !== 'localhost') {
     console.warn(

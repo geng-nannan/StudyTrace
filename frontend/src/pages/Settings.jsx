@@ -6,7 +6,7 @@ import { useToast } from '../components/ToastProvider.jsx'
 import { isSupabaseReady } from '../lib/supabase.js'
 import { migrateV7KnowledgeModel } from '../db/migration.js'
 import CuteIcon from '../components/CuteIcon.jsx'
-import { getPairingToken, setPairingToken } from '../services/apiClient.js'
+import { getPairingToken, setPairingToken, buildAuthHeaders } from '../services/apiClient.js'
 
 const TABS = [
   { id: 'appearance', label: '外观', icon: 'settings' },
@@ -175,15 +175,20 @@ function ObsidianVaultSetting() {
 
   // 加载当前配置
   useEffect(() => {
-    fetch('/api/config/vault')
-      .then(r => r.json())
-      .then(json => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const headers = await buildAuthHeaders()
+        const r = await fetch('/api/config/vault', { headers })
+        const json = await r.json()
+        if (cancelled) return
         if (json.success) {
           setVaultPath(json.data.vaultPath || '')
           setEffectivePath(json.data.effectivePath || '')
         }
-      })
-      .catch(() => {})
+      } catch {}
+    })()
+    return () => { cancelled = true }
   }, [])
 
   const handleSave = async () => {
@@ -192,7 +197,7 @@ function ObsidianVaultSetting() {
     try {
       const res = await fetch('/api/config/vault', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await buildAuthHeaders()) },
         body: JSON.stringify({ vaultPath }),
       })
       const json = await res.json()
@@ -216,7 +221,7 @@ function ObsidianVaultSetting() {
     setTesting(true)
     setStatus(null)
     try {
-      const res = await fetch('/api/local-notes')
+      const res = await fetch('/api/local-notes', { headers: await buildAuthHeaders() })
       const json = await res.json()
       if (json.success) {
         setStatus({ type: 'success', msg: `连接成功！vault 中找到 ${json.data.length} 篇笔记` })

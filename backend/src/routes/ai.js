@@ -5,6 +5,7 @@ const DEEPSEEK_API_URL = process.env.DEEPSEEK_API_URL || 'https://api.deepseek.c
 const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash'
 const { normalizeRequestOptions, isAiParallelMode, parallelBranchBudget } = require('../utils/aiPolicy.js')
 const { LIMITS, hashRequest, AiSemaphore, validateImages } = require('../utils/aiLimits.js')
+const { clientSafeMessage } = require('../utils/errorResponse.js')
 
 // ==================== 全局并发信号量（ST-SEC-003） ====================
 const aiSemaphore = new AiSemaphore()
@@ -697,7 +698,7 @@ router.post('/ai/generate-graph', async (req, res) => {
     res.json({ success: true, data: graphData })
   } catch (err) {
     console.error('[/ai/generate-graph]', err.message)
-    res.status(500).json({ error: '生成知识图谱失败：' + err.message })
+    res.status(500).json({ error: clientSafeMessage(err, '生成知识图谱失败，请稍后重试') })
   }
 })
 
@@ -740,7 +741,7 @@ router.post('/ai/flashcards', async (req, res) => {
     res.json({ success: true, cards })
   } catch (err) {
     console.error('[/ai/flashcards]', err.message)
-    res.status(500).json({ error: '生成闪卡失败：' + err.message })
+    res.status(500).json({ error: clientSafeMessage(err, '生成闪卡失败，请稍后重试') })
   }
 })
 
@@ -786,7 +787,7 @@ router.post('/ai/mindmap', async (req, res) => {
     res.json({ success: true, data: mindmapData })
   } catch (err) {
     console.error('[/ai/mindmap]', err.message)
-    res.status(500).json({ error: '生成思维导图失败：' + err.message })
+    res.status(500).json({ error: clientSafeMessage(err, '生成思维导图失败，请稍后重试') })
   }
 })
 
@@ -863,7 +864,7 @@ ${gapContext}
     res.json({ success: true, review, iteration })
   } catch (err) {
     console.error('[/ai/feynman-review]', err.message)
-    res.status(500).json({ error: '费曼评测服务暂时不可用：' + err.message })
+    res.status(500).json({ error: clientSafeMessage(err, '费曼评测服务暂时不可用，请稍后重试') })
   }
 })
 
@@ -1032,7 +1033,7 @@ router.post('/ai/wrong-answer', async (req, res) => {
         error: 'AI 识别超时，请减少图片数量后重试（建议每次不超过 5 张）',
       })
     }
-    res.status(500).json({ error: '错题识别失败：' + (err.message || '未知错误') })
+    res.status(500).json({ error: clientSafeMessage(err, '错题识别失败，请稍后重试') })
   }
 })
 
@@ -1128,7 +1129,7 @@ router.post('/ai/generate-exam', async (req, res) => {
     if (err.message?.includes('timeout') || err.message?.includes('超时')) {
       return res.status(504).json({ error: 'AI 生成超时，请减少题目数量后重试' })
     }
-    res.status(500).json({ error: '生成试卷失败：' + (err.message || '未知错误') })
+    res.status(500).json({ error: clientSafeMessage(err, '生成试卷失败，请稍后重试') })
   }
 })
 
@@ -1204,29 +1205,31 @@ router.post('/ai/grade-exam', async (req, res) => {
     if (err.message?.includes('timeout') || err.message?.includes('超时')) {
       return res.status(504).json({ error: 'AI 批改超时，请稍后重试' })
     }
-    res.status(500).json({ error: '批改试卷失败：' + (err.message || '未知错误') })
+    res.status(500).json({ error: clientSafeMessage(err, '批改试卷失败，请稍后重试') })
   }
 })
 
-// ==================== 健康检查：验证 DeepSeek API Key 是否有效 ====================
+// ==================== 健康检查：本地探活（ST-SEC-002/004） ====================
+// 不再向 DeepSeek 发真实请求；上游连通性由 Key 配置与业务调用时自证。
+// 真实上游探测仅限管理员在受控环境手动执行。
 router.get('/ai/health', async (req, res) => {
-  try {
-    const content = await callDeepSeekWithDedupe(
-      [{ role: 'user', content: '回复"OK"' }],
-      { ...normalizeRequestOptions("health"), timeout: 10000 }
-    )
-    res.json({ success: true, message: 'DeepSeek API 连接正常', test: content.substring(0, 20) })
-  } catch (err) {
-    const status = err.response?.status || 500
-    res.status(status).json({
+  const keysConfigured = keyPool.total
+  if (keysConfigured === 0) {
+    return res.status(503).json({
       success: false,
-      message: 'DeepSeek API 连接失败',
-      error: status === 401
-        ? 'API Key 无效或已过期，请更新 backend/.env 中的 Key'
-        : (err.message || '未知错误'),
-      hint: status === 401 ? '请检查 DEEPSEEK_API_KEY_1 是否正确' : undefined,
+      status: 'unavailable',
+      message: '后端已启动，但未配置 DeepSeek API Key',
+      hint: '请在 backend/.env 中配置 DEEPSEEK_API_KEY',
+      keysConfigured: 0,
     })
   }
+  res.json({
+    success: true,
+    status: 'ok',
+    message: '后端服务正常（本地探活，未调用上游）',
+    keysConfigured,
+    model: DEEPSEEK_MODEL,
+  })
 })
 
 // ==================== Phase 4: AI 周报元认知洞察 ====================

@@ -1,25 +1,24 @@
 const express = require('express')
-const router = express.Router()
 const os = require('os')
 const process = require('process')
+const router = express.Router()
 
 /**
- * 健康检查接口（增强版）
- * GET /health
- *
- * 返回：
- * - status: 服务状态
- * - timestamp: 当前时间戳
- * - uptime: 进程运行时长（秒）
- * - memory: 内存使用情况
- * - cpu: CPU 负载（1/5/15分钟平均）
- * - env: 运行环境
+ * 公开探活（ST-SEC-004 收窄）：只返回最小信息
+ * GET /health → { status, timestamp }
+ * 内存/CPU/版本等诊断信息移至 GET /api/admin/diagnostics（需认证）
  */
 router.get('/health', (_req, res) => {
+  res.json({ status: 'ok', timestamp: Date.now() })
+})
+
+/**
+ * 完整诊断信息（仅供受保护的管理端点使用）
+ */
+function collectDiagnostics() {
   const memUsage = process.memoryUsage()
   const loadAvg = os.loadavg?.() || [0, 0, 0]
-
-  res.json({
+  return {
     status: 'ok',
     timestamp: Date.now(),
     uptime: Math.floor(process.uptime()),
@@ -35,7 +34,8 @@ router.get('/health', (_req, res) => {
     },
     env: process.env.NODE_ENV || 'development',
     version: require('../../package.json').version || '1.0.0',
-  })
-})
+  }
+}
 
 module.exports = router
+module.exports.collectDiagnostics = collectDiagnostics
