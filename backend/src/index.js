@@ -79,9 +79,16 @@ app.use((req, _res, next) => {
   next()
 })
 
-// ==================== 解析请求体（替换 body-parser）====================
-app.use(express.json({ limit: '10mb' }))
-app.use(express.urlencoded({ extended: true, limit: '10mb' }))
+// ==================== 解析请求体（ST-SEC-003 收紧上限）====================
+// 默认 2MB；仅错题识别（多模态图片）放宽到 12MB。移除未使用的 urlencoded 解析。
+const jsonDefault = express.json({ limit: '2mb' })
+const jsonLarge = express.json({ limit: '12mb' })
+app.use((req, res, next) => {
+  if (req.method === 'POST' && req.path === '/api/ai/wrong-answer') {
+    return jsonLarge(req, res, next)
+  }
+  return jsonDefault(req, res, next)
+})
 
 // ==================== 限流：AI 接口防滥用（三 Key 模式） ====================
 // 轻量接口（问答/费曼评测等）
@@ -110,10 +117,26 @@ app.use('/', require('./routes/health.js'))
 // 云模式校验 Supabase JWT；本地模式使用 backend/.auth-token 配对令牌。
 // 认证必须发生在业务处理与上游 Key 调用之前。
 const { createAuthMiddleware } = require('./middleware/auth.js')
+const { scanPayload, validateImages } = require('./utils/aiLimits.js')
 const requireAuth = createAuthMiddleware()
 
-// AI 接口（分类限流；认证先于限流与业务）
-app.use('/api/ai', requireAuth)
+// ST-SEC-003：AI 输入守卫——字段长度/数组长度/总大小硬上限，图片附加校验
+function aiInputGuard(req, res, next) {
+  const check = scanPayload(req.body)
+  if (!check.ok) {
+    return res.status(check.status).json({ error: check.message, code: check.code })
+  }
+  if (req.path === '/ai/wrong-answer' && req.body && Array.isArray(req.body.images)) {
+    const imageCheck = validateImages(req.body.images)
+    if (!imageCheck.ok) {
+      return res.status(imageCheck.status).json({ error: imageCheck.message, code: imageCheck.code })
+    }
+  }
+  next()
+}
+
+// AI 接口（认证 → 输入守卫 → 分类限流 → 业务）
+app.use('/api/ai', requireAuth, aiInputGuard)
 app.use('/api/ai/quiz', lightLimiter)
 app.use('/api/ai/feynman-review', lightLimiter)
 app.use('/api/ai/weekly-insight', lightLimiter)

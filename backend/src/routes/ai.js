@@ -4,35 +4,62 @@ require('dotenv').config()
 const DEEPSEEK_API_URL = process.env.DEEPSEEK_API_URL || 'https://api.deepseek.com'
 const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash'
 const { normalizeRequestOptions, isAiParallelMode, parallelBranchBudget } = require('../utils/aiPolicy.js')
+const { LIMITS, hashRequest, AiSemaphore, validateImages } = require('../utils/aiLimits.js')
+
+// ==================== 全局并发信号量（ST-SEC-003） ====================
+const aiSemaphore = new AiSemaphore()
 
 // ==================== AI 响应缓存（减少重复请求）====================
+// 安全整改（ST-SEC-003）：Key 为规范化请求的 SHA-256（不保留原文/Base64），
+// 含图片的请求一律不缓存；缓存有 TTL、条数与总字节上限。
 const aiCache = new Map()
-const CACHE_TTL = 10 * 60 * 1000 // 10 分钟缓存
+const CACHE_TTL = LIMITS.cacheTtlMs
 
-function getCacheKey(messages) {
-  // 用消息内容的 JSON 字符串作为缓存 key
-  return JSON.stringify(messages)
+/** 消息中是否包含图片（多模态 content 数组含 image_url） */
+function messagesContainImages(messages) {
+  try {
+    const raw = JSON.stringify(messages)
+    return raw.includes('"image_url"')
+  } catch (_err) {
+    return true // 无法判定时按含敏感内容处理，不缓存
+  }
 }
 
 function getCachedResponse(messages) {
-  const key = getCacheKey(messages)
+  const key = hashRequest(messages)
   const cached = aiCache.get(key)
   if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
     console.log('[AI Cache] 命中缓存，直接返回')
     return cached.response
   }
   // 过期则删除
-  if (cached) aiCache.delete(key)
+  if (cached) {
+    aiCache.delete(key)
+  }
   return null
 }
 
 function setCacheResponse(messages, response) {
-  const key = getCacheKey(messages)
-  aiCache.set(key, { response, timestamp: Date.now() })
-  // 限制缓存大小（最多 100 条）
-  if (aiCache.size > 100) {
-    const firstKey = aiCache.keys().next().value
-    aiCache.delete(firstKey)
+  const key = hashRequest(messages)
+  let sizeBytes = 0
+  try {
+    sizeBytes = Buffer.byteLength(JSON.stringify(response) || '', 'utf8')
+  } catch (_err) {
+    return // 不可序列化的响应不缓存
+  }
+  if (sizeBytes > LIMITS.cacheMaxBytes) return // 单条超上限不缓存
+  aiCache.set(key, { response, timestamp: Date.now(), sizeBytes })
+  // 淘汰：先按条数，再按总字节
+  while (aiCache.size > LIMITS.cacheMaxEntries) {
+    aiCache.delete(aiCache.keys().next().value)
+  }
+  let totalBytes = 0
+  for (const entry of aiCache.values()) totalBytes += entry.sizeBytes || 0
+  while (totalBytes > LIMITS.cacheMaxBytes && aiCache.size > 1) {
+    const oldest = aiCache.keys().next().value
+    const evicted = aiCache.get(oldest)
+    totalBytes -= evicted?.sizeBytes || 0
+    aiCache.delete(oldest)
   }
 }
 
@@ -40,31 +67,50 @@ function setCacheResponse(messages, response) {
 const pendingRequests = new Map()
 
 async function callDeepSeekWithDedupe(messages, options = {}) {
-  const cacheKey = getCacheKey(messages)
-  
-  // 检查缓存
-  const cached = getCachedResponse(messages)
-  if (cached) return cached
-  
-  // 检查是否已有相同的请求在进行中
-  if (pendingRequests.has(cacheKey)) {
-    console.log('[AI Dedupe] 等待进行中的相同请求...')
-    return await pendingRequests.get(cacheKey)
+  const cacheKey = hashRequest(messages)
+  const sensitive = messagesContainImages(messages)
+
+  // 检查缓存（含图片的请求不读不写）
+  if (!sensitive) {
+    const cached = getCachedResponse(messages)
+    if (cached) return cached
+
+    // 检查是否已有相同的请求在进行中
+    if (pendingRequests.has(cacheKey)) {
+      console.log('[AI Dedupe] 等待进行中的相同请求...')
+      return await pendingRequests.get(cacheKey)
+    }
   }
-  
-  // 发起新请求
-  const requestPromise = callDeepSeek(messages, options)
+
+  // 全局并发控制：满载且队列已满时快速 429，不进入模型调用
+  const permit = await aiSemaphore.tryAcquire()
+  if (!permit.ok) {
+    const err = new Error('AI 服务当前排队已满，请稍后重试')
+    err.status = 429
+    throw err
+  }
+
+  const run = callDeepSeek(messages, options)
+
+  // 仅对可缓存请求登记去重
+  if (sensitive) {
+    try {
+      return await run
+    } finally {
+      permit.release()
+    }
+  }
+
+  const requestPromise = run
     .then(response => {
-      // 缓存成功响应
       setCacheResponse(messages, response)
-      pendingRequests.delete(cacheKey)
       return response
     })
-    .catch(err => {
+    .finally(() => {
       pendingRequests.delete(cacheKey)
-      throw err
+      permit.release()
     })
-  
+
   pendingRequests.set(cacheKey, requestPromise)
   return await requestPromise
 }
@@ -209,7 +255,7 @@ async function callDeepSeek(messages, options = {}) {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${apiKey}`,
           },
-          timeout: 300000, // 5分钟超时（最大化）
+          timeout: LIMITS.upstreamTimeoutMs, // ST-SEC-003：从 300s 收紧（默认 120s，可用 AI_UPSTREAM_TIMEOUT_MS 覆盖）
         }
       )
 
@@ -831,6 +877,11 @@ router.post('/ai/wrong-answer', async (req, res) => {
   }
   if (!subject || !subject.trim()) {
     return res.status(400).json({ error: '请选择科目' })
+  }
+  // ST-SEC-003：图片张数 / MIME 白名单 / 单张与批次解码大小硬上限
+  const imageCheck = validateImages(images)
+  if (!imageCheck.ok) {
+    return res.status(imageCheck.status).json({ error: imageCheck.message, code: imageCheck.code })
   }
 
   try {
