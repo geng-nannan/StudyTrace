@@ -47,7 +47,7 @@ describe('Settings 页面', () => {
     mockData = {
       userProfile: { name: 'Test', grade: '高一', subject: '数学', motto: '' },
       setUserProfile: vi.fn(),
-      aiConfig: { apiKey: '', model: 'deepseek-chat', baseUrl: '' },
+      aiConfig: { model: 'deepseek-chat', baseUrl: '' },
       setAiConfig: vi.fn(),
       theme: 'light',
       setTheme: vi.fn(),

@@ -3,8 +3,8 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { create } from 'zustand'
-import { createAiSlice } from '../../store/slices/aiSlice.js'
-import { loadDataSync } from '../../utils/storage.js'
+import { createAiSlice, sanitizeAiConfig, sanitizeBaseUrl } from '../../store/slices/aiSlice.js'
+import { loadDataSync, saveDataSync } from '../../utils/storage.js'
 
 vi.mock('../../utils/storage.js', () => ({
   loadDataSync: vi.fn((key) => null),
@@ -33,15 +33,19 @@ describe('createAiSlice', () => {
     const state = useStore.getState()
     expect(state.aiConfig.model).toBe('deepseek-chat')
     expect(state.aiConfig.baseUrl).toBe('/api')
+    expect(state.aiConfig.apiKey).toBeUndefined()
     expect(state.isGenerating).toBe(false)
     expect(state.lastError).toBeNull()
     expect(state.aiAssistantEnabled).toBe(true)
   })
 
-  it('should update AI config partially', () => {
-    useStore.getState().setAiConfig({ apiKey: 'test-key-123' })
-    expect(useStore.getState().aiConfig.apiKey).toBe('test-key-123')
-    expect(useStore.getState().aiConfig.model).toBe('deepseek-chat')
+  it('should update AI config partially and never persist apiKey (ST-SEC-005)', () => {
+    useStore.getState().setAiConfig({ apiKey: 'test-key-123', model: 'custom-model' })
+    const state = useStore.getState()
+    expect(state.aiConfig.apiKey).toBeUndefined()
+    expect(state.aiConfig.model).toBe('custom-model')
+    const persisted = vi.mocked(saveDataSync).mock.calls.at(-1)[1]
+    expect(persisted.apiKey).toBeUndefined()
   })
 
   it('should set isGenerating flag', () => {
@@ -65,9 +69,33 @@ describe('createAiSlice', () => {
     expect(useStore.getState().aiAssistantEnabled).toBe(true)
   })
 
-  it('loadAiConfigFromDB should load config from localStorage', () => {
+  it('loadAiConfigFromDB strips legacy apiKey and cleans storage (ST-SEC-005)', () => {
     vi.mocked(loadDataSync).mockReturnValueOnce({ apiKey: 'loaded-key', model: 'custom-model', baseUrl: 'http://custom' })
     useStore.getState().loadAiConfigFromDB()
-    expect(useStore.getState().aiConfig.apiKey).toBe('loaded-key')
+    const state = useStore.getState()
+    expect(state.aiConfig.apiKey).toBeUndefined()
+    expect(state.aiConfig.model).toBe('custom-model')
+    // 不受控的绝对地址必须回退同源 /api，且清洗结果被回写以清除旧 Key
+    expect(state.aiConfig.baseUrl).toBe('/api')
+    expect(vi.mocked(saveDataSync).mock.calls.at(-1)[1].apiKey).toBeUndefined()
+  })
+
+  describe('sanitizeBaseUrl / sanitizeAiConfig (ST-SEC-005)', () => {
+    it('keeps same-origin relative paths', () => {
+      expect(sanitizeBaseUrl('/api')).toBe('/api')
+      expect(sanitizeBaseUrl('')).toBe('/api')
+    })
+
+    it('rejects absolute URLs outside the allowlist', () => {
+      expect(sanitizeBaseUrl('https://evil.example.com/api')).toBe('/api')
+      expect(sanitizeBaseUrl('not a url')).toBe('/api')
+    })
+
+    it('strips apiKey from any config shape', () => {
+      const cleaned = sanitizeAiConfig({ apiKey: 'sk-xxx', model: 'm', baseUrl: '/api', extra: 1 })
+      expect(cleaned.apiKey).toBeUndefined()
+      expect(cleaned.model).toBe('m')
+      expect(cleaned.extra).toBe(1)
+    })
   })
 })
