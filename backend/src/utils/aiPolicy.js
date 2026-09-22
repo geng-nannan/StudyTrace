@@ -1,8 +1,11 @@
 /**
  * aiPolicy — 集中式 AI 请求参数策略
  *
- * normalizeRequestOptions 返回 { max_tokens, temperature }，
+ * normalizeRequestOptions 返回 { max_tokens, temperature, thinking }，
  * callDeepSeek 内部据此截断，防止调用方绕过。
+ *
+ * thinking（ST-PLAN-20260922 D1）：结构化 JSON 输出端点关闭思考
+ * （{ thinking: { type: 'disabled' } }），自由文本生成端点保留服务端默认。
  */
 
 const AI_POLICY = {
@@ -10,13 +13,13 @@ const AI_POLICY = {
   'weekly-insight': { maxTokens: 800,  temperature: 0.3, description: '周报洞察' },
   assistant:        { maxTokens: 2048, temperature: 0.7, description: 'AI 助手短解释' },
   quiz:             { maxTokens: 4096, temperature: 0.7, description: '随堂提问' },
-  'feynman-review': { maxTokens: 4000, temperature: 0.5, description: '费曼评分' },
-  'grade-exam':     { maxTokens: 4000, temperature: 0.3, description: '试卷批改' },
-  flashcards:       { maxTokens: 6000, temperature: 0.5, description: '闪卡生成' },
-  mindmap:          { maxTokens: 6000, temperature: 0.3, description: '思维导图' },
-  'wrong-answer':   { maxTokens: 8000, temperature: 0.1, description: '错题 OCR' },
-  'generate-graph': { maxTokens: 12000, temperature: 0.3, description: '图谱生成' },
-  'generate-exam':  { maxTokens: 12000, temperature: 0.3, description: '试卷生成' },
+  'feynman-review': { maxTokens: 4000, temperature: 0.5, description: '费曼评分', thinking: 'disabled' },
+  'grade-exam':     { maxTokens: 4000, temperature: 0.3, description: '试卷批改', thinking: 'disabled' },
+  flashcards:       { maxTokens: 6000, temperature: 0.5, description: '闪卡生成', thinking: 'disabled' },
+  mindmap:          { maxTokens: 6000, temperature: 0.3, description: '思维导图', thinking: 'disabled' },
+  'wrong-answer':   { maxTokens: 8000, temperature: 0.1, description: '错题 OCR', thinking: 'disabled' },
+  'generate-graph': { maxTokens: 12000, temperature: 0.3, description: '图谱生成', thinking: 'disabled' },
+  'generate-exam':  { maxTokens: 12000, temperature: 0.3, description: '试卷生成', thinking: 'disabled' },
   default:          { maxTokens: 4096, temperature: 0.7, description: '默认通用' },
 }
 
@@ -29,9 +32,10 @@ function setAiParallelMode(enabled) { aiParallelMode = !!enabled }
 function isAiParallelMode() { return aiParallelMode }
 
 /**
- * 返回 { max_tokens, temperature }。
+ * 返回 { max_tokens, temperature, thinking }。
  * 兼容 maxTokens 和 max_tokens 两种参数名。
  * 无论调用方传入多少，max_tokens 不得超过 MAX_TOKENS_ANY。
+ * thinking 仅在策略显式声明（或调用方覆盖）时出现，否则为 undefined（随服务端默认）。
  */
 function normalizeRequestOptions(endpoint, overrides = {}) {
   const policy = AI_POLICY[endpoint] || AI_POLICY.default
@@ -43,6 +47,7 @@ function normalizeRequestOptions(endpoint, overrides = {}) {
   return {
     max_tokens,
     temperature: overrides.temperature ?? policy.temperature,
+    thinking: overrides.thinking ?? policy.thinking,
   }
 }
 

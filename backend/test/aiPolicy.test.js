@@ -132,3 +132,28 @@ describe('aiParallelMode', () => {
     assert.equal(isAiParallelMode(), false)
   })
 })
+
+describe('thinking 策略（ST-PLAN-20260922 D1）', () => {
+  // 结构化 JSON 输出：关闭 thinking（省 reasoning token、降延迟）
+  const THINKING_DISABLED = ['wrong-answer', 'grade-exam', 'generate-exam', 'flashcards', 'generate-graph', 'mindmap', 'feynman-review']
+  // 自由文本生成：保留服务端默认（不显式传参）
+  const THINKING_DEFAULT = ['quiz', 'weekly-insight']
+
+  it('结构化输出端点关闭 thinking', () => {
+    for (const key of THINKING_DISABLED) {
+      assert.equal(normalizeRequestOptions(key).thinking, 'disabled', `${key} 应关闭 thinking`)
+    }
+  })
+
+  it('自由文本生成端点不显式设置 thinking', () => {
+    for (const key of THINKING_DEFAULT) {
+      assert.equal(normalizeRequestOptions(key).thinking, undefined, `${key} 不应携带 thinking`)
+    }
+  })
+
+  it('thinking 可被调用方覆盖', () => {
+    assert.equal(normalizeRequestOptions('flashcards', { thinking: 'disabled' }).thinking, 'disabled')
+    assert.equal(normalizeRequestOptions('quiz', { thinking: 'disabled' }).thinking, 'disabled')
+    assert.equal(normalizeRequestOptions('quiz', { thinking: 'enabled' }).thinking, 'enabled')
+  })
+})
