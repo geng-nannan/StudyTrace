@@ -1,5 +1,16 @@
 # 变更日志
 
+## 2026-09-22 — AI 模型统一至 DeepSeek V4.1 Flash（文本 + 视觉）
+
+[ST-PLAN-20260922] 本机实测：服务端现仅支持 `deepseek-flash` 与 `deepseek-v4-pro`，旧视觉模型 `deepseek-vl2` 已返回 400 —— 迁移前错题识别链路实际不可用。
+
+- **模型名统一**：`DEEPSEEK_MODEL=deepseek-flash`（V4.1 Flash 原生多模态）；`backend/.env` 与 `.env.example` 删除独立 `DEEPSEEK_VISION_MODEL` 配置，退役名 `deepseek-v4-flash` 从代码 fallback 中清除
+- **视觉链路**：`/ai/wrong-answer` 移除 `deepseek-vl2` 显式覆盖，随全局模型走；图片仍以 OpenAI `image_url` data URL 格式提交
+- **thinking 策略**：7 个结构化 JSON 端点（错题识别/试卷批改/试卷生成/闪卡/图谱/思维导图/费曼评分）显式关闭思考，`/ai/quiz`、`/ai/weekly-insight` 保留服务端默认；同 body 实测关闭后耗时降至 1/1.8~1/5.7、响应无 reasoning 内容
+- **可观测性**：`/api/ai/health?probe=1`（管理员测试连接）向上游取一次 `servedModel` 并缓存 10 分钟，用于发现服务端路由漂移；常规探活仍零上游调用
+- **回归**：后端 88/88、前端 692/692、生产构建通过；真实试卷图端到端识别通过（题数与图中一致、无误配答案）
+- **已知阻塞项（待决策）**：`aiLimits.scanPayload` 的单字段 64KB 上限同样作用于 `images[]`，导致任何 >48KB 的真实照片在调用上游前被 413 拦截（与本次迁移无关的既有缺陷）；详见 `deliverables/AI模型统一验收报告-2026-09-22.md`
+
 ## 2026-08-28 — 缺口修复批次
 
 经两轮 AI 交叉审查（缺口筛查 + 逐条核验）后集中修复：
