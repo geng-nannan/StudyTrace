@@ -2,7 +2,7 @@ const axios = require('axios')
 require('dotenv').config()
 
 const DEEPSEEK_API_URL = process.env.DEEPSEEK_API_URL || 'https://api.deepseek.com'
-const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash'
+const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-flash'
 const { normalizeRequestOptions, isAiParallelMode, parallelBranchBudget } = require('../utils/aiPolicy.js')
 const { LIMITS, hashRequest, AiSemaphore, validateImages } = require('../utils/aiLimits.js')
 const { clientSafeMessage } = require('../utils/errorResponse.js')
@@ -237,6 +237,8 @@ async function callDeepSeek(messages, options = {}) {
   const policy = normalizeRequestOptions('default', options)
   const temperature = options.temperature ?? policy.temperature
   const max_tokens = policy.max_tokens
+  // thinking 策略来自端点策略（经 normalizeRequestOptions 透传），未声明则随服务端默认
+  const thinking = policy.thinking
   const maxRetries = options.maxRetries || API_KEYS.length
   const model = options.model
   const requestModel = model || DEEPSEEK_MODEL
@@ -250,7 +252,13 @@ async function callDeepSeek(messages, options = {}) {
 
       const response = await axios.post(
         `${DEEPSEEK_API_URL}/chat/completions`,
-        { model: requestModel, messages, temperature, max_tokens },
+        {
+          model: requestModel,
+          messages,
+          temperature,
+          max_tokens,
+          ...(thinking ? { thinking: { type: thinking } } : {}),
+        },
         {
           headers: {
             'Content-Type': 'application/json',
@@ -960,7 +968,6 @@ router.post('/ai/wrong-answer', async (req, res) => {
     console.log(`[/ai/wrong-answer] 开始识别：${images.length} 张图片，科目：${subject}`)
     const content = await callDeepSeekWithDedupe(messages, {
       ...normalizeRequestOptions("wrong-answer"),
-      model: process.env.DEEPSEEK_VISION_MODEL || 'deepseek-vl2',
     })
 
     // 解析 JSON 响应
@@ -1212,6 +1219,39 @@ router.post('/ai/grade-exam', async (req, res) => {
 // ==================== 健康检查：本地探活（ST-SEC-002/004） ====================
 // 不再向 DeepSeek 发真实请求；上游连通性由 Key 配置与业务调用时自证。
 // 真实上游探测仅限管理员在受控环境手动执行。
+// servedModel 探测（ST-PLAN-20260922 Step 2.3）：仅显式 ?probe=1（管理员测试连接）触发，
+// 结果缓存 10 分钟，用于发现服务端模型路由漂移；常规探活路径零上游调用。
+const SERVED_MODEL_TTL = 10 * 60 * 1000
+let servedModelCache = { value: null, at: 0 }
+
+async function probeServedModel() {
+  if (servedModelCache.value && Date.now() - servedModelCache.at < SERVED_MODEL_TTL) {
+    return { servedModel: servedModelCache.value, cached: true }
+  }
+  let slot = null
+  try {
+    slot = await keyPool.acquire(15000)
+    const response = await axios.post(
+      `${DEEPSEEK_API_URL}/chat/completions`,
+      { model: DEEPSEEK_MODEL, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1 },
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${slot.key}`,
+        },
+        timeout: 20000,
+      }
+    )
+    const served = response.data?.model || null
+    if (served) servedModelCache = { value: served, at: Date.now() }
+    keyPool.release(slot, true)
+    slot = null
+    return { servedModel: served, cached: false }
+  } finally {
+    if (slot) keyPool.release(slot, false)
+  }
+}
+
 router.get('/ai/health', async (req, res) => {
   const keysConfigured = keyPool.total
   if (keysConfigured === 0) {
@@ -1223,13 +1263,30 @@ router.get('/ai/health', async (req, res) => {
       keysConfigured: 0,
     })
   }
-  res.json({
+
+  const payload = {
     success: true,
     status: 'ok',
     message: '后端服务正常（本地探活，未调用上游）',
     keysConfigured,
     model: DEEPSEEK_MODEL,
-  })
+  }
+
+  if (req.query.probe === '1') {
+    try {
+      const probe = await probeServedModel()
+      payload.servedModel = probe.servedModel
+      payload.servedModelCached = probe.cached
+      payload.message = '后端服务正常（已探测上游 servedModel）'
+    } catch (err) {
+      console.error('[/ai/health] 上游探测失败:', err.message)
+      payload.servedModel = null
+      payload.servedModelCached = false
+      payload.message = '后端服务正常，但上游探测失败'
+    }
+  }
+
+  res.json(payload)
 })
 
 // ==================== Phase 4: AI 周报元认知洞察 ====================

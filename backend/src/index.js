@@ -264,7 +264,7 @@ function onListen() {
     console.log('[Diagnostic] KEY3 已加载:', key3Valid ? '是' : '否（占位符或未配置）')
     const key4Valid = process.env.DEEPSEEK_API_KEY_4 && process.env.DEEPSEEK_API_KEY_4 !== 'sk-your-key-4'
     console.log('[Diagnostic] KEY4 已加载:', key4Valid ? '是' : '否（占位符或未配置）')
-    console.log('[Diagnostic] 模型:', process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash')
+    console.log('[Diagnostic] 模型:', process.env.DEEPSEEK_MODEL || 'deepseek-flash')
     console.log('[Diagnostic] API 地址:', process.env.DEEPSEEK_API_URL || 'https://api.deepseek.com')
   }, 2000)
 }
