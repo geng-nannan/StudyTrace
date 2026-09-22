@@ -202,6 +202,11 @@ router.put('/:id', (req, res) => {
     return res.status(404).json({ success: false, error: '笔记不存在' })
   }
 
+  // 与 GET/DELETE 一致：拒绝符号链接，不读取链接目标也不把链接覆盖成普通文件
+  if (checkFileSafety(safe.filepath).isSymlink) {
+    return res.status(400).json({ success: false, error: '不允许访问符号链接' })
+  }
+
   const { title, content, tags, knowledgePointIds, subject } = req.body
   // 读取原有 frontmatter 保留 createdAt
   let existingFm = {}
