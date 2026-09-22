@@ -160,9 +160,12 @@ const adaptiveLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 })
-app.use('/api/adaptive-path', adaptiveLimiter)
-app.use('/api/adaptive-difficulty', adaptiveLimiter)
-app.use('/api/bkt', adaptiveLimiter)
+// 认证与限流与其他受保护路由一致：认证在前，未认证请求不消耗限流配额
+app.use('/api/adaptive-path', requireAuth, adaptiveLimiter)
+app.use('/api/adaptive-difficulty', requireAuth, adaptiveLimiter)
+app.use('/api/bkt', requireAuth, adaptiveLimiter)
+app.use('/api/flow-sessions', requireAuth)
+app.use('/api/energy-profile', requireAuth)
 // 注意：adaptive.js 中的 zpd / bkt/update / flow-sessions / energy-profile 端点
 // 当前前端未调用（前端仅使用 /api/adaptive-difficulty/adjust 与本地 IndexedDB），
 // 端点暂时保留以兼容潜在的外部消费者，清理前需另行确认。
@@ -226,7 +229,9 @@ app.use((err, req, res, _next) => {
 })
 
 // ==================== 启动服务器 ====================
-const server = app.listen(PORT, HOST, () => {
+// 直接运行（node src/index.js / npm start）时才监听端口；
+// 被测试 require 时只导出 app，不绑定端口。
+function onListen() {
   console.log(`✅ StudyTrace 后端服务已启动`)
   console.log(`   - 地址：${HOST}:${PORT}`)
   console.log(`   - 端口：${PORT}`)
@@ -262,11 +267,17 @@ const server = app.listen(PORT, HOST, () => {
     console.log('[Diagnostic] 模型:', process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash')
     console.log('[Diagnostic] API 地址:', process.env.DEEPSEEK_API_URL || 'https://api.deepseek.com')
   }, 2000)
-})
+}
+
+const server = require.main === module ? app.listen(PORT, HOST, onListen) : null
 
 // ==================== 优雅关闭 ====================
 const gracefulShutdown = (signal) => {
   console.log(`\n收到 ${signal}，开始优雅关闭...`)
+
+  if (!server) {
+    process.exit(0)
+  }
 
   server.close(() => {
     console.log('✅ HTTP 服务器已关闭')

@@ -24,6 +24,7 @@ vi.mock('../../db/db.js', () => ({
   db: {
     flashcards: { put: vi.fn(() => Promise.resolve()), update: vi.fn(() => Promise.resolve()), delete: vi.fn(() => Promise.resolve()) },
     reviewLogs: { put: vi.fn(() => Promise.resolve()) },
+    difficultyConfig: { put: vi.fn(() => Promise.resolve()) },
   },
 }))
 
@@ -124,5 +125,36 @@ describe('createFlashcardSlice', () => {
     useStore.getState().updateFlashcard(card.id, { nextReviewDate: new Date(Date.now() - 100000).toISOString() })
     const due = useStore.getState().getDueFlashcards()
     expect(due.length).toBeGreaterThanOrEqual(1)
+  })
+})
+
+describe('adjustSmartDifficulty（后端端点已纳入统一认证）', () => {
+  let useStore
+
+  beforeEach(() => {
+    useStore = createTestStore()
+    vi.clearAllMocks()
+    localStorage.clear()
+  })
+
+  it('请求 /api/adaptive-difficulty/adjust 时携带配对令牌', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ code: 0, data: { adjustedDifficulty: 4 } }),
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    localStorage.setItem('studytrace_pairing_token', 'pair-token-abc')
+    useStore.setState({
+      reviewLog: [{ cardId: 'c1', result: 'good', timestamp: new Date().toISOString() }],
+    })
+
+    const adjusted = await useStore.getState().adjustSmartDifficulty('c1', 3)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, options] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/adaptive-difficulty/adjust')
+    expect(options.headers.Authorization).toBe('Bearer pair-token-abc')
+    expect(adjusted).toBe(4)
+    vi.unstubAllGlobals()
   })
 })

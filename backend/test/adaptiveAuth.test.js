@@ -1,0 +1,66 @@
+/**
+ * adaptiveAuth — 自适应引擎端点必须与 AI/笔记/配置路由同等受认证保护
+ * （测评残余项：/api/adaptive-* 未挂 requireAuth）
+ */
+const test = require('node:test')
+const assert = require('node:assert/strict')
+
+const { loadOrCreateLocalToken } = require('../src/middleware/auth.js')
+
+const ADAPTIVE_ENDPOINTS = [
+  { method: 'POST', path: '/api/adaptive-path/zpd' },
+  { method: 'POST', path: '/api/adaptive-difficulty/adjust' },
+  { method: 'POST', path: '/api/bkt/update' },
+  { method: 'POST', path: '/api/flow-sessions' },
+  { method: 'GET', path: '/api/flow-sessions' },
+  { method: 'GET', path: '/api/energy-profile' },
+]
+
+/** 启动真实 app（随机端口），结束后关闭 */
+async function withServer(fn) {
+  const app = require('../src/index.js')
+  const server = app.listen(0, '127.0.0.1')
+  await new Promise((resolve) => server.once('listening', resolve))
+  try {
+    await fn(`http://127.0.0.1:${server.address().port}`)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+  }
+}
+
+test('adaptive 端点未携带凭证一律 401 AUTH_REQUIRED', async () => {
+  await withServer(async (base) => {
+    for (const ep of ADAPTIVE_ENDPOINTS) {
+      const res = await fetch(base + ep.path, {
+        method: ep.method,
+        headers: { 'Content-Type': 'application/json' },
+        ...(ep.method === 'POST' ? { body: '{}' } : {}),
+      })
+      const body = await res.json().catch(() => ({}))
+      assert.equal(res.status, 401, `${ep.method} ${ep.path} 应返回 401，实际 ${res.status}`)
+      assert.equal(body.code, 'AUTH_REQUIRED', `${ep.method} ${ep.path} 应返回 AUTH_REQUIRED`)
+    }
+  })
+})
+
+test('携带本地配对令牌的 adjust 请求可正常进入业务处理', async () => {
+  await withServer(async (base) => {
+    const token = loadOrCreateLocalToken()
+    const res = await fetch(base + '/api/adaptive-difficulty/adjust', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        nodeId: 'node-1',
+        currentDifficulty: 3,
+        recentAccuracy: [1, 1, 0],
+        targetBand: [0.7, 0.85],
+      }),
+    })
+    assert.equal(res.status, 200)
+    const body = await res.json()
+    assert.equal(body.code, 0)
+  })
+})

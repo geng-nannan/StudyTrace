@@ -633,9 +633,11 @@ export const createFlashcardSlice = (set, get) => ({
     if (recentAccuracy.length === 0) return currentDifficulty
 
     try {
+      // 后端该端点已纳入统一认证，需携带配对令牌 / 云模式 JWT
+      const { buildAuthHeaders } = await import('../../services/apiClient.js')
       const response = await fetch('/api/adaptive-difficulty/adjust', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await buildAuthHeaders()) },
         body: JSON.stringify({
           nodeId: cardId,
           currentDifficulty,
