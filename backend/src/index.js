@@ -78,9 +78,13 @@ app.use((req, _res, next) => {
 })
 
 // ==================== 解析请求体（ST-SEC-003 收紧上限）====================
-// 默认 2MB；仅错题识别（多模态图片）放宽到 12MB。移除未使用的 urlencoded 解析。
+// 默认 2MB；仅错题识别（多模态图片）放宽到 20MB。移除未使用的 urlencoded 解析。
+// 20MB 是「请求体（base64）」上限：base64 膨胀 4/3，20MB 请求体 ≈ 15MB 解码后字节，
+// 高于 validateImages 的批次上限 12MB——让 validateImages 成为图片的有效裁决层，
+// 否则合法大图会被 body parser 以笼统的「请求内容过大」拒掉。
+// 图片本身的张数/单张 4MB/批次 12MB 上限一个都未放宽。
 const jsonDefault = express.json({ limit: '2mb' })
-const jsonLarge = express.json({ limit: '12mb' })
+const jsonLarge = express.json({ limit: '20mb' })
 app.use((req, res, next) => {
   if (req.method === 'POST' && req.path === '/api/ai/wrong-answer') {
     return jsonLarge(req, res, next)
@@ -115,16 +119,27 @@ app.use('/', require('./routes/health.js'))
 // 云模式校验 Supabase JWT；本地模式使用 backend/.auth-token 配对令牌。
 // 认证必须发生在业务处理与上游 Key 调用之前。
 const { createAuthMiddleware } = require('./middleware/auth.js')
-const { scanPayload, validateImages } = require('./utils/aiLimits.js')
+const { scanPayload, validateImages, LIMITS } = require('./utils/aiLimits.js')
 const requireAuth = createAuthMiddleware()
 
 // ST-SEC-003：AI 输入守卫——字段长度/数组长度/总大小硬上限，图片附加校验
+//
+// 错题识别（唯一多模态端点）的图片单独处理，三层必须自洽：
+//   1. body parser —— jsonLarge 20MB（图片请求体上限）
+//   2. scanPayload —— body 上限与之对齐，并豁免 images 的 64KB 字段上限
+//   3. validateImages —— 图片的真实防线：≤5 张、PNG/JPG/WebP、单张 4MB、批次 12MB
+// 注意：aiInputGuard 挂载在 '/api/ai'，Express 已剥离挂载前缀，
+// 因此这里的 req.path 是 '/wrong-answer'（不是 '/ai/wrong-answer'）。
 function aiInputGuard(req, res, next) {
-  const check = scanPayload(req.body)
+  const isWrongAnswer = req.path === '/wrong-answer'
+  const check = scanPayload(
+    req.body,
+    isWrongAnswer ? { maxBytes: LIMITS.maxTotalJsonBytesLarge, exemptKeys: ['images'] } : {}
+  )
   if (!check.ok) {
     return res.status(check.status).json({ error: check.message, code: check.code })
   }
-  if (req.path === '/ai/wrong-answer' && req.body && Array.isArray(req.body.images)) {
+  if (isWrongAnswer && req.body && Array.isArray(req.body.images)) {
     const imageCheck = validateImages(req.body.images)
     if (!imageCheck.ok) {
       return res.status(imageCheck.status).json({ error: imageCheck.message, code: imageCheck.code })

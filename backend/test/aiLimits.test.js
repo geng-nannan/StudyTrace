@@ -57,6 +57,48 @@ test('scanPayload rejects overly deep nesting', () => {
   assert.equal(result.status, 413)
 })
 
+test('scanPayload exemptKeys 跳过指定键的 64KB 字段检查，其他端点保护不回退', () => {
+  // 70KB 的合法 data URL：远超 64KB 字段上限，但远低于 4MB 图片上限
+  const body = { subject: '数学', images: [`data:image/png;base64,${'A'.repeat(70 * 1024)}`] }
+
+  const withoutExempt = scanPayload(body)
+  assert.equal(withoutExempt.ok, false)
+  assert.equal(withoutExempt.status, 413)
+  assert.equal(withoutExempt.code, 'PAYLOAD_TOO_LARGE')
+
+  assert.deepEqual(scanPayload(body, { exemptKeys: ['images'] }), { ok: true })
+})
+
+test('scanPayload exemptKeys 只豁免列出的键，其他字段仍受 64KB 上限约束', () => {
+  const body = {
+    images: [`data:image/png;base64,${'A'.repeat(70 * 1024)}`],
+    note: 'x'.repeat(LIMITS.maxStringLength + 1),
+  }
+  const result = scanPayload(body, { exemptKeys: ['images'] })
+  assert.equal(result.ok, false)
+  assert.equal(result.status, 413)
+})
+
+test('scanPayload exemptKeys 不解除总字节上限（图片子树仍受 body 上限约束）', () => {
+  const result = scanPayload(
+    { images: [`data:image/png;base64,${'A'.repeat(3 * 1024 * 1024)}`] },
+    { exemptKeys: ['images'], maxBytes: LIMITS.maxTotalJsonBytes }
+  )
+  assert.equal(result.ok, false)
+  assert.equal(result.status, 413)
+  assert.equal(result.code, 'PAYLOAD_TOO_LARGE')
+})
+
+test('scanPayload 提高 maxBytes 后放行大图请求体（错题识别层间对齐）', () => {
+  const body = { images: [`data:image/png;base64,${'A'.repeat(3 * 1024 * 1024)}`] }
+
+  assert.equal(scanPayload(body).ok, false, '默认 2MB 上限对普通端点仍然生效')
+  assert.deepEqual(
+    scanPayload(body, { maxBytes: LIMITS.maxTotalJsonBytesLarge, exemptKeys: ['images'] }),
+    { ok: true }
+  )
+})
+
 function dataUrl(mime, decodedBytes) {
   const buf = Buffer.alloc(decodedBytes, 7)
   return `data:${mime};base64,${buf.toString('base64')}`

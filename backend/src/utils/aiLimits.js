@@ -14,8 +14,14 @@ const LIMITS = {
   maxStringLength: 64 * 1024,
   /** 单个数组字段上限 */
   maxArrayLength: 50,
-  /** 默认 JSON body 上限（与 index.js 的 parser 保持一致） */
+  /** 默认 JSON body 上限（与 index.js 的 jsonDefault parser 保持一致） */
   maxTotalJsonBytes: 2 * 1024 * 1024,
+  /**
+   * 错题识别专用 body 上限（与 index.js 的 jsonLarge parser 保持一致）
+   * 20MB base64 ≈ 15MB 解码后字节，高于 images 批次上限 12MB，
+   * 使 validateImages 成为图片的有效裁决层（错误信息对用户可读）。
+   */
+  maxTotalJsonBytesLarge: 20 * 1024 * 1024,
   images: {
     maxCount: 5,
     allowedMime: ['image/png', 'image/jpeg', 'image/webp'],
@@ -45,10 +51,18 @@ function hashRequest(obj) {
 }
 
 /**
- * 通用载荷扫描：字符串长度、数组长度、嵌套深度
+ * 通用载荷扫描：字符串长度、数组长度、嵌套深度、总字节数
+ *
+ * @param {object} body
+ * @param {object} [options]
+ * @param {number} [options.maxBytes] 总字节上限，默认与 jsonDefault parser 对齐（2MB）
+ * @param {string[]} [options.exemptKeys] 豁免键名：命中键的整棵子树跳过字段级检查
+ *   （64KB 字符串 / 数组长度 / 嵌套深度），仅入口处的总字节上限仍然生效。
+ *   仅供 /ai/wrong-answer 的 images 使用——base64 data URL 天然超过 64KB，
+ *   其真实防线是 validateImages（张数 / MIME / 单张 4MB / 批次 12MB）。
  * @returns {{ok: true} | {ok: false, status: number, code: string, message: string}}
  */
-function scanPayload(body, { maxBytes = LIMITS.maxTotalJsonBytes } = {}) {
+function scanPayload(body, { maxBytes = LIMITS.maxTotalJsonBytes, exemptKeys = [] } = {}) {
   let jsonBytes = 0
   try {
     jsonBytes = Buffer.byteLength(JSON.stringify(body) || '', 'utf8')
@@ -59,7 +73,8 @@ function scanPayload(body, { maxBytes = LIMITS.maxTotalJsonBytes } = {}) {
     return fail(413, 'PAYLOAD_TOO_LARGE', `请求体超过 ${Math.floor(maxBytes / 1024)}KB 上限，请缩减内容后重试`)
   }
 
-  const overflow = walk(body, 0)
+  const exempt = exemptKeys.length > 0 ? new Set(exemptKeys) : null
+  const overflow = walk(body, 0, exempt)
   if (overflow) {
     if (overflow.type === 'string') {
       return fail(413, 'PAYLOAD_TOO_LARGE', `字段内容超过 ${Math.floor(LIMITS.maxStringLength / 1024)}KB 上限，请缩减后重试`)
@@ -74,7 +89,7 @@ function scanPayload(body, { maxBytes = LIMITS.maxTotalJsonBytes } = {}) {
   return { ok: true }
 }
 
-function walk(node, depth) {
+function walk(node, depth, exemptKeys) {
   if (depth > MAX_DEPTH) return { type: 'depth' }
   if (typeof node === 'string') {
     return Buffer.byteLength(node, 'utf8') > LIMITS.maxStringLength ? { type: 'string' } : null
@@ -82,14 +97,16 @@ function walk(node, depth) {
   if (Array.isArray(node)) {
     if (node.length > LIMITS.maxArrayLength) return { type: 'array' }
     for (const item of node) {
-      const hit = walk(item, depth + 1)
+      const hit = walk(item, depth + 1, exemptKeys)
       if (hit) return hit
     }
     return null
   }
   if (node && typeof node === 'object') {
     for (const key of Object.keys(node)) {
-      const hit = walk(node[key], depth + 1)
+      // 豁免键：整棵子树不做字段级检查（总字节上限已在 scanPayload 入口把关）
+      if (exemptKeys && exemptKeys.has(key)) continue
+      const hit = walk(node[key], depth + 1, exemptKeys)
       if (hit) return hit
     }
   }
