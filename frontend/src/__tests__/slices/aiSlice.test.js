@@ -31,7 +31,8 @@ describe('createAiSlice', () => {
 
   it('should initialize with default AI config', () => {
     const state = useStore.getState()
-    expect(state.aiConfig.model).toBe('deepseek-chat')
+    // 死字段 model 已移除（ST-PLAN-20260923-PATCH P1-2）：模型由后端统一决定
+    expect(state.aiConfig.model).toBeUndefined()
     expect(state.aiConfig.baseUrl).toBe('/api')
     expect(state.aiConfig.apiKey).toBeUndefined()
     expect(state.isGenerating).toBe(false)

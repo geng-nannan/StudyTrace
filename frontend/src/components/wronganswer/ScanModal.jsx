@@ -153,7 +153,7 @@ export default function ScanModal({ open, onClose, onComplete }) {
         errorMsg = '图片识别请求被拒绝。可能原因：\n' +
           '• 图片过大或过多：请减少图片数量后重试\n' +
           '• 图片质量问题：请确保是清晰的试卷照片\n' +
-          '• 后端模型不支持：请确认 backend/.env 中 DEEPSEEK_VISION_MODEL 已配置'
+          '• 若以上均无问题，可能是 AI 服务暂时不可用，请稍后重试'
       }
       setScanningStatus({
         isScanning: false,

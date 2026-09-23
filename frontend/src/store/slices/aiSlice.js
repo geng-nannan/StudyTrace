@@ -12,7 +12,8 @@ import { env } from '../../config/env.js'
 
 const AI_CONFIG_KEY = 'smartstudy_ai_config'
 
-const DEFAULT_AI_CONFIG = { model: 'deepseek-chat', baseUrl: env.apiBase }
+// model 已不再是前端配置项（模型由后端 .env 的 DEEPSEEK_MODEL 统一决定）
+const DEFAULT_AI_CONFIG = { baseUrl: env.apiBase }
 
 /** baseUrl 收敛：空值/非法/不在 allowlist 的绝对地址一律回退同源 /api */
 export function sanitizeBaseUrl(raw) {
