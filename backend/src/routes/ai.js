@@ -937,10 +937,12 @@ router.post('/ai/wrong-answer', async (req, res) => {
 **解答题必须给出客观评分**（不得简单标记「待确认」，也不得只写评语不给分）：
 
 1. **提取满分 maxScore**：题干括注中的分值即满分（如「（4分）」→ 4）；无标注时按得分点数量推算，默认 4 分
-2. **拆解得分点（分值分配有固定规则，不得随意）**：
-   - 得分点必须**直接对应参考答案的结构**：参考答案用「①…②…③…」分点时，一点对应一条；没有分点时按语义分句拆解，**优先选择能整除 maxScore 的点数**（如 4 分 → 4 点或 2 点）
-   - **分值分配**：各点**均分** maxScore；不能整除时余数加在最前面的点（例：4 分 3 点 → 1.5 / 1.5 / 1）
-   - **同一次识别中所有题目使用同一拆解标准**；不得自行发挥、不得按学生答案反推要点
+2. **拆解得分点（数量由满分决定，严禁变动）**：
+   - **得分点数量固定规则**：题干满分 ≤4 分时，**得分点数 = 满分**（4 分题 → 4 点，3 分题 → 3 点，2 分题 → 2 点）；满分 >4 分时统一拆 4 点
+   - **每点分值** = 满分 ÷ 得分点数；不能整除时余数加在最后一点（例：4 分 3 点 → 1/1/2）
+   - 每点写成**一句独立的要点描述**；**严禁把多个要点合并成一点，也严禁把一点拆成多点**
+   - 得分点内容取自该题标准答案的要点；先在心里确定标准答案有哪几个要点，再按上述固定数量对应；要点不足时按语义细分，**不得因此减少点数**
+   - **同一次识别中所有题目使用同一拆解标准**；不得按学生答案反推要点
 3. **逐点判定**（hit 字段，逐点独立判断）：
    - 判定每一分点时，先在心里复述该得分点要求什么，再回到学生答案里找对应表述；找不到明确对应时才判 partial 或 miss——**不要凭对整段答案的整体印象给分**
    - hit：学生答案的**大意**覆盖了该要点即算命中（允许同义表述、不必逐字），并引用最能代表该要点的学生原句作为 evidence
@@ -1052,9 +1054,16 @@ router.post('/ai/wrong-answer', async (req, res) => {
       let parsedDiag = null
       try { parsedDiag = m ? JSON.parse(m[0]) : null } catch { parsedDiag = null }
       const diagQs = (parsedDiag && parsedDiag.questions) || []
-      console.log(`[/ai/wrong-answer][DIAG] 长度=${content.length} 含score=${content.includes('"score"')} 含scorePoints=${content.includes('scorePoints')} JSON可解析=${!!parsedDiag} 题数=${diagQs.length}`)
+      console.log(`[/ai/wrong-answer][DIAG] 长度=${content.length} JSON可解析=${!!parsedDiag} 题数=${diagQs.length}`)
       diagQs.forEach((q, i) => {
-        console.log(`[/ai/wrong-answer][DIAG]   第${i + 1}题 type=${q.questionType} score=${q.score} maxScore=${q.maxScore} 答案长度=${String(q.studentAnswer || '').length} 得分点=${Array.isArray(q.scorePoints) ? q.scorePoints.length : 'n/a'}`)
+        const raw = q.scorePoints
+        const norm = normalizeGrading({ ...q, questionType: q.questionType || 'choice' })
+        const rawDesc = Array.isArray(raw)
+          ? `数组(${raw.length})${raw[0] ? ' keys=' + Object.keys(raw[0]).join(',') : ''}`
+          : String(raw)
+        console.log(`[/ai/wrong-answer][DIAG]   第${i + 1}题 type=${q.questionType} 原始score=${q.score} 原始max=${q.maxScore} 答案长度=${String(q.studentAnswer || '').length}`)
+        console.log(`[/ai/wrong-answer][DIAG]      原始 scorePoints: ${rawDesc}`)
+        console.log(`[/ai/wrong-answer][DIAG]      归一化后: 得分点=${norm.scorePoints.length} score=${norm.score} verdict=${norm.verdict}`)
       })
     }
 
@@ -1081,13 +1090,12 @@ router.post('/ai/wrong-answer', async (req, res) => {
       })
     }
 
-    // 校验并补全每道题
+    // 校验并补全每道题（抽成函数，以便评分失败时重试复用）
     const batchId = 'batch_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
-    const questions = parsed.questions.map((q, idx) => {
+    const buildQuestions = (parsedObj) => (parsedObj.questions || []).map((q, idx) => {
       const questionType = q.questionType || 'choice'
-      const isEssay = questionType === 'essay'
       // 客观评分归一化（实现见 utils/grading.js，含单元测试）
-      const { isCorrect, score, maxScore, scoreRate, verdict, scorePoints } =
+      const { isCorrect, score, maxScore, scoreRate, verdict, scorePoints, gradingFailed } =
         normalizeGrading({ ...q, questionType })
 
       return {
@@ -1102,9 +1110,11 @@ router.post('/ai/wrong-answer', async (req, res) => {
         isCorrect,
         score,
         maxScore,
-        scoreRate: Math.round(scoreRate * 100) / 100,
+        scoreRate,
         verdict,
         scorePoints,
+        // true = 模型未给出评分（既无得分点也无分数）→ 前端显示「评分未完成」，不可记 0 分
+        gradingFailed,
         explanation: q.explanation || '',
         tags: Array.isArray(q.tags) ? q.tags.slice(0, 5) : [],
         confidence: typeof q.confidence === 'number' ? q.confidence : 0.5,
@@ -1113,11 +1123,36 @@ router.post('/ai/wrong-answer', async (req, res) => {
       }
     })
 
+    let questions = buildQuestions(parsed)
+
+    // 解答题评分缺失时重试一次（实测模型偶发漏输出 scorePoints；重试可挽回绝大多数情况）
+    const failedGrading = questions.filter(q => q.gradingFailed).length
+    if (failedGrading > 0) {
+      console.warn(`[/ai/wrong-answer] ${failedGrading} 道解答题未给出评分，重试一次…`)
+      try {
+        const retryContent = await callDeepSeek(messages, normalizeRequestOptions('wrong-answer'))
+        const retryMatch = retryContent.match(/\{[\s\S]*\}/)
+        if (retryMatch) {
+          const retryQuestions = buildQuestions(JSON.parse(retryMatch[0]))
+          const retryFailed = retryQuestions.filter(q => q.gradingFailed).length
+          if (retryFailed < failedGrading) {
+            questions = retryQuestions
+            console.log(`[/ai/wrong-answer] 重试成功：评分缺失由 ${failedGrading} 降至 ${retryFailed}`)
+          } else {
+            console.warn('[/ai/wrong-answer] 重试未改善，保留首次结果')
+          }
+        }
+      } catch (retryErr) {
+        console.warn('[/ai/wrong-answer] 重试失败，保留首次结果：', retryErr.message)
+      }
+    }
+
     const correctCount = questions.filter(q => q.isCorrect).length
     const partialCount = questions.filter(q => q.verdict === 'partial').length
+    const gradingFailedCount = questions.filter(q => q.gradingFailed).length
     const wrongCount = questions.length - correctCount
 
-    console.log(`[/ai/wrong-answer] 识别完成：${questions.length} 题，正确 ${correctCount}，部分掌握 ${partialCount}，错误 ${wrongCount}`)
+    console.log(`[/ai/wrong-answer] 识别完成：${questions.length} 题，正确 ${correctCount}，部分掌握 ${partialCount}，错误 ${wrongCount}${gradingFailedCount ? `，评分未完成 ${gradingFailedCount}` : ''}`)
 
     res.json({
       success: true,

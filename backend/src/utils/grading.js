@@ -82,22 +82,30 @@ function normalizeGrading(q = {}) {
     score = q.isCorrect === true ? maxScore : 0
   }
 
+  // 解答题既没给出得分点、也没给出分数 → 视为「评分未完成」。
+  // 实测模型偶发漏输出 scorePoints（约 10 轮出现 1 次以下），
+  // 此时绝不能记 0 分（会把"没评上分"误报成"学生全错"）。
+  const gradingFailed = isEssay && scorePoints.length === 0 && !Number.isFinite(rawScore)
+
   const scoreRate = maxScore > 0 ? score / maxScore : 0
 
   // 解答题按得分率判定；选择/填空以字符匹配结果为准
-  const isCorrect = isEssay ? scoreRate >= PARTIAL_THRESHOLD : q.isCorrect === true
+  const isCorrect = gradingFailed ? false : (isEssay ? scoreRate >= PARTIAL_THRESHOLD : q.isCorrect === true)
 
-  const verdict = isEssay
-    ? (scoreRate >= FULL_THRESHOLD ? 'full' : scoreRate >= PARTIAL_THRESHOLD ? 'partial' : 'weak')
-    : (isCorrect ? 'full' : 'weak')
+  const verdict = gradingFailed
+    ? null
+    : (isEssay
+        ? (scoreRate >= FULL_THRESHOLD ? 'full' : scoreRate >= PARTIAL_THRESHOLD ? 'partial' : 'weak')
+        : (isCorrect ? 'full' : 'weak'))
 
   return {
     isCorrect,
-    score,
+    score: gradingFailed ? null : score,
     maxScore,
-    scoreRate: Math.round(scoreRate * 100) / 100,
+    scoreRate: gradingFailed ? null : Math.round(scoreRate * 100) / 100,
     verdict,
     scorePoints,
+    gradingFailed,
   }
 }
 

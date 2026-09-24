@@ -30,13 +30,13 @@ test('解答题：isCorrect 以得分率阈值（0.6）判定，不再一律 fal
   assert.equal(normalizeGrading({ questionType: 'essay', score: 0, maxScore: 4, isCorrect: true }).isCorrect, false)
 })
 
-test('解答题：满分缺失时用默认值，得分缺失时按 isCorrect 反推', () => {
+test('解答题：满分缺失时用默认值；分数缺失且无得分点 → 标记评分失败', () => {
   const a = normalizeGrading({ questionType: 'essay', score: 2 })
   assert.equal(a.maxScore, DEFAULT_ESSAY_MAX)
   assert.equal(a.verdict, 'weak')          // 2/4 = 0.5
   const b = normalizeGrading({ questionType: 'essay', isCorrect: true })
-  assert.equal(b.score, DEFAULT_ESSAY_MAX)
-  assert.equal(b.verdict, 'full')
+  assert.equal(b.gradingFailed, true, '无分数、无得分点 → 视为评分未完成')
+  assert.equal(b.score, null)
 })
 
 test('得分被夹取到 [0, maxScore]（模型会给出越界值）', () => {
@@ -50,11 +50,17 @@ test('得分被夹取到 [0, maxScore]（模型会给出越界值）', () => {
 
 test('非法数值（字符串/NaN）不产生 NaN 评分', () => {
   const r = normalizeGrading({ questionType: 'essay', score: 'abc', maxScore: 'x' })
-  assert.ok(Number.isFinite(r.score))
+  assert.equal(r.gradingFailed, true, '非法分数且无得分点 → 评分未完成')
+  assert.equal(r.score, null)
   assert.ok(Number.isFinite(r.maxScore))
-  assert.ok(Number.isFinite(r.scoreRate))
-  assert.equal(r.score, 0)
   assert.equal(r.maxScore, DEFAULT_ESSAY_MAX)
+})
+
+test('选择/填空题非法数值归零而非 NaN，且不误判为评分失败', () => {
+  const r = normalizeGrading({ questionType: 'choice', score: 'abc', isCorrect: false })
+  assert.equal(r.gradingFailed, false)
+  assert.equal(r.score, 0)
+  assert.ok(Number.isFinite(r.scoreRate))
 })
 
 test('选择题/填空题：以字符匹配结果为准，不含得分点', () => {
@@ -152,9 +158,34 @@ test('模型显式给出 score 时以 score 为准（不被得分点覆盖）', 
   assert.equal(r.verdict, 'full')
 })
 
-test('得分点与 score 都缺失时，才退回 isCorrect 推导', () => {
+test('评分失败判定：解答题既无得分点也无分数 → 标记 gradingFailed，score 为 null（不记 0 分）', () => {
   const r = normalizeGrading({ questionType: 'essay', maxScore: 4, isCorrect: true })
-  assert.equal(r.score, 4)
+  assert.equal(r.gradingFailed, true)
+  assert.equal(r.score, null, '不得把「没评上分」显示成 0 分')
+  assert.equal(r.verdict, null)
+  assert.equal(r.scoreRate, null)
+  assert.deepEqual(r.scorePoints, [])
+})
+
+test('不误判为评分失败：只要有显式分数或得分点判定就正常出分', () => {
+  // 有显式分数、无得分点
+  const withScore = normalizeGrading({ questionType: 'essay', maxScore: 4, score: 2 })
+  assert.equal(withScore.gradingFailed, false)
+  assert.equal(withScore.score, 2)
+
+  // 无分数、有得分点（含全 miss）
+  const withPoints = normalizeGrading({
+    questionType: 'essay', maxScore: 4,
+    scorePoints: [{ point: 'A', weight: 4, hit: 'miss' }],
+  })
+  assert.equal(withPoints.gradingFailed, false)
+  assert.equal(withPoints.score, 0, '明确判为 miss 时 0 分是真实结果，不是评分失败')
+})
+
+test('选择题/填空题不适用评分失败判定（以 isCorrect 为准）', () => {
+  const r = normalizeGrading({ questionType: 'choice', isCorrect: false })
+  assert.equal(r.gradingFailed, false)
+  assert.equal(r.score, 0)
 })
 
 test('阈值常量与文档一致', () => {
