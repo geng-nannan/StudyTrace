@@ -18,8 +18,12 @@ if (_envNodeEnv && _envNodeEnv !== process.env.NODE_ENV) {
 const app = express()
 const PORT = process.env.PORT || 3001
 // 安全基线（漏洞补缺书 ST-SEC-001）：默认只监听回环地址。
-// 局域网/公网暴露必须显式设置 HOST（如 0.0.0.0），且以完成统一认证为前提。
-const HOST = process.env.HOST || '127.0.0.1'
+// 局域网/公网暴露必须显式设置 STUDYTRACE_HOST（如 0.0.0.0），且以完成统一认证为前提。
+//
+// 注意：这里刻意不读裸 HOST —— 它在 macOS/zsh 等环境里常被预设为机器主机名
+// （如 xxx.local），一旦生效会（1）触发 mDNS 解析导致启动挂起，
+// （2）把服务绑到局域网地址，绕过「默认只听回环」的安全基线。
+const HOST = process.env.STUDYTRACE_HOST || '127.0.0.1'
 
 // ==================== 安全：Helmet 安全头 ====================
 app.use(
@@ -159,6 +163,7 @@ app.get('/api/admin/diagnostics', requireAuth, (_req, res) => {
 })
 app.use('/api/ai/feynman-review', lightLimiter)
 app.use('/api/ai/weekly-insight', lightLimiter)
+app.use('/api/ai/verify-answer', lightLimiter)
 app.use('/api/ai/generate-graph', heavyLimiter)
 app.use('/api/ai/flashcards', heavyLimiter)
 app.use('/api/ai/mindmap', heavyLimiter)
@@ -264,7 +269,13 @@ function onListen() {
   }
   if (HOST !== '127.0.0.1' && HOST !== 'localhost') {
     console.warn(
-      `⚠️ 当前监听非回环地址 ${HOST}，局域网/公网设备可访问本服务。请确认已完成统一认证整改（docs/漏洞补缺书.md ST-SEC-001/002）`
+      `⚠️ 当前监听非回环地址 ${HOST}（由 STUDYTRACE_HOST 设置），局域网/公网设备可访问本服务。请确认已完成统一认证整改（docs/漏洞补缺书.md ST-SEC-001/002）`
+    )
+  }
+  // 绑定主机名（非 IP / localhost）会触发 DNS/mDNS 解析，可能启动缓慢甚至挂起
+  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(HOST) && !['localhost', '::1', '::'].includes(HOST)) {
+    console.warn(
+      `⚠️ STUDYTRACE_HOST="${HOST}" 不是 IP 地址，绑定主机名可能因 DNS 解析导致启动缓慢，建议改用 127.0.0.1 或 0.0.0.0`
     )
   }
 
