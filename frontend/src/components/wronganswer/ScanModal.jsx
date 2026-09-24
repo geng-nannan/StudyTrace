@@ -16,6 +16,30 @@ const COMPRESS_OPTIONS = {
   useWebWorker: true,
 }
 
+/**
+ * 按角度旋转图片文件（返回新 File）。
+ * 2026-09-24 实例：微信传输/裁剪后的照片像素可能是倒置的（EXIF Orientation=1，
+ * 无方向信息可自动纠正），而倒置图会让 OCR 把选项方位搞反（选 D 识别成 A）。
+ * 因此提供手动旋转，在上传前于像素层面转正。
+ */
+async function rotateImageFile(file, degrees) {
+  if (!degrees) return file
+  const bitmap = await createImageBitmap(file)
+  const rad = (degrees * Math.PI) / 180
+  const swap = degrees % 180 !== 0
+  const canvas = document.createElement('canvas')
+  canvas.width = swap ? bitmap.height : bitmap.width
+  canvas.height = swap ? bitmap.width : bitmap.height
+  const ctx = canvas.getContext('2d')
+  ctx.translate(canvas.width / 2, canvas.height / 2)
+  ctx.rotate(rad)
+  ctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2)
+  bitmap.close?.()
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92))
+  if (!blob) return file
+  return new File([blob], `rotated-${degrees}-${file.name.replace(/\.\w+$/, '')}.jpg`, { type: 'image/jpeg' })
+}
+
 export default function ScanModal({ open, onClose, onComplete }) {
   const toast = useToast()
   const setScanningStatus = useStore(s => s.setScanningStatus)
@@ -25,6 +49,8 @@ export default function ScanModal({ open, onClose, onComplete }) {
   const [subject, setSubject] = useState('')
   const [isScanning, setIsScanning] = useState(false)
   const [thumbnails, setThumbnails] = useState({})
+  // 每张图的旋转角度（key 同缩略图：file.name + file.size），用于纠正倒置/侧躺照片
+  const [rotations, setRotations] = useState({})
 
   // Reset state when modal opens/closes
   const resetState = useCallback(() => {
@@ -32,6 +58,7 @@ export default function ScanModal({ open, onClose, onComplete }) {
     setSubject('')
     setIsScanning(false)
     setThumbnails({})
+    setRotations({})
     setScanningStatus({ isScanning: false, progress: '', lastResult: null, error: null })
     // Revoke any object URLs
     Object.values(thumbnails).forEach(url => {
@@ -73,6 +100,12 @@ export default function ScanModal({ open, onClose, onComplete }) {
     setFiles(prev => prev.filter((_, i) => i !== index))
   }, [files, thumbnails])
 
+  /** 顺时针旋转 +90°（缩略图即时预览，上传时按此角度在像素层面转正） */
+  const rotateImage = useCallback((file) => {
+    const key = file.name + file.size
+    setRotations(prev => ({ ...prev, [key]: ((prev[key] || 0) + 90) % 360 }))
+  }, [])
+
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
     accept: { 'image/jpeg': [], 'image/png': [] },
@@ -90,16 +123,33 @@ export default function ScanModal({ open, onClose, onComplete }) {
     setScanningStatus({ isScanning: true, progress: '正在压缩图片...', lastResult: null, error: null })
 
     try {
+      // Step 0: 应用用户旋转（倒置/侧躺照片会让 OCR 把选项方位搞反，必须在像素层面转正）
+      setScanningStatus({ isScanning: true, progress: '正在校正图片方向...', lastResult: null, error: null })
+      const uprightFiles = []
+      for (const file of files) {
+        const deg = rotations[file.name + file.size] || 0
+        if (!deg) {
+          uprightFiles.push(file)
+          continue
+        }
+        try {
+          uprightFiles.push(await rotateImageFile(file, deg))
+        } catch (rotateErr) {
+          console.warn('图片旋转失败，使用原图:', rotateErr)
+          uprightFiles.push(file)
+        }
+      }
+
       // Step 1: Compress images
       const compressedFiles = []
-      for (let i = 0; i < files.length; i++) {
-        setScanningStatus({ progress: `正在压缩图片 (${i + 1}/${files.length})...` })
+      for (let i = 0; i < uprightFiles.length; i++) {
+        setScanningStatus({ progress: `正在压缩图片 (${i + 1}/${uprightFiles.length})...` })
         try {
-          const compressed = await imageCompression(files[i], COMPRESS_OPTIONS)
+          const compressed = await imageCompression(uprightFiles[i], COMPRESS_OPTIONS)
           compressedFiles.push(compressed)
         } catch (compressErr) {
-          console.warn(`图片压缩失败，使用原图: ${files[i].name}`, compressErr)
-          compressedFiles.push(files[i])
+          console.warn(`图片压缩失败，使用原图: ${uprightFiles[i].name}`, compressErr)
+          compressedFiles.push(uprightFiles[i])
         }
       }
 
@@ -232,26 +282,42 @@ export default function ScanModal({ open, onClose, onComplete }) {
               <p className="text-sm text-gray-500 mb-2">
                 已选择 {files.length}/{MAX_FILES} 张图片
               </p>
+              <p className="text-xs text-gray-400 mb-2">
+                照片方向不对（倒置或侧躺）会导致选项识别错位——请点缩略图左上角的 ⟳ 把它转正后再识别
+              </p>
               <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
                 {files.map((file, i) => {
                   const key = file.name + file.size
+                  const deg = rotations[key] || 0
                   return (
                     <div key={key} className="relative group aspect-square rounded-lg overflow-hidden bg-gray-100">
                       <img
                         src={thumbnails[key]}
                         alt={file.name}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-cover transition-transform duration-200"
+                        style={deg ? { transform: `rotate(${deg}deg)` } : undefined}
                       />
                       {!isScanning && (
-                        <button
-                          onClick={() => removeFile(i)}
-                          className="absolute top-1 right-1 w-6 h-6 bg-red-500 text-white rounded-full
-                            text-xs flex items-center justify-center opacity-0 group-hover:opacity-100
-                            transition-opacity hover:bg-red-600"
-                          title="移除图片"
-                        >
-                          ✕
-                        </button>
+                        <>
+                          <button
+                            onClick={() => rotateImage(file)}
+                            className="absolute top-1 left-1 w-6 h-6 bg-gray-800/80 text-white rounded-full
+                              text-xs flex items-center justify-center opacity-0 group-hover:opacity-100
+                              transition-opacity hover:bg-gray-900"
+                            title="旋转 90°（照片方向不对时点这里）"
+                          >
+                            ⟳
+                          </button>
+                          <button
+                            onClick={() => removeFile(i)}
+                            className="absolute top-1 right-1 w-6 h-6 bg-red-500 text-white rounded-full
+                              text-xs flex items-center justify-center opacity-0 group-hover:opacity-100
+                              transition-opacity hover:bg-red-600"
+                            title="移除图片"
+                          >
+                            ✕
+                          </button>
+                        </>
                       )}
                       <div className="absolute bottom-0 left-0 right-0 bg-black/50 text-white text-xs px-1 py-0.5 truncate">
                         {file.name}
