@@ -161,15 +161,22 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
 
                   {/* Status badge：解答题显示客观得分，其余题型显示对错 */}
                   {q.questionType === 'essay' && q.maxScore ? (
-                    <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full flex-shrink-0 ${
-                      q.verdict === 'full'
-                        ? 'bg-green-100 text-green-700'
-                        : q.verdict === 'partial'
-                          ? 'bg-amber-100 text-amber-700'
-                          : 'bg-red-100 text-red-600'
-                    }`}>
-                      {q.score ?? 0}/{q.maxScore} 分
-                    </span>
+                    (q.gradingFailed || q.score == null) ? (
+                      <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-500 border border-gray-200 flex-shrink-0"
+                        title="AI 本次未给出评分，可手动判定">
+                        ⏳ 评分未完成
+                      </span>
+                    ) : (
+                      <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full flex-shrink-0 ${
+                        q.verdict === 'full'
+                          ? 'bg-green-100 text-green-700'
+                          : q.verdict === 'partial'
+                            ? 'bg-amber-100 text-amber-700'
+                            : 'bg-red-100 text-red-600'
+                      }`}>
+                        {q.score}/{q.maxScore} 分
+                      </span>
+                    )
                   ) : (
                     <span className="text-lg flex-shrink-0">
                       {q.isCorrect ? '✅' : '❌'}

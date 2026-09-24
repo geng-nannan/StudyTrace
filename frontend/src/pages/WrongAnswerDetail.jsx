@@ -341,16 +341,22 @@ export default function WrongAnswerDetail() {
             <div className="mb-4 p-4 rounded-xl border border-gray-200 bg-gray-50/60">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-xs font-medium text-gray-600">AI 客观评分</span>
-                <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
-                  wrongAnswer.verdict === 'full' ? 'bg-green-100 text-green-700'
-                    : wrongAnswer.verdict === 'partial' ? 'bg-amber-100 text-amber-700'
-                      : 'bg-red-100 text-red-600'
-                }`}>
-                  {wrongAnswer.score ?? 0}/{wrongAnswer.maxScore} 分 · {
-                    wrongAnswer.verdict === 'full' ? '要点齐全'
-                      : wrongAnswer.verdict === 'partial' ? '基本掌握' : '缺漏较多'
-                  }
-                </span>
+                {(wrongAnswer.gradingFailed || wrongAnswer.score == null) ? (
+                  <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-500 border border-gray-200">
+                    ⏳ 评分未完成 · 可手动判定
+                  </span>
+                ) : (
+                  <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                    wrongAnswer.verdict === 'full' ? 'bg-green-100 text-green-700'
+                      : wrongAnswer.verdict === 'partial' ? 'bg-amber-100 text-amber-700'
+                        : 'bg-red-100 text-red-600'
+                  }`}>
+                    {wrongAnswer.score}/{wrongAnswer.maxScore} 分 · {
+                      wrongAnswer.verdict === 'full' ? '要点齐全'
+                        : wrongAnswer.verdict === 'partial' ? '基本掌握' : '缺漏较多'
+                    }
+                  </span>
+                )}
               </div>
 
               {(wrongAnswer.scorePoints || []).length > 0 && (
