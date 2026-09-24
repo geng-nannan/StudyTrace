@@ -937,11 +937,12 @@ router.post('/ai/wrong-answer', async (req, res) => {
 **解答题必须给出客观评分**（不得简单标记「待确认」，也不得只写评语不给分）：
 
 1. **提取满分 maxScore**：题干括注中的分值即满分（如「（4分）」→ 4）；无标注时按得分点数量推算，默认 4 分
-2. **拆解得分点**：把标准答案拆成 2~4 个得分点，每个得分点给出独立分值，**各点分值之和必须等于 maxScore**
+2. **拆解得分点**：得分点必须**直接对应参考答案的结构**——参考答案用「①…②…③…」分点时，一点对应一条；没有分点时按语义分句拆解为 2~4 点。**同一次识别中所有题目使用同一拆解标准**，不得自行发挥、不得按学生答案反推要点。各点分值之和必须等于 maxScore
 3. **逐点判定**（hit 字段）：
-   - hit：学生答到了该要点 —— **必须在该点的 evidence 中逐字摘录学生答案里的原句作为依据**，找不到原文依据就不得判 hit
-   - partial：只沾到边（写了关键词但未展开、表述模糊、方向对但不完整）
-   - miss：未答到或答非所问
+   - hit：学生答案的**大意**覆盖了该要点即算命中（允许同义表述、不必逐字），并引用最能代表该要点的学生原句作为 evidence
+   - partial：只提到该要点的关键词但未展开，或表述明显不完整
+   - miss：完全没有涉及该要点
+   - **判定以「该要点是否被学生表达过」为准，不要因为学生表述不精炼、口语化、有错别字就判 miss**；也不要因为参考答案措辞更"标准"就判学生没有答到
 4. **算分**：score = Σ（hit 记该点满分、partial 记一半、miss 记 0），保留一位小数
 5. **分档 verdict**（scoreRate = score / maxScore）：
    - full：≥0.85（要点齐全）
@@ -1033,6 +1034,18 @@ router.post('/ai/wrong-answer', async (req, res) => {
     const content = await callDeepSeekWithDedupe(messages, {
       ...normalizeRequestOptions("wrong-answer"),
     })
+
+    // ===== 临时诊断：观察模型原始输出是否带评分字段（DIAG_WRONG_ANSWER=on 时启用）=====
+    if (process.env.DIAG_WRONG_ANSWER === 'on') {
+      const m = content.match(/\{[\s\S]*\}/)
+      let parsedDiag = null
+      try { parsedDiag = m ? JSON.parse(m[0]) : null } catch { parsedDiag = null }
+      const diagQs = (parsedDiag && parsedDiag.questions) || []
+      console.log(`[/ai/wrong-answer][DIAG] 长度=${content.length} 含score=${content.includes('"score"')} 含scorePoints=${content.includes('scorePoints')} JSON可解析=${!!parsedDiag} 题数=${diagQs.length}`)
+      diagQs.forEach((q, i) => {
+        console.log(`[/ai/wrong-answer][DIAG]   第${i + 1}题 type=${q.questionType} score=${q.score} maxScore=${q.maxScore} 答案长度=${String(q.studentAnswer || '').length} 得分点=${Array.isArray(q.scorePoints) ? q.scorePoints.length : 'n/a'}`)
+      })
+    }
 
     // 解析 JSON 响应
     let parsed
