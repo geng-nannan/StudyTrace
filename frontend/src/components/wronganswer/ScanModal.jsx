@@ -286,7 +286,7 @@ export default function ScanModal({ open, onClose, onComplete }) {
                 照片方向不对（倒置或侧躺）会导致选项识别错位——请点缩略图左上角的 ⟳ 把它转正后再识别
               </p>
               <p className="text-xs text-gray-400 mb-2">
-                主观题、手写答案：建议<b>只拍作答区域</b>（拍近一些）。实测字迹在原图里占比越小，识别越容易出错
+                主观题、手写答案：建议<b>一次拍一整道题（含题干）</b>并拍清楚。实测字迹在画面里占比越大，识别越准（拍残缺反而容易读错）
               </p>
               <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
                 {files.map((file, i) => {
