@@ -57,8 +57,8 @@ cd /d "%ROOT%"
 echo.
 echo ============================================
 echo   启动服务
-echo   前端: http://localhost:3000
-echo   后端: http://localhost:3001
+echo   前端: http://127.0.0.1:3000
+echo   后端: http://127.0.0.1:3001
 echo ============================================
 echo.
 
@@ -78,7 +78,7 @@ start "StudyTrace-Frontend" cmd /c "cd /d "%ROOT%frontend" && npx vite --port 30
 echo [OK] 前端启动中 (端口 3000)...
 
 timeout /t 3 >nul
-start http://localhost:3000
+start http://127.0.0.1:3000
 echo [OK] 浏览器即将打开！
 
 echo.

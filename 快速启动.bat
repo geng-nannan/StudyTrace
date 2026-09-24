@@ -46,10 +46,10 @@ timeout /t 3 /nobreak >nul
 echo [OK] Frontend started on port 3000
 
 echo.
-start http://localhost:3000
+start http://127.0.0.1:3000
 echo ============================================
 echo   All done! Opening browser...
-echo   URL: http://localhost:3000
+echo   URL: http://127.0.0.1:3000
 echo ============================================
 echo.
 echo Press any key to close this window (services keep running)

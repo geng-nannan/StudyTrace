@@ -69,8 +69,8 @@ kill_port 3000
 echo
 echo "============================================"
 echo "  启动服务"
-echo "  前端: http://localhost:3000"
-echo "  后端: http://localhost:3001"
+echo "  前端: http://127.0.0.1:3000"
+echo "  后端: http://127.0.0.1:3001"
 echo "============================================"
 echo
 
@@ -85,13 +85,13 @@ echo "[OK] 前端启动中 (端口 3000)，日志: logs/frontend.log"
 
 # ---- 等前端就绪后打开浏览器 ----
 for i in $(seq 1 30); do
-    if curl -sf -o /dev/null "http://localhost:3000" 2>/dev/null; then
+    if curl -sf --noproxy '*' -o /dev/null "http://127.0.0.1:3000" 2>/dev/null; then
         break
     fi
     sleep 1
 done
 
-open "http://localhost:3000"
+open "http://127.0.0.1:3000"
 echo "[OK] 浏览器即将打开！"
 echo
 echo "提示：关闭本窗口不会影响服务运行。"

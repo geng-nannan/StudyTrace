@@ -60,7 +60,7 @@ echo "[3/3] 启动前端界面 (端口 3000)..."
 
 # ---- 等前端就绪后打开浏览器 ----
 for i in $(seq 1 30); do
-    if curl -sf -o /dev/null "http://localhost:3000" 2>/dev/null; then
+    if curl -sf --noproxy '*' -o /dev/null "http://127.0.0.1:3000" 2>/dev/null; then
         break
     fi
     sleep 1
@@ -68,10 +68,10 @@ done
 echo "[OK] 前端已启动 (端口 3000)"
 
 echo
-open "http://localhost:3000"
+open "http://127.0.0.1:3000"
 echo "============================================"
 echo "  全部完成！浏览器正在打开..."
-echo "  地址: http://localhost:3000"
+echo "  地址: http://127.0.0.1:3000"
 echo "============================================"
 echo
 echo "提示：关闭本窗口服务仍会继续运行；"

@@ -32,16 +32,18 @@ smoke_check() {
   local index_html
   local entry_asset
 
-  curl -fsS "$base_url/health" > /dev/null || return 1
-  index_html="$(curl -fsS "$base_url/")" || return 1
+  curl -fsS --noproxy '*' "$base_url/health" > /dev/null || return 1
+  index_html="$(curl -fsS --noproxy '*' "$base_url/")" || return 1
   entry_asset="$(printf '%s\n' "$index_html" | sed -n 's/.*src="\([^"]*\/assets\/[^"]*\.js\)".*/\1/p' | head -n 1)"
   [ -n "$entry_asset" ] || return 1
-  curl -fsS -H "Origin: http://localhost:$PORT" "$base_url$entry_asset" > /dev/null
+  curl -fsS --noproxy '*' -H "Origin: http://localhost:$PORT" "$base_url$entry_asset" > /dev/null
 }
 
 open_page() {
   if [ "${STUDYTRACE_NO_OPEN:-0}" != "1" ]; then
-    open "http://localhost:$PORT"
+    # 用 127.0.0.1 字面量而非 localhost：本机系统代理（如 NZL）可能无法处理
+    # localhost 主机名，导致「页面能开、上传/接口 Failed to fetch」（2026-09-24 实例）
+    open "http://127.0.0.1:$PORT"
   fi
 }
 
@@ -51,7 +53,7 @@ if [ -f "$PID_FILE" ]; then
   if [[ "$OLD_PID" =~ ^[0-9]+$ ]] && is_studytrace_process "$OLD_PID"; then
     if smoke_check; then
       echo "[lightweight] 服务已在运行且页面资源正常 (PID: $OLD_PID)"
-      echo "[lightweight] 页面访问: http://localhost:$PORT"
+      echo "[lightweight] 页面访问: http://127.0.0.1:$PORT"
       open_page
       exit 0
     fi
@@ -127,7 +129,7 @@ done
 
 if [ "$READY" = true ]; then
   echo "[lightweight] 健康检查与入口资源检查均通过。"
-  echo "[lightweight] 页面访问: http://localhost:$PORT"
+  echo "[lightweight] 页面访问: http://127.0.0.1:$PORT"
   open_page
 else
   echo "[lightweight] 服务未通过启动检查，请查看日志: $LOG_DIR/studytrace.log"
