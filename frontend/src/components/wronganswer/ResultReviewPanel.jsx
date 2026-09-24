@@ -115,6 +115,12 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
           </button>
         </div>
 
+        {/* 手写识别偏差提示：实测逐字准确率约 95%，偏差集中在同义替换与漏字 */}
+        <div className="px-6 py-2 bg-amber-50 border-b border-amber-100 text-xs text-amber-800 leading-relaxed">
+          AI 转写手写文字时可能出现<b>字词差异</b>（实测准确率约 95%，如「救助」被写成「帮助」）。
+          请对照你的原文核对「学生答案」——个别字词可点 ✎ 编辑修改
+        </div>
+
         {/* Question list */}
         <div className="flex-1 overflow-y-auto p-6 space-y-3">
           {questions.map((q, idx) => (
