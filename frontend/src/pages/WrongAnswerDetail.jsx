@@ -90,6 +90,8 @@ export default function WrongAnswerDetail() {
 
   // ── Stage control ──
   const [stage, setStage] = useState('confirm')
+  // 手动调整 AI 评分（AI 评分有波动，用户应能覆盖）
+  const [showScoreEdit, setShowScoreEdit] = useState(false)
   const [showMoreOptions, setShowMoreOptions] = useState(false)
 
   // ── Leave protection ──
@@ -181,6 +183,20 @@ export default function WrongAnswerDetail() {
     })
     toast.success('订正已保存')
     setStage('join')
+  }
+
+  // ── 手动覆盖 AI 评分（AI 评分约 ±1 分波动，用户可据老师判分修正）──
+  const handleScoreOverride = (newScore) => {
+    if (!wrongAnswer || !wrongAnswer.maxScore) return
+    const ratio = newScore / wrongAnswer.maxScore
+    const verdict = ratio >= 0.85 ? 'full' : ratio >= 0.6 ? 'partial' : 'weak'
+    updateWrongAnswer(wrongAnswer.id, {
+      score: newScore,
+      verdict,
+      isCorrect: ratio >= 0.6,
+    })
+    setShowScoreEdit(false)
+    toast.success(`评分已调整为 ${newScore} / ${wrongAnswer.maxScore} 分`)
   }
 
   // ── Join review (stage 3 → done) ──
@@ -311,6 +327,74 @@ export default function WrongAnswerDetail() {
               <p className="text-green-700 font-medium">{wrongAnswer.correctAnswer || '(未填写)'}</p>
             </div>
           </div>
+
+          {/* 红笔订正（与原始作答分开显示） */}
+          {wrongAnswer.correctionText && (
+            <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200">
+              <p className="text-xs text-rose-500 font-medium mb-1">✍️ 红笔订正（不算作你的作答）</p>
+              <p className="text-sm text-rose-800 whitespace-pre-wrap leading-relaxed">{wrongAnswer.correctionText}</p>
+            </div>
+          )}
+
+          {/* AI 客观评分（解答题）：得分点明细 + 可手动覆盖 */}
+          {wrongAnswer.questionType === 'essay' && wrongAnswer.maxScore ? (
+            <div className="mb-4 p-4 rounded-xl border border-gray-200 bg-gray-50/60">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-medium text-gray-600">AI 客观评分</span>
+                <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                  wrongAnswer.verdict === 'full' ? 'bg-green-100 text-green-700'
+                    : wrongAnswer.verdict === 'partial' ? 'bg-amber-100 text-amber-700'
+                      : 'bg-red-100 text-red-600'
+                }`}>
+                  {wrongAnswer.score ?? 0}/{wrongAnswer.maxScore} 分 · {
+                    wrongAnswer.verdict === 'full' ? '要点齐全'
+                      : wrongAnswer.verdict === 'partial' ? '基本掌握' : '缺漏较多'
+                  }
+                </span>
+              </div>
+
+              {(wrongAnswer.scorePoints || []).length > 0 && (
+                <ul className="space-y-1.5 mb-2">
+                  {(wrongAnswer.scorePoints || []).map((p, i) => (
+                    <li key={i} className="text-xs leading-relaxed">
+                      <span className="mr-1">{p.hit === 'hit' ? '✅' : p.hit === 'partial' ? '◐' : '❌'}</span>
+                      <span className="text-gray-400">[{p.weight}分]</span>
+                      <span className={`ml-1 ${p.hit === 'hit' ? 'text-gray-700' : 'text-gray-500'}`}>{p.point}</span>
+                      {p.evidence && (
+                        <div className="ml-5 mt-0.5 text-gray-400">你的原句：{p.evidence}</div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="flex items-center gap-2 pt-1">
+                <span className="text-xs text-gray-400">与老师判分有出入？</span>
+                <button
+                  onClick={() => setShowScoreEdit(!showScoreEdit)}
+                  className="text-xs px-2 py-1 rounded-lg bg-white border border-gray-200 text-gray-600 hover:border-primary hover:text-primary transition-colors">
+                  {showScoreEdit ? '收起' : '✎ 调整得分'}
+                </button>
+              </div>
+
+              {showScoreEdit && (
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {Array.from({ length: Math.floor(wrongAnswer.maxScore / 0.5) + 1 }, (_, i) => i * 0.5).map(s => (
+                    <button
+                      key={s}
+                      onClick={() => handleScoreOverride(s)}
+                      className={`px-3 py-1 rounded-lg text-xs border transition-colors ${
+                        s === wrongAnswer.score
+                          ? 'border-primary bg-primary text-white'
+                          : 'border-gray-200 bg-white text-gray-600 hover:border-primary hover:text-primary'
+                      }`}>
+                      {s} 分
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
 
           {wrongAnswer.explanation && (
             <div className="mb-4 p-3 rounded-lg bg-blue-50 border border-blue-100">
