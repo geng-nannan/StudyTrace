@@ -32,10 +32,29 @@ test('index.js 使用项目专属变量 STUDYTRACE_HOST，且缺省回环', () =
   assert.match(line, /'127\.0\.0\.1'/, `缺省值必须是回环地址，实际：${line.trim()}`)
 })
 
-test('监听地址传入 app.listen（HOST 变量参与绑定）', () => {
-  assert.match(source, /app\.listen\(PORT,\s*HOST/)
+test('监听地址逐地址绑定（s.listen(PORT, bindHost)）', () => {
+  assert.match(source, /s\.listen\(PORT,\s*bindHost/)
 })
 
 test('绑定主机名时给出 DNS 解析风险警告', () => {
   assert.match(source, /不是 IP 地址/, '缺少主机名绑定警告文案')
+})
+
+test('回环场景同时监听 IPv4 与 IPv6 回环（localhost 解析歧义兜底）', () => {
+  // 2026-09-24：浏览器把 localhost 解析为 ::1 时，只监听 IPv4 会导致
+  // 「页面能打开、上传/接口 Failed to fetch」。回环双栈是修复的核心。
+  const { resolveBindHosts } = require('../src/index.js')
+
+  assert.deepEqual(resolveBindHosts('127.0.0.1'), ['127.0.0.1', '::1'])
+  assert.deepEqual(resolveBindHosts('localhost'), ['127.0.0.1', '::1'])
+
+  // 非回环地址保持单一绑定，绝不擅自扩面
+  assert.deepEqual(resolveBindHosts('0.0.0.0'), ['0.0.0.0'])
+  assert.deepEqual(resolveBindHosts('192.168.1.10'), ['192.168.1.10'])
+})
+
+test('监听创建走 http.createServer(app) 且支持多地址', () => {
+  assert.match(source, /http\.createServer\(app\)/)
+  assert.match(source, /resolveBindHosts\(HOST\)/)
+  assert.match(source, /servers\.push\(s\)/)
 })

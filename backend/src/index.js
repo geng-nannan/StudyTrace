@@ -1,4 +1,5 @@
 const express = require('express')
+const http = require('http')
 const cors = require('cors')
 const helmet = require('helmet')
 const rateLimit = require('express-rate-limit')
@@ -253,8 +254,8 @@ app.use((err, req, res, _next) => {
 // 被测试 require 时只导出 app，不绑定端口。
 function onListen() {
   console.log(`✅ StudyTrace 后端服务已启动`)
-  console.log(`   - 地址：${HOST}:${PORT}`)
   console.log(`   - 端口：${PORT}`)
+  console.log(`   - 建议访问：http://127.0.0.1:${PORT}（写死 IPv4，避开 localhost 的 IPv6 解析歧义）`)
   console.log(`   - 环境：${process.env.NODE_ENV || 'development'}`)
   console.log(`   - 进程 ID：${process.pid}`)
   console.log(`   - 开始时间：${new Date().toLocaleString('zh-CN')}`)
@@ -295,20 +296,55 @@ function onListen() {
   }, 2000)
 }
 
-const server = require.main === module ? app.listen(PORT, HOST, onListen) : null
+// ==================== 监听（回环双栈） ====================
+// 2026-09-24 实例：/etc/hosts 中 localhost 同时映射 127.0.0.1 与 ::1，
+// 浏览器可能优先解析到 ::1；若服务只监听 IPv4，会出现「页面能打开、
+// 上传/接口却 Failed to fetch」的诡异故障（叠加系统代理未绕过 localhost 时更明显）。
+// 因此回环场景同时监听 127.0.0.1 与 ::1 —— 两者都属回环，不扩大暴露面。
+function resolveBindHosts(host) {
+  if (host === '127.0.0.1' || host === 'localhost') return ['127.0.0.1', '::1']
+  return [host]
+}
+
+const servers = []
+if (require.main === module) {
+  let announced = false
+  const announceOnce = () => {
+    if (announced) return
+    announced = true
+    onListen()
+  }
+  for (const bindHost of resolveBindHosts(HOST)) {
+    const s = http.createServer(app)
+    s.on('error', (err) => {
+      // 单地址绑定失败（端口冲突 / 系统禁用 IPv6）只告警，不影响另一地址可用
+      console.warn(`⚠️ 监听 ${bindHost}:${PORT} 失败：${err.code || err.message}`)
+    })
+    s.listen(PORT, bindHost, () => {
+      console.log(`   - 监听：${bindHost}:${PORT}`)
+      announceOnce()
+    })
+    servers.push(s)
+  }
+}
 
 // ==================== 优雅关闭 ====================
 const gracefulShutdown = (signal) => {
   console.log(`\n收到 ${signal}，开始优雅关闭...`)
 
-  if (!server) {
+  if (servers.length === 0) {
     process.exit(0)
   }
 
-  server.close(() => {
-    console.log('✅ HTTP 服务器已关闭')
-    process.exit(0)
-  })
+  let closed = 0
+  const onClosed = () => {
+    closed += 1
+    if (closed >= servers.length) {
+      console.log('✅ HTTP 服务器已关闭')
+      process.exit(0)
+    }
+  }
+  servers.forEach(s => s.close(onClosed))
 
   // 强制关闭（5 秒后）
   setTimeout(() => {
@@ -332,3 +368,5 @@ process.on('uncaughtException', (err) => {
 })
 
 module.exports = app
+// 供测试断言回环双栈决策（不影响 app 本身的导出）
+module.exports.resolveBindHosts = resolveBindHosts
