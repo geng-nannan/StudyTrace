@@ -919,6 +919,17 @@ router.post('/ai/wrong-answer', async (req, res) => {
 - 主观题中个别字词确实无法辨认时：可辨认的部分照实转录，无法辨认处用「□」占位，并在解析中说明哪一段不确定
 - 解答题：识别学生书写的主要步骤和最终答案
 
+### 2.5 订正与原始作答必须分开（重要）
+
+作业本上常有两种笔迹，**必须区分处理**：
+
+- **红笔**（或老师批改色）写的内容是**订正**：正确答案、正确解法、批注 → 记入 correctionText 字段，**不计入学生原始作答**
+- **黑笔 / 蓝笔**是**学生原始作答** → 记入 studentAnswer 字段
+- **判对错、给分只看原始作答**：学生原本答错、后来用红笔改对了，仍判 isCorrect = false（这正是错题的价值所在）
+- 原答案被红笔划掉或覆盖时，仍以能辨认的原始笔迹作为 studentAnswer；原始作答被完全涂掉无法辨认时，studentAnswer 记为空字符串并在解析中说明
+- **不要强行拆分**：若整题只有一种笔色（例如全用红笔作答、或只有老师批语），全部视为原始作答，correctionText 返回空字符串
+- 解析中要交代订正情况，例如「原始作答 B（错误），红笔订正为 D」
+
 ### 3. 正误判断与解答题客观评分
 
 **选择题 / 填空题**：与标准答案字符匹配（忽略大小写、空格）；答对 score = maxScore，答错 score = 0（maxScore 记 1）。
@@ -961,7 +972,8 @@ router.post('/ai/wrong-answer', async (req, res) => {
       "questionType": "choice",
       "questionText": "题目原文",
       "options": ["A. ...", "B. ...", "C. ...", "D. ..."],
-      "studentAnswer": "学生选的选项",
+      "studentAnswer": "学生选的选项（仅原始作答，不含红笔订正）",
+      "correctionText": "红笔订正内容；无订正则为空字符串",
       "correctAnswer": "正确选项",
       "isCorrect": false,
       "score": 0,
@@ -977,7 +989,8 @@ router.post('/ai/wrong-answer', async (req, res) => {
       "questionType": "essay",
       "questionText": "题目原文（含括注分值）",
       "options": [],
-      "studentAnswer": "学生手写作答的逐字转录",
+      "studentAnswer": "学生手写作答的逐字转录（仅原始作答）",
+      "correctionText": "红笔订正内容；无订正则为空字符串",
       "correctAnswer": "参考答案",
       "isCorrect": true,
       "score": 2.5,
@@ -1059,6 +1072,8 @@ router.post('/ai/wrong-answer', async (req, res) => {
         questionText: q.questionText || '',
         options: Array.isArray(q.options) ? q.options : [],
         studentAnswer: q.studentAnswer || '',
+        // 红笔订正内容：与原始作答分开存储，不参与判分
+        correctionText: typeof q.correctionText === 'string' ? q.correctionText.trim() : '',
         correctAnswer: q.correctAnswer || '',
         isCorrect,
         score,

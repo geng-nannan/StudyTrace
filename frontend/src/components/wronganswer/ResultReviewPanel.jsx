@@ -66,6 +66,7 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
           questionText: q.questionText,
           options: q.options || [],
           studentAnswer: q.studentAnswer,
+          correctionText: q.correctionText || '',
           correctAnswer: q.correctAnswer,
           isCorrect: q.isCorrect,
           score: q.score,
@@ -278,6 +279,14 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
                   <div className="text-xs px-3 py-2 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
                     <span className="font-medium">⚠️ AI 对你填写的正确答案有疑问：</span>
                     <span className="ml-1">{q.answerNote}</span>
+                  </div>
+                )}
+
+                {/* 红笔订正：与原始作答分开显示，不参与判分 */}
+                {q.correctionText && (
+                  <div className="text-xs px-3 py-2 rounded-lg bg-rose-50 text-rose-800 border border-rose-200 leading-relaxed">
+                    <span className="font-medium">✍️ 红笔订正（不算作你的作答）：</span>
+                    <span className="ml-1 whitespace-pre-wrap">{q.correctionText}</span>
                   </div>
                 )}
 
