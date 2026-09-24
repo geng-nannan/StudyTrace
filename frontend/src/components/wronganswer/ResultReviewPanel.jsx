@@ -68,6 +68,10 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
           studentAnswer: q.studentAnswer,
           correctAnswer: q.correctAnswer,
           isCorrect: q.isCorrect,
+          score: q.score,
+          maxScore: q.maxScore,
+          verdict: q.verdict,
+          scorePoints: q.scorePoints || [],
           explanation: q.explanation,
           tags: q.tags || [],
           confidence: q.confidence ?? 1.0,
@@ -88,8 +92,12 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
 
   if (!scanResult) return null
 
-  const { totalQuestions, correctCount, wrongCount, questions: rawQuestions } = scanResult
+  const { totalQuestions, questions: rawQuestions } = scanResult
   const selectedCount = questions.filter(q => q._selected).length
+  // 分档统计：解答题按得分率分 full / partial / weak，选择填空只有 full / weak
+  const fullCount = questions.filter(q => q.verdict === 'full' || (q.verdict == null && q.isCorrect)).length
+  const partialCount = questions.filter(q => q.verdict === 'partial').length
+  const weakCount = questions.length - fullCount - partialCount
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={onClose}>
@@ -103,8 +111,11 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
             <h2 className="text-lg font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="clipboard" size={19} />识别结果确认</h2>
             <p className="text-sm text-gray-500 mt-0.5">
               共 {totalQuestions} 题，
-              <span className="text-green-600 font-medium">正确 {correctCount}</span>，
-              <span className="text-red-500 font-medium">错误 {wrongCount}</span>
+              <span className="text-green-600 font-medium">答对 {fullCount}</span>
+              {partialCount > 0 && (
+                <>，<span className="text-amber-600 font-medium">部分掌握 {partialCount}</span></>
+              )}
+              ，<span className="text-red-500 font-medium">未答到 {weakCount}</span>
             </p>
           </div>
           <button
@@ -147,10 +158,22 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
                     />
                   </label>
 
-                  {/* Status badge */}
-                  <span className={`text-lg flex-shrink-0 ${q.isCorrect ? '' : ''}`}>
-                    {q.isCorrect ? '✅' : '❌'}
-                  </span>
+                  {/* Status badge：解答题显示客观得分，其余题型显示对错 */}
+                  {q.questionType === 'essay' && q.maxScore ? (
+                    <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full flex-shrink-0 ${
+                      q.verdict === 'full'
+                        ? 'bg-green-100 text-green-700'
+                        : q.verdict === 'partial'
+                          ? 'bg-amber-100 text-amber-700'
+                          : 'bg-red-100 text-red-600'
+                    }`}>
+                      {q.score ?? 0}/{q.maxScore} 分
+                    </span>
+                  ) : (
+                    <span className="text-lg flex-shrink-0">
+                      {q.isCorrect ? '✅' : '❌'}
+                    </span>
+                  )}
 
                   {/* Type + index */}
                   <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 flex-shrink-0">
@@ -164,10 +187,10 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
                     </span>
                   )}
 
-                  {/* Essay "pending review" badge */}
-                  {q.questionType === 'essay' && (
-                    <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-orange-100 text-orange-600 flex-shrink-0">
-                      待人工确认
+                  {/* 解答题评档说明 */}
+                  {q.questionType === 'essay' && q.verdict && (
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500 flex-shrink-0">
+                      {q.verdict === 'full' ? '要点齐全' : q.verdict === 'partial' ? '基本掌握·有缺漏' : '要点缺失较多'}
                     </span>
                   )}
 
@@ -255,6 +278,43 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
                   <div className="text-xs px-3 py-2 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
                     <span className="font-medium">⚠️ AI 对你填写的正确答案有疑问：</span>
                     <span className="ml-1">{q.answerNote}</span>
+                  </div>
+                )}
+
+                {/* 解答题客观评分：得分点逐条判定（含学生原文依据） */}
+                {q.questionType === 'essay' && (q.scorePoints || []).length > 0 && (
+                  <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-xs font-medium text-gray-600">得分点核对</span>
+                      <span className="text-xs text-gray-400">
+                        {[
+                          `答到 ${(q.scorePoints || []).filter(p => p.hit === 'hit').length}`,
+                          `部分 ${(q.scorePoints || []).filter(p => p.hit === 'partial').length}`,
+                          `未答到 ${(q.scorePoints || []).filter(p => p.hit === 'miss').length}`,
+                        ].join(' · ')}
+                      </span>
+                    </div>
+                    <ul className="space-y-1.5">
+                      {(q.scorePoints || []).map((p, pi) => (
+                        <li key={pi} className="text-xs leading-relaxed">
+                          <span className="mr-1">
+                            {p.hit === 'hit' ? '✅' : p.hit === 'partial' ? '◐' : '❌'}
+                          </span>
+                          <span className="text-gray-400">[{p.weight}分]</span>
+                          <span className={`ml-1 ${p.hit === 'hit' ? 'text-gray-700' : 'text-gray-500'}`}>
+                            {p.point}
+                          </span>
+                          {p.evidence && (
+                            <div className="ml-5 mt-0.5 text-gray-400">
+                              你的原句：{p.evidence}
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-2 text-xs text-gray-400">
+                      AI 按得分点客观评分，如与老师判分有出入，可点 ✎ 直接改「学生答案」或按实际得分处理
+                    </p>
                   </div>
                 )}
 

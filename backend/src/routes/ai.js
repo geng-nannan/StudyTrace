@@ -6,6 +6,7 @@ const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-flash'
 const { normalizeRequestOptions, isAiParallelMode, parallelBranchBudget } = require('../utils/aiPolicy.js')
 const { LIMITS, hashRequest, AiSemaphore, validateImages } = require('../utils/aiLimits.js')
 const { clientSafeMessage } = require('../utils/errorResponse.js')
+const { normalizeGrading } = require('../utils/grading.js')
 
 // ==================== 全局并发信号量（ST-SEC-003） ====================
 const aiSemaphore = new AiSemaphore()
@@ -918,9 +919,24 @@ router.post('/ai/wrong-answer', async (req, res) => {
 - 主观题中个别字词确实无法辨认时：可辨认的部分照实转录，无法辨认处用「□」占位，并在解析中说明哪一段不确定
 - 解答题：识别学生书写的主要步骤和最终答案
 
-### 3. 正误判断
-- 选择题/填空题：与标准答案字符匹配（忽略大小写、空格）
-- 解答题：评估主要思路是否正确，标记为「待人工确认」（isCorrect=false, reviewed=false）
+### 3. 正误判断与解答题客观评分
+
+**选择题 / 填空题**：与标准答案字符匹配（忽略大小写、空格）；答对 score = maxScore，答错 score = 0（maxScore 记 1）。
+
+**解答题必须给出客观评分**（不得简单标记「待确认」，也不得只写评语不给分）：
+
+1. **提取满分 maxScore**：题干括注中的分值即满分（如「（4分）」→ 4）；无标注时按得分点数量推算，默认 4 分
+2. **拆解得分点**：把标准答案拆成 2~4 个得分点，每个得分点给出独立分值，**各点分值之和必须等于 maxScore**
+3. **逐点判定**（hit 字段）：
+   - hit：学生答到了该要点 —— **必须在该点的 evidence 中逐字摘录学生答案里的原句作为依据**，找不到原文依据就不得判 hit
+   - partial：只沾到边（写了关键词但未展开、表述模糊、方向对但不完整）
+   - miss：未答到或答非所问
+4. **算分**：score = Σ（hit 记该点满分、partial 记一半、miss 记 0），保留一位小数
+5. **分档 verdict**（scoreRate = score / maxScore）：
+   - full：≥0.85（要点齐全）
+   - partial：0.6 ~ 0.85（基本掌握，有缺漏）
+   - weak：<0.6（要点缺失较多）
+6. **严谨性要求**：不做同情性给分；学生只写关键词而逻辑不成立、或写的内容与要点含义不同，不得判 hit；评分依据只能是标准答案的得分点，**不得自行追加得分点**
 
 ### 4. 标签生成
 - 每题生成 2-5 个学科知识点标签
@@ -948,12 +964,37 @@ router.post('/ai/wrong-answer', async (req, res) => {
       "studentAnswer": "学生选的选项",
       "correctAnswer": "正确选项",
       "isCorrect": false,
+      "score": 0,
+      "maxScore": 1,
+      "verdict": "weak",
+      "scorePoints": [],
       "explanation": "解析文字，≤150字",
       "tags": ["标签1", "标签2", "标签3"],
       "confidence": 0.92
+    },
+    {
+      "index": 2,
+      "questionType": "essay",
+      "questionText": "题目原文（含括注分值）",
+      "options": [],
+      "studentAnswer": "学生手写作答的逐字转录",
+      "correctAnswer": "参考答案",
+      "isCorrect": true,
+      "score": 2.5,
+      "maxScore": 4,
+      "verdict": "partial",
+      "scorePoints": [
+        { "point": "得分点描述", "weight": 2, "hit": "hit", "evidence": "学生答案中的原句" },
+        { "point": "另一个得分点", "weight": 2, "hit": "partial", "evidence": "学生答案中的原句" }
+      ],
+      "explanation": "解析文字，≤150字",
+      "tags": ["标签1", "标签2"],
+      "confidence": 0.7
     }
   ]
 }
+
+选择题/填空题：scorePoints 返回空数组；解答题：scorePoints 必须覆盖全部得分点（权重之和 = maxScore）。
 
 如果图片中无法识别任何题目，返回 {"questions": []}`
 
@@ -1008,6 +1049,9 @@ router.post('/ai/wrong-answer', async (req, res) => {
     const questions = parsed.questions.map((q, idx) => {
       const questionType = q.questionType || 'choice'
       const isEssay = questionType === 'essay'
+      // 客观评分归一化（实现见 utils/grading.js，含单元测试）
+      const { isCorrect, score, maxScore, scoreRate, verdict, scorePoints } =
+        normalizeGrading({ ...q, questionType })
 
       return {
         index: q.index || idx + 1,
@@ -1016,18 +1060,25 @@ router.post('/ai/wrong-answer', async (req, res) => {
         options: Array.isArray(q.options) ? q.options : [],
         studentAnswer: q.studentAnswer || '',
         correctAnswer: q.correctAnswer || '',
-        isCorrect: isEssay ? false : (q.isCorrect ?? false),
+        isCorrect,
+        score,
+        maxScore,
+        scoreRate: Math.round(scoreRate * 100) / 100,
+        verdict,
+        scorePoints,
         explanation: q.explanation || '',
         tags: Array.isArray(q.tags) ? q.tags.slice(0, 5) : [],
         confidence: typeof q.confidence === 'number' ? q.confidence : 0.5,
-        reviewed: isEssay ? false : (q.reviewed ?? true),
+        // reviewed 的语义是「是否已进入复习流程」，不再被 AI 的未判定结果占用
+        reviewed: q.reviewed ?? true,
       }
     })
 
     const correctCount = questions.filter(q => q.isCorrect).length
+    const partialCount = questions.filter(q => q.verdict === 'partial').length
     const wrongCount = questions.length - correctCount
 
-    console.log(`[/ai/wrong-answer] 识别完成：${questions.length} 题，正确 ${correctCount}，错误 ${wrongCount}`)
+    console.log(`[/ai/wrong-answer] 识别完成：${questions.length} 题，正确 ${correctCount}，部分掌握 ${partialCount}，错误 ${wrongCount}`)
 
     res.json({
       success: true,

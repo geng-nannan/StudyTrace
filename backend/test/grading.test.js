@@ -1,0 +1,117 @@
+/**
+ * grading — 解答题客观评分归一化单元测试
+ *
+ * 设计原则验证：宁可少给分不可多给；越界/缺失/不自洽的模型输出都要被修正成可信值。
+ */
+const test = require('node:test')
+const assert = require('node:assert/strict')
+
+const {
+  normalizeGrading,
+  normalizeScorePoints,
+  DEFAULT_ESSAY_MAX,
+  FULL_THRESHOLD,
+  PARTIAL_THRESHOLD,
+} = require('../src/utils/grading.js')
+
+test('解答题：正常评分按得分率分档', () => {
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 4, maxScore: 4 }).verdict, 'full')
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 3.5, maxScore: 4 }).verdict, 'full')   // 0.875
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 3, maxScore: 4 }).verdict, 'partial') // 0.75
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 2.4, maxScore: 4 }).verdict, 'partial') // 0.6 边界
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 2.3, maxScore: 4 }).verdict, 'weak')
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 0, maxScore: 4 }).verdict, 'weak')
+})
+
+test('解答题：isCorrect 以得分率阈值（0.6）判定，不再一律 false', () => {
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 3, maxScore: 4 }).isCorrect, true)
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 2, maxScore: 4 }).isCorrect, false)
+  // 模型若给出矛盾的 isCorrect，以得分率覆盖
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 0, maxScore: 4, isCorrect: true }).isCorrect, false)
+})
+
+test('解答题：满分缺失时用默认值，得分缺失时按 isCorrect 反推', () => {
+  const a = normalizeGrading({ questionType: 'essay', score: 2 })
+  assert.equal(a.maxScore, DEFAULT_ESSAY_MAX)
+  assert.equal(a.verdict, 'weak')          // 2/4 = 0.5
+  const b = normalizeGrading({ questionType: 'essay', isCorrect: true })
+  assert.equal(b.score, DEFAULT_ESSAY_MAX)
+  assert.equal(b.verdict, 'full')
+})
+
+test('得分被夹取到 [0, maxScore]（模型会给出越界值）', () => {
+  const over = normalizeGrading({ questionType: 'essay', score: 9, maxScore: 4 })
+  assert.equal(over.score, 4)
+  assert.equal(over.verdict, 'full')
+  const negative = normalizeGrading({ questionType: 'essay', score: -3, maxScore: 4 })
+  assert.equal(negative.score, 0)
+  assert.equal(negative.verdict, 'weak')
+})
+
+test('非法数值（字符串/NaN）不产生 NaN 评分', () => {
+  const r = normalizeGrading({ questionType: 'essay', score: 'abc', maxScore: 'x' })
+  assert.ok(Number.isFinite(r.score))
+  assert.ok(Number.isFinite(r.maxScore))
+  assert.ok(Number.isFinite(r.scoreRate))
+  assert.equal(r.score, 0)
+  assert.equal(r.maxScore, DEFAULT_ESSAY_MAX)
+})
+
+test('选择题/填空题：以字符匹配结果为准，不含得分点', () => {
+  const right = normalizeGrading({ questionType: 'choice', isCorrect: true })
+  assert.equal(right.verdict, 'full')
+  assert.equal(right.score, 1)
+  assert.equal(right.maxScore, 1)
+  assert.deepEqual(right.scorePoints, [])
+
+  const wrong = normalizeGrading({ questionType: 'choice', isCorrect: false })
+  assert.equal(wrong.verdict, 'weak')
+  assert.equal(wrong.score, 0)
+
+  // 填空题即使模型给了离谱的分数，也按 isCorrect 归一到 1 分制
+  const fill = normalizeGrading({ questionType: 'fill', isCorrect: true, score: 7, maxScore: 7 })
+  assert.equal(fill.maxScore, 7)   // 模型显式给的满分予以尊重
+  assert.equal(fill.score, 7)
+})
+
+test('得分点：无效项被过滤，非法 hit 按 miss 保守处理', () => {
+  const pts = normalizeScorePoints([
+    { point: '有效要点', weight: 2, hit: 'hit', evidence: '原句' },
+    { point: '   ', weight: 2, hit: 'hit' },          // 空要点 → 过滤
+    null,
+    { point: '非法判定', weight: 2, hit: 'maybe' },    // 非法 hit → miss
+  ], 4)
+  assert.equal(pts.length, 2)
+  assert.equal(pts[1].hit, 'miss')
+  assert.equal(pts[0].evidence, '原句')
+})
+
+test('得分点：权重之和归一化到满分', () => {
+  const pts = normalizeScorePoints([
+    { point: 'A', weight: 3, hit: 'hit' },
+    { point: 'B', weight: 1, hit: 'miss' },
+  ], 4)
+  const sum = pts.reduce((s, p) => s + p.weight, 0)
+  assert.ok(Math.abs(sum - 4) < 0.05, `权重之和应约等于满分，实际 ${sum}`)
+  assert.equal(pts[0].weight, 3)
+  assert.equal(pts[1].weight, 1)
+})
+
+test('得分点：权重全缺失时平均分配，不超过满分', () => {
+  const pts = normalizeScorePoints([
+    { point: 'A', hit: 'hit' },
+    { point: 'B', hit: 'miss' },
+  ], 4)
+  assert.equal(pts[0].weight, 2)
+  assert.equal(pts[1].weight, 2)
+})
+
+test('得分点：数量上限 6 条，防止模型刷条目', () => {
+  const many = Array.from({ length: 12 }, (_, i) => ({ point: `点${i}`, weight: 1, hit: 'hit' }))
+  assert.equal(normalizeScorePoints(many, 4).length, 6)
+})
+
+test('阈值常量与文档一致', () => {
+  assert.equal(FULL_THRESHOLD, 0.85)
+  assert.equal(PARTIAL_THRESHOLD, 0.6)
+})

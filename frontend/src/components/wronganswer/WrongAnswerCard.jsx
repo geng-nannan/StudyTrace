@@ -94,9 +94,21 @@ export default function WrongAnswerCard({ data, onDelete }) {
           <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
             {TYPE_ICONS[data.questionType] || '📝'} {TYPE_LABELS[data.questionType] || '未知题型'}
           </span>
-          <span className={`text-sm ${data.isCorrect ? 'text-green-500' : 'text-red-500'}`}>
-            {data.isCorrect ? '✅' : '❌'}
-          </span>
+          {data.questionType === 'essay' && data.maxScore ? (
+            <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+              data.verdict === 'full'
+                ? 'bg-green-100 text-green-700'
+                : data.verdict === 'partial'
+                  ? 'bg-amber-100 text-amber-700'
+                  : 'bg-red-100 text-red-600'
+            }`}>
+              {data.score ?? 0}/{data.maxScore} 分
+            </span>
+          ) : (
+            <span className={`text-sm ${data.isCorrect ? 'text-green-500' : 'text-red-500'}`}>
+              {data.isCorrect ? '✅' : '❌'}
+            </span>
+          )}
         </div>
 
         {/* Question text */}

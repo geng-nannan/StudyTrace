@@ -205,6 +205,11 @@ export const createWrongAnswerSlice = (set, get) => ({
       studentAnswer: data.studentAnswer || '',
       correctAnswer: data.correctAnswer || '',
       isCorrect: data.isCorrect ?? false,
+      // 客观评分（解答题）：得分 / 满分 / 得分率分档 / 得分点逐条判定
+      score: typeof data.score === 'number' ? data.score : null,
+      maxScore: typeof data.maxScore === 'number' ? data.maxScore : null,
+      verdict: data.verdict || null,
+      scorePoints: Array.isArray(data.scorePoints) ? data.scorePoints : [],
       explanation: data.explanation || '',
       status: data.status || null,
       tags: data.tags || [],
