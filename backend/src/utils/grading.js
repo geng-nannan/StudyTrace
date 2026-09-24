@@ -44,6 +44,15 @@ function normalizeScorePoints(rawPoints, maxScore) {
   return cleaned.map(p => ({ ...p, weight: round1(maxScore / cleaned.length) }))
 }
 
+/** 由得分点判定反算总分：hit 记满分、partial 记一半、miss 记 0 */
+function scoreFromPoints(points) {
+  return points.reduce((sum, p) => {
+    if (p.hit === 'hit') return sum + p.weight
+    if (p.hit === 'partial') return sum + p.weight / 2
+    return sum
+  }, 0)
+}
+
 /**
  * @param {object} q 模型返回的单题原始对象（至少含 questionType / isCorrect / score / maxScore）
  * @returns {{isCorrect: boolean, score: number, maxScore: number, scoreRate: number, verdict: 'full'|'partial'|'weak', scorePoints: Array}}
@@ -56,10 +65,22 @@ function normalizeGrading(q = {}) {
     ? rawMax
     : (isEssay ? DEFAULT_ESSAY_MAX : DEFAULT_SIMPLE_MAX)
 
+  const round1 = n => Math.round(n * 10) / 10
+  const clamp = n => Math.min(Math.max(0, n), maxScore)
+
+  // 得分点先归一化（权重口径），分数可据此反算
+  const scorePoints = isEssay ? normalizeScorePoints(q.scorePoints, maxScore) : []
+
   const rawScore = Number(q.score)
-  const score = Number.isFinite(rawScore)
-    ? Math.min(Math.max(0, rawScore), maxScore)
-    : (q.isCorrect === true ? maxScore : 0)
+  let score
+  if (Number.isFinite(rawScore)) {
+    score = clamp(rawScore)
+  } else if (scorePoints.length > 0) {
+    // 模型给了逐点判定但漏了总分：由得分点反算，比归零更接近真实
+    score = clamp(round1(scoreFromPoints(scorePoints)))
+  } else {
+    score = q.isCorrect === true ? maxScore : 0
+  }
 
   const scoreRate = maxScore > 0 ? score / maxScore : 0
 
@@ -76,13 +97,14 @@ function normalizeGrading(q = {}) {
     maxScore,
     scoreRate: Math.round(scoreRate * 100) / 100,
     verdict,
-    scorePoints: isEssay ? normalizeScorePoints(q.scorePoints, maxScore) : [],
+    scorePoints,
   }
 }
 
 module.exports = {
   normalizeGrading,
   normalizeScorePoints,
+  scoreFromPoints,
   DEFAULT_ESSAY_MAX,
   DEFAULT_SIMPLE_MAX,
   FULL_THRESHOLD,

@@ -111,6 +111,52 @@ test('得分点：数量上限 6 条，防止模型刷条目', () => {
   assert.equal(normalizeScorePoints(many, 4).length, 6)
 })
 
+test('得分缺失但给了得分点判定时，由得分点反算总分（不归零）', () => {
+  const r = normalizeGrading({
+    questionType: 'essay',
+    maxScore: 4,
+    scorePoints: [
+      { point: '答到点', weight: 2, hit: 'hit' },
+      { point: '部分点', weight: 2, hit: 'partial' },
+    ],
+  })
+  assert.equal(r.score, 3, 'hit 记满分 + partial 记一半 = 3')
+  assert.equal(r.verdict, 'partial')
+  assert.equal(r.isCorrect, true)
+})
+
+test('得分点全 miss 时反算为 0 分', () => {
+  const r = normalizeGrading({
+    questionType: 'essay',
+    maxScore: 4,
+    scorePoints: [
+      { point: 'A', weight: 2, hit: 'miss' },
+      { point: 'B', weight: 2, hit: 'miss' },
+    ],
+  })
+  assert.equal(r.score, 0)
+  assert.equal(r.verdict, 'weak')
+})
+
+test('模型显式给出 score 时以 score 为准（不被得分点覆盖）', () => {
+  const r = normalizeGrading({
+    questionType: 'essay',
+    maxScore: 4,
+    score: 4,
+    scorePoints: [
+      { point: 'A', weight: 2, hit: 'partial' },
+      { point: 'B', weight: 2, hit: 'miss' },
+    ],
+  })
+  assert.equal(r.score, 4)
+  assert.equal(r.verdict, 'full')
+})
+
+test('得分点与 score 都缺失时，才退回 isCorrect 推导', () => {
+  const r = normalizeGrading({ questionType: 'essay', maxScore: 4, isCorrect: true })
+  assert.equal(r.score, 4)
+})
+
 test('阈值常量与文档一致', () => {
   assert.equal(FULL_THRESHOLD, 0.85)
   assert.equal(PARTIAL_THRESHOLD, 0.6)
