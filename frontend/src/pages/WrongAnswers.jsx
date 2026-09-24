@@ -113,6 +113,10 @@ export default function WrongAnswers() {
     knowledgePointIds: [],
   })
 
+  // 手动录入：AI 核验状态与复核面板数据（与拍照路径对齐：核验 → 复核 → 入库）
+  const [manualVerify, setManualVerify] = useState({ verifying: false, failed: false })
+  const [manualReview, setManualReview] = useState(null)
+
   // Trend state
   const [trendDays, setTrendDays] = useState(30)
 
@@ -222,38 +226,107 @@ export default function WrongAnswers() {
     })
   }, [])
 
-  const handleManualSubmit = useCallback(() => {
+  /**
+   * 手动录入提交：先走 AI 核验（判对错 + 解析 + 标签 + 核验正确答案本身），
+   * 再弹与拍照路径一致的复核面板确认后入库。
+   * opts.skipAi = true 时为降级路径（AI 核验失败后用户选择直接录入）。
+   */
+  const handleManualSubmit = useCallback(async (opts = {}) => {
     const { subject, questionText, studentAnswer, correctAnswer, errorType, knowledgePointIds, sourceName } = manualForm
     if (!subject || !questionText.trim() || !correctAnswer.trim()) {
       toast.warning('请填写科目、题目和正确答案')
       return
     }
 
+    const questionType = manualForm.questionType || 'choice'
+    const trimmedQuestion = questionText.trim()
+    const trimmedCorrect = correctAnswer.trim()
+    const trimmedStudent = studentAnswer.trim()
     const options = manualForm.options
       ? manualForm.options.split('\n').map(s => s.trim()).filter(Boolean)
       : []
 
-    const record = addManualWrongAnswer({
-      subject,
-      questionType: manualForm.questionType || 'choice',
-      questionText: questionText.trim(),
-      options,
-      studentAnswer: studentAnswer.trim(),
-      correctAnswer: correctAnswer.trim(),
-      explanation: manualForm.explanation.trim(),
+    const manualExtra = {
+      sourceType: 'manual',
       sourceName: sourceName.trim(),
       errorType: errorType || null,
       knowledgePointIds,
-    })
+    }
 
-    if (record) {
-      toast.success('错题已录入！')
+    // 降级路径：跳过 AI 核验直接录入
+    if (opts.skipAi) {
+      const record = addManualWrongAnswer({
+        ...manualExtra,
+        subject,
+        questionType,
+        questionText: trimmedQuestion,
+        options,
+        studentAnswer: trimmedStudent,
+        correctAnswer: trimmedCorrect,
+        explanation: manualForm.explanation.trim(),
+      })
+      if (record) {
+        toast.success('错题已录入（未经 AI 核验）')
+        setManualEntryOpen(false)
+        setManualVerify({ verifying: false, failed: false })
+        resetManualForm()
+      } else {
+        toast.error('录入失败，请重试')
+      }
+      return
+    }
+
+    setManualVerify({ verifying: true, failed: false })
+    try {
+      const { default: aiClient } = await import('../services/aiClient.js')
+      const data = await aiClient.verifyAnswer({
+        subject,
+        questionType,
+        questionText: trimmedQuestion,
+        options,
+        studentAnswer: trimmedStudent,
+        correctAnswer: trimmedCorrect,
+      })
+      const r = data?.result
+      if (!r) throw new Error('核验返回为空')
+
+      setManualReview({
+        scanResult: {
+          subject,
+          totalQuestions: 1,
+          correctCount: r.isCorrect ? 1 : 0,
+          wrongCount: r.isCorrect ? 0 : 1,
+          questions: [{
+            questionType,
+            questionText: trimmedQuestion,
+            options,
+            studentAnswer: trimmedStudent,
+            correctAnswer: trimmedCorrect,
+            isCorrect: r.isCorrect,
+            // 用户手填的解析优先，未填则用 AI 生成的
+            explanation: manualForm.explanation.trim() || r.explanation,
+            tags: r.tags || [],
+            confidence: r.confidence,
+            answerVerified: r.answerVerified,
+            answerNote: r.answerNote,
+            reviewed: true,
+          }],
+        },
+        extraFields: { ...manualExtra, errorType: r.errorType || manualExtra.errorType },
+      })
       setManualEntryOpen(false)
-      resetManualForm()
-    } else {
-      toast.error('录入失败，请重试')
+      setManualVerify({ verifying: false, failed: false })
+    } catch (err) {
+      setManualVerify({ verifying: false, failed: true })
+      toast.error(`AI 核验失败：${err.message}`)
     }
   }, [manualForm, addManualWrongAnswer, toast, resetManualForm])
+
+  /** 手动录入复核面板保存完成 */
+  const handleManualReviewSave = useCallback(() => {
+    setManualReview(null)
+    resetManualForm()
+  }, [resetManualForm])
 
   const updateManualField = useCallback((field, value) => {
     setManualForm(prev => ({ ...prev, [field]: value }))
@@ -605,6 +678,16 @@ export default function WrongAnswers() {
         />
       )}
 
+      {/* 手动录入 AI 核验复核面板（与拍照路径一致：核验 → 复核 → 入库） */}
+      {manualReview && (
+        <ResultReviewPanel
+          scanResult={manualReview.scanResult}
+          extraFields={manualReview.extraFields}
+          onSave={handleManualReviewSave}
+          onClose={() => setManualReview(null)}
+        />
+      )}
+
       {/* Manual Entry Modal */}
       {manualEntryOpen && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setManualEntryOpen(false)}>
@@ -735,12 +818,31 @@ export default function WrongAnswers() {
             </div>
 
             {/* Footer */}
-            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
-              <button onClick={() => setManualEntryOpen(false)}
-                className="px-5 py-2.5 text-sm text-gray-600 hover:bg-gray-100 rounded-xl transition-colors">取消</button>
-              <button onClick={handleManualSubmit}
-                className="px-6 py-2.5 text-sm font-medium bg-primary text-white rounded-xl hover:bg-primary/90 shadow-sm transition-all">
-                <span className="inline-flex items-center gap-1.5"><CuteIcon name="check" size={16} />保存错题</span>
+            <div className="px-6 py-4 border-t border-gray-100 flex flex-wrap items-center justify-end gap-3">
+              {manualVerify.failed && (
+                <span className="text-xs text-red-500 mr-auto">
+                  AI 核验未成功，可选择重试或跳过
+                </span>
+              )}
+              <button onClick={() => setManualEntryOpen(false)} disabled={manualVerify.verifying}
+                className="px-5 py-2.5 text-sm text-gray-600 hover:bg-gray-100 rounded-xl transition-colors disabled:opacity-50">取消</button>
+              {manualVerify.failed && (
+                <button onClick={() => handleManualSubmit({ skipAi: true })}
+                  className="px-5 py-2.5 text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl hover:bg-amber-100 transition-colors">
+                  跳过核验直接录入
+                </button>
+              )}
+              <button onClick={() => handleManualSubmit()} disabled={manualVerify.verifying}
+                className="px-6 py-2.5 text-sm font-medium bg-primary text-white rounded-xl hover:bg-primary/90 shadow-sm transition-all disabled:opacity-60">
+                {manualVerify.verifying ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <CuteIcon name="refresh" size={16} />AI 核验中...
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5">
+                    <CuteIcon name="check" size={16} />{manualVerify.failed ? '重试 AI 核验' : '保存错题'}
+                  </span>
+                )}
               </button>
             </div>
           </div>

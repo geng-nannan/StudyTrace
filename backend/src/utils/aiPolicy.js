@@ -18,6 +18,7 @@ const AI_POLICY = {
   flashcards:       { maxTokens: 6000, temperature: 0.5, description: '闪卡生成', thinking: 'disabled' },
   mindmap:          { maxTokens: 6000, temperature: 0.3, description: '思维导图', thinking: 'disabled' },
   'wrong-answer':   { maxTokens: 8000, temperature: 0.1, description: '错题 OCR', thinking: 'disabled' },
+  'verify-answer':  { maxTokens: 2000, temperature: 0.1, description: '手动录入单题核验', thinking: 'disabled' },
   'generate-graph': { maxTokens: 12000, temperature: 0.3, description: '图谱生成', thinking: 'disabled' },
   'generate-exam':  { maxTokens: 12000, temperature: 0.3, description: '试卷生成', thinking: 'disabled' },
   default:          { maxTokens: 4096, temperature: 0.7, description: '默认通用' },

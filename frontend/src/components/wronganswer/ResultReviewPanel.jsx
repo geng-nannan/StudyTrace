@@ -9,7 +9,7 @@ const TYPE_LABELS = {
   essay: '📖 解答题',
 }
 
-export default function ResultReviewPanel({ scanResult, onSave, onClose }) {
+export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFields }) {
   const toast = useToast()
   const addWrongAnswer = useStore(s => s.addWrongAnswer)
 
@@ -73,6 +73,8 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose }) {
           confidence: q.confidence ?? 1.0,
           sourceBatchId: scanResult.batchId || '',
           reviewed: q.reviewed ?? true,
+          // 手动录入等来源的特有字段（sourceName / errorType / knowledgePointIds / sourceType）
+          ...(extraFields || {}),
         })
         savedRecords.push(record)
       } catch (err) {
@@ -82,7 +84,7 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose }) {
 
     toast.success(`已保存 ${savedRecords.length} 道错题`)
     if (onSave) onSave(savedRecords)
-  }, [questions, scanResult, addWrongAnswer, onSave, toast])
+  }, [questions, scanResult, addWrongAnswer, onSave, toast, extraFields])
 
   if (!scanResult) return null
 
@@ -241,6 +243,14 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose }) {
                     )}
                   </div>
                 </div>
+
+                {/* AI 对「正确答案」本身的核验提示（手动录入核验路径） */}
+                {q.answerVerified === false && q.answerNote && (
+                  <div className="text-xs px-3 py-2 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
+                    <span className="font-medium">⚠️ AI 对你填写的正确答案有疑问：</span>
+                    <span className="ml-1">{q.answerNote}</span>
+                  </div>
+                )}
 
                 {/* Explanation */}
                 <div>

@@ -13,7 +13,7 @@ const {
 } = require('../src/utils/aiPolicy.js')
 
 describe('AI_POLICY', () => {
-  const REQUIRED = ['health', 'weekly-insight', 'assistant', 'quiz', 'feynman-review', 'grade-exam', 'flashcards', 'mindmap', 'wrong-answer', 'generate-graph', 'generate-exam', 'default']
+  const REQUIRED = ['health', 'weekly-insight', 'assistant', 'quiz', 'feynman-review', 'grade-exam', 'flashcards', 'mindmap', 'wrong-answer', 'verify-answer', 'generate-graph', 'generate-exam', 'default']
 
   it('定义了所有必需端点策略', () => {
     for (const key of REQUIRED) {

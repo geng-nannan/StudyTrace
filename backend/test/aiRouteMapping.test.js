@@ -39,7 +39,9 @@ describe('AI 路由 → 策略名称映射', () => {
   }
 
   it('所有 normalizeRequestOptions 调用使用已定义的策略', () => {
-    const definedPolicies = ['health', 'weekly-insight', 'assistant', 'quiz', 'feynman-review', 'grade-exam', 'flashcards', 'mindmap', 'wrong-answer', 'generate-graph', 'generate-exam', 'default']
+    // 动态读取策略表，避免新增端点时漏同步（历史教训：硬编码清单会漂移）
+    const { AI_POLICY } = require('../src/utils/aiPolicy.js')
+    const definedPolicies = Object.keys(AI_POLICY)
     const re = /normalizeRequestOptions\(["']([^"']+)["']\)/g
     let match
     while ((match = re.exec(source)) !== null) {

@@ -35,6 +35,11 @@ export const aiClient = {
     return apiClient.post('/ai/wrong-answer', body)
   },
 
+  /** 手动录入单题核验（判对错 + 解析 + 标签 + 核验正确答案本身） */
+  verifyAnswer(body) {
+    return apiClient.post('/ai/verify-answer', body)
+  },
+
   /** 生成试卷 */
   generateExam(body) {
     return apiClient.post('/ai/generate-exam', body)

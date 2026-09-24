@@ -1044,6 +1044,114 @@ router.post('/ai/wrong-answer', async (req, res) => {
   }
 })
 
+// ==================== 手动录入单题核验（文本，无图片） ====================
+// 与拍照识别对齐：判对错 + 生成解析 + 知识点标签 + 核验学生填写的「正确答案」本身
+router.post('/ai/verify-answer', async (req, res) => {
+  const {
+    subject,
+    questionType = 'choice',
+    questionText,
+    options,
+    studentAnswer,
+    correctAnswer,
+  } = req.body
+
+  // 参数校验
+  if (!questionText || !String(questionText).trim()) {
+    return res.status(400).json({ error: '缺少题目内容' })
+  }
+  if (!correctAnswer || !String(correctAnswer).trim()) {
+    return res.status(400).json({ error: '缺少正确答案' })
+  }
+
+  const typeLabel = { choice: '选择题', fill: '填空题', essay: '解答题' }[questionType] || '题目'
+  const optionsText = Array.isArray(options) && options.length > 0
+    ? `\n选项：\n${options.map(o => `- ${o}`).join('\n')}`
+    : ''
+
+  const systemPrompt = `你是一个初中错题校核助手。学生会手动录入一道错题，请核验它并输出结构化结果。
+
+## 核验任务
+
+1. **answerVerified**：判断学生填写的「正确答案」本身是否正确、完整
+   - true：正确（含等价的等价写法、单位完整）
+   - false：明显错误或与题目矛盾
+   - 若为 false，在 answerNote 中给出你认为的正确结果；若无法确定，answerVerified 置 false 且 answerNote 说明存疑原因
+   - answerVerified 为 true 时，answerNote 返回空字符串
+
+2. **isCorrect**：学生作答与正确答案是否一致
+   - 选择题：严格比对选项字母（忽略大小写与空格）
+   - 填空题：忽略大小写、空格与等价的数学写法
+   - 解答题：评估主要思路与最终结果，若学生答案不完整 → false
+   - 学生未填写作答（空字符串）→ isCorrect 置 false，解析中提示未作答
+
+3. **explanation**：解析，≤150 字，直指错误原因 + 正确解法，语气亲切，适合初中生阅读
+
+4. **tags**：2-5 个学科知识点标签，使用通用教材术语，每个 ≤8 字
+
+5. **errorType**：错因归类，只能是 concept（概念）、calculation（计算）、reading（审题）、forgetting（遗忘）之一
+
+6. **confidence**：0-1，本次核验的置信度（题目信息不足或解答题主观性强时给较低值）
+
+## 输出格式（严格 JSON，无任何额外文字）
+
+{
+  "answerVerified": true,
+  "answerNote": "",
+  "isCorrect": false,
+  "explanation": "解析文字",
+  "tags": ["标签1", "标签2"],
+  "errorType": "calculation",
+  "confidence": 0.9
+}`
+
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    {
+      role: 'user',
+      content: `科目：${(subject || '未指定').trim()}
+题型：${typeLabel}
+题目：${String(questionText).trim()}${optionsText}
+学生的作答：${studentAnswer && String(studentAnswer).trim() ? String(studentAnswer).trim() : '（未填写）'}
+学生填写的正确答案：${String(correctAnswer).trim()}
+
+请核验并输出 JSON。`,
+    },
+  ]
+
+  try {
+    const content = await callDeepSeekWithDedupe(messages, normalizeRequestOptions('verify-answer'))
+    const jsonMatch = content.match(/\{[\s\S]*\}/)
+    if (!jsonMatch) throw new Error('AI 返回格式错误')
+
+    const parsed = JSON.parse(jsonMatch[0])
+
+    // 归一化：字段缺失时给出安全默认值，避免前端拿到 undefined
+    const result = {
+      answerVerified: parsed.answerVerified === true,
+      answerNote: typeof parsed.answerNote === 'string' ? parsed.answerNote : '',
+      isCorrect: parsed.isCorrect === true,
+      explanation: typeof parsed.explanation === 'string' ? parsed.explanation : '',
+      tags: Array.isArray(parsed.tags) ? parsed.tags.slice(0, 5) : [],
+      errorType: ['concept', 'calculation', 'reading', 'forgetting'].includes(parsed.errorType)
+        ? parsed.errorType
+        : null,
+      confidence: typeof parsed.confidence === 'number'
+        ? Math.min(1, Math.max(0, parsed.confidence))
+        : 0.5,
+    }
+
+    console.log(`[/ai/verify-answer] 核验完成：isCorrect=${result.isCorrect}, answerVerified=${result.answerVerified}`)
+    res.json({ success: true, result })
+  } catch (err) {
+    console.error('[/ai/verify-answer]', err.message)
+    if (err.message?.includes('timeout') || err.message?.includes('超时')) {
+      return res.status(504).json({ error: 'AI 核验超时，请稍后重试' })
+    }
+    res.status(500).json({ error: clientSafeMessage(err, 'AI 核验失败，请稍后重试') })
+  }
+})
+
 // ==================== 试卷生成 ====================
 router.post('/ai/generate-exam', async (req, res) => {
   const { paperType, subject, questionCount, wrongAnswers, knowledgePoints, examName } = req.body
