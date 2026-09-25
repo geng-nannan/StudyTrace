@@ -951,6 +951,7 @@ router.post('/ai/wrong-answer', async (req, res) => {
    - **判定以「该要点是否被学生表达过」为准，不要因为学生表述不精炼、口语化、有错别字就判 miss**；也不要因为参考答案措辞更"标准"就判学生没有答到
    - 学生完全没有作答（空白）→ 所有点判 miss，并在解析中说明未作答
    - 学生答案与题目完全无关 → 所有点判 miss
+   - **每个点额外给出 confident 字段**：true = 该点判定有把握；false = 判定处于边界（学生表述与该要点的关系含糊，换个角度理解可能结论不同）——**请如实标注，不要默认给 true**；判不准时不失分地说明比给出一个看似确定的错误判断更有价值
 4. **算分**：score = Σ（hit 记该点满分、miss 记 0）。**score 必须等于各点得分之和**，不得给出未经逐点累加的印象分
 5. **分档 verdict**（scoreRate = score / maxScore）：
    - full：≥0.85（要点齐全）
@@ -1011,8 +1012,8 @@ router.post('/ai/wrong-answer', async (req, res) => {
       "maxScore": 4,
       "verdict": "partial",
       "scorePoints": [
-        { "point": "得分点描述", "weight": 1, "hit": "hit", "evidence": "学生答案中的原句" },
-        { "point": "另一个得分点", "weight": 1, "hit": "miss", "evidence": "" }
+        { "point": "得分点描述", "weight": 1, "hit": "hit", "confident": true, "evidence": "学生答案中的原句" },
+        { "point": "另一个得分点", "weight": 1, "hit": "miss", "confident": false, "evidence": "" }
       ],
       "explanation": "解析文字，≤150字",
       "tags": ["标签1", "标签2"],

@@ -31,6 +31,8 @@ function normalizeScorePoints(rawPoints, maxScore) {
       weight: Number.isFinite(Number(p.weight)) && Number(p.weight) > 0 ? Number(p.weight) : 0,
       hit: VALID_HITS.includes(p.hit) ? p.hit : 'miss',
       evidence: typeof p.evidence === 'string' ? p.evidence.trim() : '',
+      // 模型自评的把握程度：缺省视为有把握（只在明确 false 时提示用户核对）
+      confident: p.confident !== false,
     }))
 
   if (cleaned.length === 0) return []

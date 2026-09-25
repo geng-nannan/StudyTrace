@@ -320,6 +320,9 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
                           <span className={`ml-1 ${p.hit === 'hit' ? 'text-gray-700' : 'text-gray-500'}`}>
                             {p.point}
                           </span>
+                          {p.confident === false && (
+                            <span className="ml-1 text-amber-500" title="AI 对此点的判定处于边界，建议对照原文核对">⚠️</span>
+                          )}
                           {p.evidence && (
                             <div className="ml-5 mt-0.5 text-gray-400">
                               你的原句：{p.evidence}

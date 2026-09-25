@@ -188,6 +188,17 @@ test('选择题/填空题不适用评分失败判定（以 isCorrect 为准）',
   assert.equal(r.score, 0)
 })
 
+test('得分点保留模型自评的「不确定」标记（confident）', () => {
+  const pts = normalizeScorePoints([
+    { point: 'A', weight: 1, hit: 'hit' },
+    { point: 'B', weight: 1, hit: 'miss', confident: false },
+    { point: 'C', weight: 1, hit: 'hit', confident: true },
+  ], 3)
+  assert.equal(pts[0].confident, true, '缺省视为有把握（只在明确 false 时提示用户核对）')
+  assert.equal(pts[1].confident, false)
+  assert.equal(pts[2].confident, true)
+})
+
 test('阈值常量与文档一致', () => {
   assert.equal(FULL_THRESHOLD, 0.85)
   assert.equal(PARTIAL_THRESHOLD, 0.6)
