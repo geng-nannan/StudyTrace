@@ -144,18 +144,18 @@ test('得分点全 miss 时反算为 0 分', () => {
   assert.equal(r.verdict, 'weak')
 })
 
-test('模型显式给出 score 时以 score 为准（不被得分点覆盖）', () => {
+test('有得分点判定时总分由得分点反算，不采信模型给的总分', () => {
   const r = normalizeGrading({
     questionType: 'essay',
     maxScore: 4,
-    score: 4,
+    score: 4,   // 模型报满分
     scorePoints: [
-      { point: 'A', weight: 2, hit: 'partial' },
-      { point: 'B', weight: 2, hit: 'miss' },
+      { point: 'A', weight: 2, hit: 'partial' },   // 实得 1
+      { point: 'B', weight: 2, hit: 'miss' },      // 实得 0
     ],
   })
-  assert.equal(r.score, 4)
-  assert.equal(r.verdict, 'full')
+  assert.equal(r.score, 1, '应反算为 1 分，否则界面会出现「明细 1 分、总分 4 分」的自相矛盾')
+  assert.equal(r.verdict, 'weak')
 })
 
 test('评分失败判定：解答题既无得分点也无分数 → 标记 gradingFailed，score 为 null（不记 0 分）', () => {

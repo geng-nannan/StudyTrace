@@ -73,11 +73,13 @@ function normalizeGrading(q = {}) {
 
   const rawScore = Number(q.score)
   let score
-  if (Number.isFinite(rawScore)) {
-    score = clamp(rawScore)
-  } else if (scorePoints.length > 0) {
-    // 模型给了逐点判定但漏了总分：由得分点反算，比归零更接近真实
+  if (scorePoints.length > 0) {
+    // 有逐点判定时，**一律由得分点反算**，不采信模型给的总分：
+    // 实测模型的总分常与它自己的逐点判定不一致（如判定 H-H-H-P 却报 3 分），
+    // 采信它会让界面出现「得分点核对显示 3.5 分的内容、总分却写 3 分」的矛盾。
     score = clamp(round1(scoreFromPoints(scorePoints)))
+  } else if (Number.isFinite(rawScore)) {
+    score = clamp(rawScore)
   } else {
     score = q.isCorrect === true ? maxScore : 0
   }
