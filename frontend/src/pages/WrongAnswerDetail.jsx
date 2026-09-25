@@ -92,6 +92,8 @@ export default function WrongAnswerDetail() {
   const [stage, setStage] = useState('confirm')
   // 手动调整 AI 评分（AI 评分有波动，用户应能覆盖）
   const [showScoreEdit, setShowScoreEdit] = useState(false)
+  // 精确评分（多轮投票）进行中
+  const [regrading, setRegrading] = useState(false)
   const [showMoreOptions, setShowMoreOptions] = useState(false)
 
   // ── Leave protection ──
@@ -197,6 +199,39 @@ export default function WrongAnswerDetail() {
     })
     setShowScoreEdit(false)
     toast.success(`评分已调整为 ${newScore} / ${wrongAnswer.maxScore} 分`)
+  }
+
+  /** 精确评分：同一道题跑多轮投票，降低判定波动（重要题目用） */
+  const handlePreciseRegrade = async () => {
+    if (!wrongAnswer || !(wrongAnswer.scorePoints || []).length) {
+      toast.warning('该题没有得分点信息，无法精确评分')
+      return
+    }
+    setRegrading(true)
+    try {
+      const { default: aiClient } = await import('../services/aiClient.js')
+      const resp = await aiClient.regrade({
+        subject: wrongAnswer.subject,
+        questionText: wrongAnswer.questionText,
+        studentAnswer: wrongAnswer.studentAnswer,
+        correctAnswer: wrongAnswer.correctAnswer,
+        scorePoints: wrongAnswer.scorePoints,
+        maxScore: wrongAnswer.maxScore,
+      })
+      const r = resp?.data
+      if (!r || !Array.isArray(r.scorePoints)) throw new Error('返回数据异常')
+      updateWrongAnswer(wrongAnswer.id, {
+        scorePoints: r.scorePoints,
+        score: r.score,
+        verdict: r.verdict,
+        isCorrect: r.isCorrect,
+      })
+      toast.success(`精确评分完成：${r.rounds} 轮投票，${r.unanimousPoints}/${r.scorePoints.length} 个得分点判定一致 → ${r.score}/${r.maxScore} 分`)
+    } catch (err) {
+      toast.error(`精确评分失败：${err.message}`)
+    } finally {
+      setRegrading(false)
+    }
   }
 
   // ── Join review (stage 3 → done) ──
@@ -377,12 +412,19 @@ export default function WrongAnswerDetail() {
                 </ul>
               )}
 
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2 pt-1">
                 <span className="text-xs text-gray-400">与老师判分有出入？</span>
                 <button
                   onClick={() => setShowScoreEdit(!showScoreEdit)}
                   className="text-xs px-2 py-1 rounded-lg bg-white border border-gray-200 text-gray-600 hover:border-primary hover:text-primary transition-colors">
                   {showScoreEdit ? '收起' : '✎ 调整得分'}
+                </button>
+                <button
+                  onClick={handlePreciseRegrade}
+                  disabled={regrading}
+                  title="同一道题跑 3 轮判定投票，降低波动；适合重要题目（约 20 秒）"
+                  className="text-xs px-2 py-1 rounded-lg bg-white border border-gray-200 text-gray-600 hover:border-primary hover:text-primary transition-colors disabled:opacity-60">
+                  {regrading ? '精确评分中…（约 20 秒）' : '🎯 精确评分'}
                 </button>
               </div>
 

@@ -40,6 +40,11 @@ export const aiClient = {
     return apiClient.post('/ai/verify-answer', body)
   },
 
+  /** 精确评分（多轮投票，仅解答题；成本为一次识别的数倍，用于重要题目） */
+  regrade(body) {
+    return apiClient.post('/ai/regrade', body)
+  },
+
   /** 生成试卷 */
   generateExam(body) {
     return apiClient.post('/ai/generate-exam', body)

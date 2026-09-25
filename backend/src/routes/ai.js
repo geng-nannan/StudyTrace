@@ -1288,6 +1288,120 @@ router.post('/ai/verify-answer', async (req, res) => {
   }
 })
 
+// ==================== 精确评分（多轮投票，仅解答题） ====================
+// 用于"重要题目"场景：同一道题跑多轮逐点判定，逐点取多数票。
+// 额外收获：多轮是否一致本身就是最客观的把握度指标（比模型自评可靠）。
+router.post('/ai/regrade', async (req, res) => {
+  const { subject, questionText, studentAnswer, correctAnswer, scorePoints, maxScore } = req.body
+
+  if (!questionText || !String(questionText).trim()) {
+    return res.status(400).json({ error: '缺少题目内容' })
+  }
+  if (!Array.isArray(scorePoints) || scorePoints.length === 0) {
+    return res.status(400).json({ error: '缺少得分点清单（需先完成一次识别）' })
+  }
+  if (scorePoints.length > 6) {
+    return res.status(400).json({ error: '得分点过多，最多支持 6 个' })
+  }
+
+  const pointList = scorePoints
+    .map((p, i) => `${i + 1}. ${String(p.point || '').trim()}（${p.weight ?? 1} 分）`)
+    .join('\n')
+
+  const systemPrompt = `你是一个初中试卷评分助手。用户会给你一道题、学生的作答、参考答案，以及**已经确定好的得分点清单**。
+
+## 你的任务
+**只做逐点判定**：不得增删、合并、拆分或改写得分点，得分点文本必须**原样返回**。
+
+对每个得分点判断学生是否答到：
+- hit：学生答案的**大意**覆盖了该要点（允许同义表述、不必逐字），并引用最能代表该要点的学生原句作为 evidence
+- miss：完全没有涉及该要点
+- **不设部分分**（答到即得该点满分，未答到记 0）
+- 不要因为学生表述不精炼、口语化、有错别字就判 miss
+- 同时给出 confident 字段：true = 有把握；false = 判定处于边界
+
+## 输出格式（严格 JSON，无任何额外文字）
+{"scorePoints": [{"point": "原样返回的得分点文本", "hit": "hit", "confident": true, "evidence": "学生原句或空字符串"}]}`
+
+  const userContent = `科目：${(subject || '未指定').trim()}
+题目：${String(questionText).trim()}
+学生的作答：${studentAnswer && String(studentAnswer).trim() ? String(studentAnswer).trim() : '（未填写）'}
+参考答案：${correctAnswer && String(correctAnswer).trim() ? String(correctAnswer).trim() : '（未提供）'}
+
+得分点清单（请逐点判定，文本原样返回）：
+${pointList}`
+
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: userContent },
+  ]
+
+  const ROUNDS = 3
+  try {
+    const verdicts = []
+    for (let i = 0; i < ROUNDS; i++) {
+      try {
+        const content = await callDeepSeek(messages, normalizeRequestOptions('verify-answer'))
+        const m = content.match(/\{[\s\S]*\}/)
+        const parsed = m ? JSON.parse(m[0]) : null
+        if (parsed && Array.isArray(parsed.scorePoints)) verdicts.push(parsed.scorePoints)
+      } catch (roundErr) {
+        console.warn(`[/ai/regrade] 第 ${i + 1} 轮失败：`, roundErr.message)
+      }
+    }
+
+    if (verdicts.length === 0) {
+      return res.status(502).json({ error: '精确评分失败，请稍后重试' })
+    }
+
+    // 逐点多数票（按索引与基准得分点配对，基准文本为准）
+    const merged = scorePoints.map((base, idx) => {
+      const votes = verdicts
+        .map(v => (v[idx] && ['hit', 'miss', 'partial'].includes(v[idx].hit)) ? v[idx] : null)
+        .filter(Boolean)
+      const hitVotes = votes.filter(v => v.hit === 'hit').length
+      const hit = votes.length > 0 ? hitVotes * 2 > votes.length : false
+      const unanimous = votes.length > 1 && votes.every(v => v.hit === votes[0].hit)
+      // 取一条与最终判定一致的 evidence，避免出现"判 miss 却带依据"的矛盾
+      const evidence = (votes.find(v => (v.hit === 'hit') === hit) || {}).evidence || ''
+      return {
+        point: String(base.point || '').trim(),
+        weight: Number(base.weight) || 1,
+        hit: hit ? 'hit' : 'miss',
+        // 多轮一致 → 有把握；有分歧 → 不确定（这是客观标定，优于模型自评）
+        confident: unanimous,
+        evidence: typeof evidence === 'string' ? evidence.trim() : '',
+      }
+    })
+
+    const grading = normalizeGrading({
+      questionType: 'essay',
+      maxScore: Number(maxScore) > 0 ? Number(maxScore) : (Number(scorePoints.reduce((s, p) => s + (Number(p.weight) || 1), 0)) || 4),
+      scorePoints: merged,
+    })
+
+    const agreedPoints = merged.filter(p => p.confident).length
+    console.log(`[/ai/regrade] 精确评分完成：${verdicts.length}/${ROUNDS} 轮有效，得分点一致 ${agreedPoints}/${merged.length}`)
+
+    res.json({
+      success: true,
+      data: {
+        scorePoints: grading.scorePoints,
+        score: grading.score,
+        maxScore: grading.maxScore,
+        verdict: grading.verdict,
+        isCorrect: grading.isCorrect,
+        rounds: verdicts.length,
+        roundsRequested: ROUNDS,
+        unanimousPoints: agreedPoints,
+      },
+    })
+  } catch (err) {
+    console.error('[/ai/regrade]', err.message)
+    res.status(500).json({ error: clientSafeMessage(err, '精确评分失败，请稍后重试') })
+  }
+})
+
 // ==================== 试卷生成 ====================
 router.post('/ai/generate-exam', async (req, res) => {
   const { paperType, subject, questionCount, wrongAnswers, knowledgePoints, examName } = req.body

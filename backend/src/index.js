@@ -165,6 +165,8 @@ app.get('/api/admin/diagnostics', requireAuth, (_req, res) => {
 app.use('/api/ai/feynman-review', lightLimiter)
 app.use('/api/ai/weekly-insight', lightLimiter)
 app.use('/api/ai/verify-answer', lightLimiter)
+// 精确评分一次要跑 3 轮上游调用，按重量级限流
+app.use('/api/ai/regrade', heavyLimiter)
 app.use('/api/ai/generate-graph', heavyLimiter)
 app.use('/api/ai/flashcards', heavyLimiter)
 app.use('/api/ai/mindmap', heavyLimiter)
