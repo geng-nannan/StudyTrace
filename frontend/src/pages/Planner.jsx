@@ -278,6 +278,9 @@ export default function Planner() {
                 ? '管理你的考试计划，随时掌握倒计时'
                 : 'AI 基于知识点掌握度 + 错题 + 考试数据生成每日学习计划'}
             </p>
+            {activeTab === 'planner' && (
+              <p className="text-xs text-gray-400 mt-1">生成时会发送知识点名称、科目、考试日期等汇总信息给 AI；不会发送笔记正文或错题原文。</p>
+            )}
           </div>
           {activeTab === 'planner' && (
             <div className="flex items-center gap-2">

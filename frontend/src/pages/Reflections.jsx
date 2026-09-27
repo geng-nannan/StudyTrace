@@ -24,6 +24,37 @@ export default function Reflections() {
   const [oridSteps, setOridSteps] = useState({ O: '', R: '', I: '', D: '' })
   const [activeTab, setActiveTab] = useState('all') // 'all' | 'daily' | 'weekly' | 'monthly'
   const [confirmState, setConfirmState] = useState(null)
+  const [aiFeedback, setAiFeedback] = useState({ source: '', text: '' })
+  const [aiFeedbackLoading, setAiFeedbackLoading] = useState(false)
+  const [aiFeedbackError, setAiFeedbackError] = useState('')
+
+  const aiReflectionText = useMemo(() => {
+    const answeredPrompts = (draft.prompts || [])
+      .filter(prompt => prompt.answer?.trim())
+      .map(prompt => `${prompt.question}\n${prompt.answer}`)
+    const reflectionContent = draft.mode === 'orid'
+      ? Object.entries(oridSteps).map(([key, value]) => `${key}: ${value}`).filter(item => !item.endsWith(': ')).join('\n')
+      : draft.content
+    return [reflectionContent, ...answeredPrompts].filter(Boolean).join('\n\n').trim()
+  }, [draft, oridSteps])
+
+  const handleAiFeedback = async () => {
+    if (!aiReflectionText || aiFeedbackLoading) return
+    setAiFeedbackLoading(true)
+    setAiFeedbackError('')
+    try {
+      const { default: aiClient } = await import('../services/aiClient.js')
+      const result = await aiClient.quiz({
+        question: `请作为学习复盘助手，对这篇${TYPE_CONFIG[draft.type]?.label || '学习'}反思给出 150 字以内的具体反馈。指出一个从原文能看出的收获或模式、一个值得继续追问的问题、一个可执行的下一步。只依据原文，不要臆测成绩、性格或心理原因，也不要重复原文。以下是用户主动提交的反思内容：\n${JSON.stringify({ title: draft.title, content: aiReflectionText.slice(0, 8000) })}`,
+      })
+      if (!result?.answer) throw new Error(result?.error || 'AI 没有返回复盘建议')
+      setAiFeedback({ source: aiReflectionText, text: result.answer })
+    } catch (err) {
+      setAiFeedbackError(err.message || '生成失败，请稍后重试')
+    } finally {
+      setAiFeedbackLoading(false)
+    }
+  }
 
   // 按类型筛选
   const filtered = useMemo(() => {
@@ -331,6 +362,13 @@ export default function Reflections() {
                     rows={8}
                   />
                 </div>
+                {aiFeedback.source === aiReflectionText && aiFeedback.text && (
+                  <section aria-label="AI 反思建议" className="mx-6 mb-6 rounded-xl border border-violet-200 bg-violet-50/70 p-4">
+                    <h3 className="text-sm font-semibold text-violet-900 mb-2">AI 复盘建议</h3>
+                    <p className="text-sm text-gray-700 leading-6 whitespace-pre-wrap">{aiFeedback.text}</p>
+                  </section>
+                )}
+                {aiFeedbackError && <p role="alert" className="mx-6 mb-4 text-sm text-rose-600">{aiFeedbackError}</p>}
               </div>
 
               {/* 底部操作栏 */}
@@ -340,6 +378,14 @@ export default function Reflections() {
                   {draft.type === 'weekly' && '📊 每周反思帮你回顾一周的学习，发现规律和进步'}
                   {draft.type === 'monthly' && '📆 每月深度反思，调整学习策略和方向'}
                 </div>
+                <button
+                  onClick={handleAiFeedback}
+                  disabled={!aiReflectionText || aiFeedbackLoading}
+                  title="点击后会把当前反思内容发送给已配置的 AI；建议不会自动保存"
+                  className="px-3 py-2 text-violet-700 bg-violet-50 hover:bg-violet-100 rounded-lg transition-colors text-sm disabled:opacity-50"
+                >
+                  {aiFeedbackLoading ? '生成中…' : 'AI 复盘建议'}
+                </button>
                 <div className="flex gap-3">
                   <button
                     onClick={() => setShowEditor(false)}

@@ -12,6 +12,7 @@ import useGuidance from '../hooks/useGuidance.js'
 import PageGuide from '../components/guidance/PageGuide.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import NoteCompletionGuide from '../components/notes/NoteCompletionGuide.jsx'
+import NoteMindmapTool from '../components/notes/NoteMindmapTool.jsx'
 import CuteIcon from '../components/CuteIcon.jsx'
 import { NotePencil, MagnifyingGlass, Cards, BookOpenText, Graph, Link as LinkIcon } from '@phosphor-icons/react'
 const ICON = { size: 18, weight: 'bold' }
@@ -778,6 +779,14 @@ export default function Notes() {
                     {editingNote ? <><CuteIcon name="pen" size={16} />编辑笔记</> : <>＋ 新建笔记</>}
                   </h3>
                   <div className="flex items-center gap-2">
+                    <NoteMindmapTool
+                      title={formTitle}
+                      content={formContent}
+                      onInsert={(markdown) => {
+                        setFormContent(previous => [previous.trimEnd(), markdown].filter(Boolean).join('\n\n') + '\n')
+                        markUnsaved()
+                      }}
+                    />
                     <button onClick={() => setPreviewMode(!previewMode)}
                       className="text-xs px-2.5 py-1.5 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors inline-flex items-center gap-1">
                       {previewMode ? <><CuteIcon name="pen" size={13} />编辑</> : <><CuteIcon name="eye" size={13} />预览</>}

@@ -146,37 +146,59 @@ export const createPlannerSlice = (set, get) => ({
       const exams = store.exams || []
       const notes = store.notes || []
       const bktParams = store.bktParams || {}
+      const graphNodes = store.graphNodes || []
       const flashcards = store.flashcards || []
+      const graphNodeById = new Map(graphNodes.map(node => [String(node.id), node]))
+      const getKnowledgeLabels = (ids = []) => [...new Set(ids
+        .map(id => graphNodeById.get(String(id))?.label)
+        .filter(Boolean))].slice(0, 8)
 
       // 按科目统计薄弱知识点
       const wrongBySubject = {}
       wrongAnswers.forEach(w => {
         const subj = w.subject || '未分类'
         if (!wrongBySubject[subj]) wrongBySubject[subj] = []
-        wrongBySubject[subj].push(w)
+        wrongBySubject[subj].push({ topics: getKnowledgeLabels(w.knowledgePointIds || []) })
       })
 
       // 找出 BKT 掌握度低的知识点 (pL < 0.5)
       const weakNodes = Object.entries(bktParams)
         .filter(([, params]) => (params.pL ?? 0.5) < 0.5)
-        .map(([nodeId, params]) => ({ nodeId, pL: params.pL }))
+        .map(([nodeId, params]) => ({
+          label: graphNodeById.get(String(nodeId))?.label || `知识点 ${nodeId}`,
+          masteryPercent: Math.round((params.pL ?? 0.5) * 100),
+        }))
 
       // 待复习闪卡
       const dueCards = store.getDueFlashcards?.() || []
+      const weekDates = getWeekDateList(ws)
+      const weekDateSet = new Set(weekDates)
+      const upcomingExams = exams.flatMap(exam => {
+        const date = exam.date || exam.examDate || exam.scheduledDate
+        if (!date || !weekDateSet.has(String(date).slice(0, 10))) return []
+        return [{
+          date: String(date).slice(0, 10),
+          subject: exam.subject || '',
+        }]
+      }).slice(0, 10)
+      const dueTopics = [...new Set(dueCards.flatMap(card => getKnowledgeLabels(card.knowledgePointIds || [])))].slice(0, 12)
 
       // 构建 AI 提示
       const studyContext = {
         totalNotes: notes.length,
         totalFlashcards: flashcards.length,
         dueFlashcards: dueCards.length,
+        dueTopics,
         totalWrongAnswers: wrongAnswers.length,
-        weakSubjects: Object.entries(wrongBySubject)
-          .map(([s, list]) => `${s}: ${list.length}题`)
-          .join('、'),
-        weakNodes: weakNodes.length > 0
-          ? `BKT 低掌握度知识点(${weakNodes.length}个)`
-          : '暂无 BKT 薄弱节点',
+        weakSubjects: Object.entries(wrongBySubject).map(([subject, items]) => ({
+          subject,
+          count: items.length,
+          topics: [...new Set(items.flatMap(item => item.topics))].slice(0, 8),
+        })).slice(0, 10),
+        weakNodes: weakNodes.slice(0, 15),
         examCount: exams.length,
+        upcomingExams,
+        weekDates,
         weekStart: ws,
       }
 
@@ -185,12 +207,10 @@ export const createPlannerSlice = (set, get) => ({
       try {
         const { default: aiClient } = await import('../../services/aiClient.js')
         const result = await aiClient.quiz({
-          question: `请为一周学习计划生成每日任务。当前学习情况：总笔记${studyContext.totalNotes}篇，闪卡${studyContext.totalFlashcards}张（待复习${studyContext.dueCards}张），错题${studyContext.totalWrongAnswers}道（薄弱科目：${studyContext.weakSubjects || '无'}），${studyContext.weakNodes}。考试${studyContext.examCount}场。
+          context: JSON.stringify(studyContext),
+          question: `根据相关学习数据，为 ${ws} 开始的一周安排学习计划。严格使用这些日期：${weekDates.join('、')}。每天安排 1-2 项，优先覆盖已列出的薄弱知识点、对应错题科目、待复习闪卡主题和本周考试；可安排新知识学习或笔记整理，但不要编造未提供的知识点、科目和考试。
 
-输出格式为严格 JSON 数组，每条任务包含：date(日期如${ws})，title(任务标题), description(详细说明，含具体学习内容建议), priority(high/medium/low), tags(字符串数组，如["数学","复习"]), estimatedMinutes(预估分钟数), sourceType("ai-generated")。
-
-请生成周一到周日每天2-4个任务，覆盖：薄弱科目错题复习、闪卡复习、新知识点学习、笔记整理。不要输出任何额外文字。`,
-          mode: 'creative',
+只返回 JSON 数组，不要代码围栏或其他文字。每项必须包含：date（只能是上面给出的日期）、title（简短任务名）、description（具体且基于上下文）、priority（high/medium/low）、tags（字符串数组）、estimatedMinutes（5 到 180 的整数）。`,
         })
         if (result.answer) {
           // 尝试解析 JSON
@@ -198,7 +218,26 @@ export const createPlannerSlice = (set, get) => ({
           if (jsonMatch) {
             const aiTasks = JSON.parse(jsonMatch[0])
             if (Array.isArray(aiTasks)) {
-              planTasks = aiTasks
+              const tasksByDate = new Map(weekDates.map(date => [date, []]))
+              aiTasks.forEach(task => {
+                const date = typeof task?.date === 'string' ? task.date.slice(0, 10) : ''
+                const title = typeof task?.title === 'string' ? task.title.trim().slice(0, 120) : ''
+                const dayTasks = tasksByDate.get(date)
+                if (!dayTasks || !title || dayTasks.length >= 2) return
+                const priority = ['high', 'medium', 'low'].includes(task.priority) ? task.priority : 'medium'
+                const minutes = Number(task.estimatedMinutes)
+                dayTasks.push({
+                  date,
+                  title,
+                  description: typeof task.description === 'string' ? task.description.slice(0, 1000) : '',
+                  priority,
+                  tags: Array.isArray(task.tags) ? task.tags.filter(tag => typeof tag === 'string').slice(0, 8) : [],
+                  estimatedMinutes: Number.isFinite(minutes) ? Math.min(180, Math.max(5, Math.round(minutes))) : 30,
+                })
+              })
+              if (weekDates.every(date => tasksByDate.get(date).length > 0)) {
+                planTasks = weekDates.flatMap(date => tasksByDate.get(date))
+              }
             }
           }
         }

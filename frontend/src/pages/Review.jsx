@@ -163,6 +163,9 @@ export default function Review() {
   const [waAnswered, setWaAnswered] = useState(false)     // 已作答（已提交/已自动判定）
   const [waIsCorrect, setWaIsCorrect] = useState(null)    // 客观题判定结果
   const [waShowReference, setWaShowReference] = useState(false) // 主观题：显示参考答案
+  const [aiReviewSummary, setAiReviewSummary] = useState('')
+  const [aiReviewLoading, setAiReviewLoading] = useState(false)
+  const [aiReviewError, setAiReviewError] = useState('')
 
   const handleRate = useCallback((rating) => {
     if (!currentItem || currentItem.sourceType !== 'flashcard') return
@@ -287,6 +290,43 @@ export default function Review() {
     return { completed: completedCount, remaining: remainingCount, total: totalCount }
   }, [completedCount, remainingCount, totalCount])
 
+  const aiReviewContext = useMemo(() => {
+    const completedItems = (session?.items || []).filter(item => session?.completedIds?.includes(item.id))
+    const sourceTypes = completedItems.reduce((counts, item) => {
+      counts[item.sourceType] = (counts[item.sourceType] || 0) + 1
+      return counts
+    }, {})
+    const topicNames = completedItems.flatMap(item => {
+      const ids = item.knowledgePointIds || (['weakKnowledge', 'staleKnowledge'].includes(item.sourceType) ? [item.sourceId] : [])
+      return ids.map(id => graphNodes.find(node => String(node.id) === String(id))?.label).filter(Boolean)
+    })
+    return {
+      completed: completedItems.length,
+      total: totalCount,
+      sourceTypes,
+      topics: [...new Set(topicNames)].slice(0, 12),
+    }
+  }, [session, graphNodes, totalCount])
+
+  const handleAiReviewSummary = async () => {
+    if (aiReviewLoading || aiReviewContext.completed === 0) return
+    setAiReviewLoading(true)
+    setAiReviewError('')
+    try {
+      const { default: aiClient } = await import('../services/aiClient.js')
+      const result = await aiClient.quiz({
+        context: JSON.stringify(aiReviewContext),
+        question: '请根据这轮复习的汇总数据，给出 120 字以内的复习回顾和一条下一步建议。只讨论数据明确支持的内容；不要臆测答题正确率、用户掌握程度或题目错因。若信息有限，请直接说明。',
+      })
+      if (!result?.answer) throw new Error(result?.error || 'AI 没有返回复习总结')
+      setAiReviewSummary(result.answer)
+    } catch (err) {
+      setAiReviewError(err.message || '生成失败，请稍后重试')
+    } finally {
+      setAiReviewLoading(false)
+    }
+  }
+
   // ── Render ──
 
   // No queue at all
@@ -316,6 +356,20 @@ export default function Review() {
           <div className="mb-6">
             <p className="text-2xl font-bold text-green-600">{sessionStats.completed}</p>
             <p className="text-xs text-gray-500">已完成 / 共 {sessionStats.total} 项</p>
+          </div>
+          <div className="mb-6 rounded-xl border border-violet-100 bg-violet-50/70 p-4 text-left">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold text-violet-900">AI 复习回顾</p>
+                <p className="text-xs text-gray-500 mt-1">按需生成，只发送复习类型和知识点汇总，不发送题目正文或你的答案。</p>
+              </div>
+              <button onClick={handleAiReviewSummary} disabled={aiReviewLoading || aiReviewContext.completed === 0}
+                className="px-3 py-2 bg-violet-600 text-white rounded-lg text-sm font-medium hover:bg-violet-700 disabled:opacity-50">
+                {aiReviewLoading ? '生成中…' : aiReviewSummary ? '重新生成' : '生成本轮总结'}
+              </button>
+            </div>
+            {aiReviewError && <p role="alert" className="text-sm text-rose-600 mt-3">{aiReviewError}</p>}
+            {aiReviewSummary && <p className="text-sm text-gray-700 leading-6 whitespace-pre-wrap mt-3">{aiReviewSummary}</p>}
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button onClick={() => { clearSession(); navigate('/dashboard') }}

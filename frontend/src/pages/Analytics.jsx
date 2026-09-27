@@ -31,6 +31,9 @@ export default function Analytics() {
 
   const [activeTab, setActiveTab] = useState('overview')
   const [dueCount, setDueCount] = useState(0)
+  const [weeklyInsight, setWeeklyInsight] = useState('')
+  const [weeklyInsightLoading, setWeeklyInsightLoading] = useState(false)
+  const [weeklyInsightError, setWeeklyInsightError] = useState('')
 
   useEffect(() => {
     setDueCount(getDueFlashcards().length)
@@ -94,6 +97,47 @@ export default function Analytics() {
   const totalFlashcards = flashcards.length
 
   const hasStudyData = notes.length > 0 || flashcards.length > 0 || wrongAnswers.length > 0 || graphNodes.length > 0
+
+  const handleGenerateWeeklyInsight = async () => {
+    if (weeklyInsightLoading) return
+    setWeeklyInsightLoading(true)
+    setWeeklyInsightError('')
+    try {
+      const { default: aiClient } = await import('../services/aiClient.js')
+      const weekAgo = Date.now() - 7 * 86400000
+      const recentWrongAnswers = (wrongAnswers || []).filter(item =>
+        new Date(item.updatedAt || item.createdAt || 0).getTime() >= weekAgo
+      )
+      const wrongBySubject = recentWrongAnswers.reduce((summary, item) => {
+        const subject = item.subject || '未分类'
+        summary[subject] = (summary[subject] || 0) + 1
+        return summary
+      }, {})
+      const studyMinutes = weeklyStudyMinutes.reduce((sum, day) => sum + day.minutes, 0)
+      const result = await aiClient.weeklyInsight({
+        studyData: {
+          period: '最近7天',
+          studyMinutesByDay: weeklyStudyMinutes.map(({ date, minutes }) => ({ date, minutes })),
+          reviewCountByDay: weeklyTrendData.map(({ date, count }) => ({ date, count })),
+          totalStudyMinutes: studyMinutes,
+          totalReviews: weeklyReviews,
+          newNotes: weeklyStats.newNotes,
+          newFlashcards: weeklyStats.newFlashcards,
+          masteredWrongAnswers: weeklyStats.graduatedThisWeek,
+          recentWrongAnswerCount: recentWrongAnswers.length,
+          recentWrongAnswersBySubject: wrongBySubject,
+          masteryRate,
+          currentStreak,
+        },
+      })
+      if (!result?.insight) throw new Error(result?.error || 'AI 没有返回学习洞察')
+      setWeeklyInsight(result.insight)
+    } catch (error) {
+      setWeeklyInsightError(error.message || '生成失败，请稍后重试')
+    } finally {
+      setWeeklyInsightLoading(false)
+    }
+  }
 
   if (!hasStudyData) {
     return (
@@ -289,6 +333,27 @@ export default function Analytics() {
         {/* ============ TAB: 本周总结 ============ */}
         {activeTab === 'weekly' && (
           <div className="space-y-6">
+            <section className="bg-gradient-to-br from-violet-50 to-indigo-50 rounded-xl border border-indigo-100 p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-semibold text-gray-800 inline-flex items-center gap-2">
+                    <CuteIcon name="sparkle" size={17} className="text-indigo-600" />
+                    AI 学习洞察
+                  </h2>
+                  <p className="text-xs text-gray-500 mt-1">按需分析最近 7 天的汇总数据，不会发送笔记正文或错题原文。</p>
+                </div>
+                <button
+                  onClick={handleGenerateWeeklyInsight}
+                  disabled={weeklyInsightLoading}
+                  className="px-3 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {weeklyInsightLoading ? '正在分析…' : weeklyInsight ? '重新生成' : '生成本周洞察'}
+                </button>
+              </div>
+              {weeklyInsightError && <p role="alert" className="text-sm text-rose-600 mt-3">{weeklyInsightError}</p>}
+              {weeklyInsight && <p className="text-sm text-gray-700 leading-6 whitespace-pre-wrap mt-4">{weeklyInsight}</p>}
+            </section>
+
             {/* 本周概览数字 */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-white rounded-xl border border-gray-100 p-5">

@@ -14,6 +14,7 @@ import D3KnowledgeGraph from '../components/D3KnowledgeGraph.jsx'
 import ErrorBoundary from '../components/ErrorBoundary.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import CuteIcon from '../components/CuteIcon.jsx'
+import AiGraphGenerator from '../components/ai/AiGraphGenerator.jsx'
 
 const TABS = [
   { key: 'path', label: '路径规划', icon: 'map', desc: '告诉我该学什么' },
@@ -374,6 +375,8 @@ export default function AdaptivePath() {
         <>
           {/* Simplified toolbar for browse mode */}
           <div className="flex flex-wrap items-center gap-2 mb-4">
+            <AiGraphGenerator />
+
             {/* Search */}
             <input
               type="text"

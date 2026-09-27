@@ -1657,8 +1657,9 @@ router.post('/ai/weekly-insight', async (req, res) => {
     const cached = aiCache.get(cacheKey)?.response
     if (cached) return res.json({ insight: cached, cached: true })
 
-    const systemPrompt = `你是一位资深学习教练。根据学生的学习数据，生成200字以内的个性化元认知洞察。
-格式：指出最高效时段、分析错题归因模式并给1条建议、用具体数字鼓励、以一句激励的话结尾。直接返回文本。`
+    const systemPrompt = `你是一位学习教练。根据提供的学习汇总生成200字以内的复盘建议。
+只陈述输入数据明确支持的事实；没有时段数据时，不推测最高效学习时段；没有错题类型或原因数据时，不推断错误归因。
+证据不足时，直接说明目前只能看到哪些汇总指标，并给出一条低风险的下一步建议。不要编造数字、原因或学习习惯。`
     const messages = [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: JSON.stringify(studyData).slice(0, 3000) },
