@@ -9,11 +9,14 @@ const {
   createAllowedOrigins,
   createCorsOriginValidator,
 } = require('./utils/corsPolicy.js')
-// 先保存已设置的 NODE_ENV（轻量启动时通过 shell 传入），不让 .env 覆盖
-const _envNodeEnv = process.env.NODE_ENV
-require('dotenv').config()
-if (_envNodeEnv && _envNodeEnv !== process.env.NODE_ENV) {
-  process.env.NODE_ENV = _envNodeEnv
+// 测试 require 本模块时不读取仓库里的 .env；只在真正启动服务时加载。
+if (require.main === module) {
+  // 先保存已设置的 NODE_ENV（轻量启动时通过 shell 传入），不让 .env 覆盖
+  const _envNodeEnv = process.env.NODE_ENV
+  require('dotenv').config()
+  if (_envNodeEnv && _envNodeEnv !== process.env.NODE_ENV) {
+    process.env.NODE_ENV = _envNodeEnv
+  }
 }
 
 const app = express()
@@ -82,6 +85,13 @@ app.use((req, _res, next) => {
   next()
 })
 
+// Authenticate AI requests before parsing their bodies. The wrong-answer
+// endpoint accepts up to 20 MB, so unauthenticated requests must not incur
+// JSON parsing work first.
+const { createAuthMiddleware } = require('./middleware/auth.js')
+const requireAuth = createAuthMiddleware()
+app.use('/api/ai', requireAuth)
+
 // ==================== 解析请求体（ST-SEC-003 收紧上限）====================
 // 默认 2MB；仅错题识别（多模态图片）放宽到 20MB。移除未使用的 urlencoded 解析。
 // 20MB 是「请求体（base64）」上限：base64 膨胀 4/3，20MB 请求体 ≈ 15MB 解码后字节，
@@ -123,9 +133,7 @@ app.use('/', require('./routes/health.js'))
 // ==================== 安全：统一认证（ST-SEC-001/002） ====================
 // 云模式校验 Supabase JWT；本地模式使用 backend/.auth-token 配对令牌。
 // 认证必须发生在业务处理与上游 Key 调用之前。
-const { createAuthMiddleware } = require('./middleware/auth.js')
 const { scanPayload, validateImages, LIMITS } = require('./utils/aiLimits.js')
-const requireAuth = createAuthMiddleware()
 
 // ST-SEC-003：AI 输入守卫——字段长度/数组长度/总大小硬上限，图片附加校验
 //
@@ -154,7 +162,7 @@ function aiInputGuard(req, res, next) {
 }
 
 // AI 接口（认证 → 输入守卫 → 分类限流 → 业务）
-app.use('/api/ai', requireAuth, aiInputGuard)
+app.use('/api/ai', aiInputGuard)
 app.use('/api/ai/quiz', lightLimiter)
 
 // 受保护的管理诊断端点（ST-SEC-004：诊断信息从公开健康检查移到此处）

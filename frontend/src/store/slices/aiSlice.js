@@ -19,14 +19,16 @@ const DEFAULT_AI_CONFIG = { baseUrl: env.apiBase }
 export function sanitizeBaseUrl(raw) {
   const url = (raw || '').trim()
   if (!url) return env.apiBase
-  if (url.startsWith('/')) return url // 同源相对路径
+  // Reject protocol-relative and backslash-normalized URLs: fetch() may treat
+  // //host or /\\host as cross-origin even though both begin with "/".
+  if (url.startsWith('/') && !url.startsWith('//') && !url.includes('\\')) return url
   try {
     const parsed = new URL(url)
     const allowlist = (import.meta.env?.VITE_AI_BASEURL_ALLOWLIST || '')
       .split(',')
       .map(s => s.trim())
       .filter(Boolean)
-    if (parsed.protocol === 'https:' && allowlist.includes(parsed.origin)) return url
+    if (parsed.protocol === 'https:' && !parsed.username && !parsed.password && allowlist.includes(parsed.origin)) return url
   } catch {
     // 非法 URL
   }

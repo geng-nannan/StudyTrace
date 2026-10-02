@@ -9,6 +9,18 @@
  */
 const crypto = require('crypto')
 
+function readBoundedIntegerEnv(name, fallback, min, max) {
+  const raw = process.env[name]
+  const text = raw === undefined || raw === null ? '' : String(raw).trim()
+  const parsed = /^\d+$/.test(text) ? Number(text) : NaN
+  const valid = Number.isSafeInteger(parsed) && parsed >= min && parsed <= max
+  const value = valid ? parsed : fallback
+  if (text && !valid) {
+    console.warn(`[AI config] ${name} 超出有效整数范围，使用安全默认值`)
+  }
+  return value
+}
+
 const LIMITS = {
   /** 单个字符串字段上限（64KB） */
   maxStringLength: 64 * 1024,
@@ -29,11 +41,11 @@ const LIMITS = {
     maxDecodedBytesTotal: 12 * 1024 * 1024,
   },
   concurrency: {
-    maxConcurrent: Number.parseInt(process.env.AI_MAX_CONCURRENT || '4', 10),
-    maxQueue: Number.parseInt(process.env.AI_MAX_QUEUE || '20', 10),
+    maxConcurrent: readBoundedIntegerEnv('AI_MAX_CONCURRENT', 4, 1, 64),
+    maxQueue: readBoundedIntegerEnv('AI_MAX_QUEUE', 20, 0, 500),
   },
   /** 上游调用超时（从 300s 收紧为 120s，可用环境变量覆盖） */
-  upstreamTimeoutMs: Number.parseInt(process.env.AI_UPSTREAM_TIMEOUT_MS || '120000', 10),
+  upstreamTimeoutMs: readBoundedIntegerEnv('AI_UPSTREAM_TIMEOUT_MS', 120000, 1000, 600000),
   /** 缓存总字节上限 */
   cacheMaxBytes: 5 * 1024 * 1024,
   cacheMaxEntries: 100,
@@ -211,6 +223,7 @@ function fail(status, code, message) {
 
 module.exports = {
   LIMITS,
+  readBoundedIntegerEnv,
   hashRequest,
   scanPayload,
   validateImages,

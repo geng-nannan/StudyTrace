@@ -1,7 +1,30 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 
-const { LIMITS, hashRequest, scanPayload, validateImages, AiSemaphore } = require('../src/utils/aiLimits.js')
+const { LIMITS, hashRequest, scanPayload, validateImages, AiSemaphore, readBoundedIntegerEnv } = require('../src/utils/aiLimits.js')
+
+test('AI environment limits use safe defaults for invalid and excessive values', () => {
+  const name = 'STUDYTRACE_TEST_AI_LIMIT'
+  const previous = process.env[name]
+  const originalWarn = console.warn
+  const warnings = []
+  console.warn = message => warnings.push(message)
+  try {
+    for (const raw of ['invalid', '4.5', '-1', '65', 'Infinity']) {
+      process.env[name] = raw
+      assert.equal(readBoundedIntegerEnv(name, 4, 1, 64), 4)
+    }
+    process.env[name] = '0'
+    assert.equal(readBoundedIntegerEnv(name, 20, 0, 500), 0)
+    process.env[name] = ' 04 '
+    assert.equal(readBoundedIntegerEnv(name, 4, 1, 64), 4)
+    assert.equal(warnings.length, 5)
+  } finally {
+    console.warn = originalWarn
+    if (previous === undefined) delete process.env[name]
+    else process.env[name] = previous
+  }
+})
 
 test('hashRequest is deterministic and never exposes original content', () => {
   const messages = [{ role: 'user', content: 'SECRET-CONTENT-ABC' }]

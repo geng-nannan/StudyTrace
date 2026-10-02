@@ -5,6 +5,23 @@
  * 不得拼进对外响应；细节只进服务端日志。
  */
 
+/** Log only stable error metadata; Axios/parser errors can carry headers or bodies. */
+function safeErrorSummary(error) {
+  const summary = {}
+  const name = typeof error?.name === 'string' && /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(error.name)
+    ? error.name
+    : 'Error'
+  summary.name = name
+  if (typeof error?.code === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(error.code)) {
+    summary.code = error.code
+  }
+  const status = Number.isInteger(error?.status)
+    ? error.status
+    : Number.isInteger(error?.response?.status) ? error.response.status : null
+  if (status !== null && status >= 400 && status <= 599) summary.status = status
+  return summary
+}
+
 /**
  * 返回可安全对外的错误提示
  * @param {Error} err
@@ -16,4 +33,4 @@ function clientSafeMessage(err, fallback = '服务器内部错误') {
   return err?.message ? `${fallback}（${err.message}）` : fallback
 }
 
-module.exports = { clientSafeMessage }
+module.exports = { clientSafeMessage, safeErrorSummary }

@@ -92,6 +92,13 @@ describe('createAiSlice', () => {
       expect(sanitizeBaseUrl('not a url')).toBe('/api')
     })
 
+    it('rejects protocol-relative and backslash-normalized URLs', () => {
+      expect(sanitizeBaseUrl('//evil.example.com')).toBe('/api')
+      expect(sanitizeBaseUrl('///evil.example.com')).toBe('/api')
+      expect(sanitizeBaseUrl('/\\\\evil.example.com')).toBe('/api')
+      expect(sanitizeBaseUrl('\\\\evil.example.com')).toBe('/api')
+    })
+
     it('strips apiKey from any config shape', () => {
       const cleaned = sanitizeAiConfig({ apiKey: 'sk-xxx', model: 'm', baseUrl: '/api', extra: 1 })
       expect(cleaned.apiKey).toBeUndefined()

@@ -19,7 +19,8 @@ const TOKEN_CACHE_TTL_MS = 5 * 60 * 1000
 const TOKEN_CACHE_MAX = 500
 
 function defaultTokenFile() {
-  return path.resolve(__dirname, '../../.auth-token')
+  // 允许把令牌文件移出仓库目录：测试用临时文件，避免读到真实配对令牌（C-02）
+  return process.env.STUDYTRACE_TOKEN_FILE || path.resolve(__dirname, '../../.auth-token')
 }
 
 /**

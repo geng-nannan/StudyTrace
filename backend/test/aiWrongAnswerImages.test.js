@@ -14,16 +14,18 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 
 const axiosCalls = []
+let providerContent = '{"questions":[]}'
 const axiosStub = {
   post: async (url, body) => {
     axiosCalls.push({ url, body })
     return {
       data: {
         model: 'deepseek-flash',
-        choices: [{ message: { content: '{"questions":[]}' } }],
+        choices: [{ message: { content: providerContent } }],
         usage: {},
       },
     }
@@ -38,11 +40,18 @@ require.cache[axiosId] = { id: axiosId, filename: axiosId, loaded: true, exports
 process.env.DEEPSEEK_API_KEY = 'test-key-dummy'
 process.env.DEEPSEEK_API_KEY_1 = 'test-key-dummy'
 
+// 令牌文件改指临时目录：测试不读取真实配对令牌（C-02）
+process.env.STUDYTRACE_TOKEN_FILE = path.join(
+  fs.mkdtempSync(path.join(os.tmpdir(), 'st-token-')),
+  'local'
+)
+
 const app = require('../src/index.js')
+const { loadOrCreateLocalToken } = require('../src/middleware/auth.js')
 const { LIMITS } = require('../src/utils/aiLimits.js')
 
-// index.js 在模块加载时创建认证中间件，本地模式的令牌即 backend/.auth-token
-const TOKEN = fs.readFileSync(path.resolve(__dirname, '../.auth-token'), 'utf8').trim()
+/** 由临时路径生成/读取，与 app 内部使用的是同一个令牌 */
+const TOKEN = loadOrCreateLocalToken()
 
 const MB = 1024 * 1024
 
@@ -82,6 +91,45 @@ test('未带令牌的错题识别请求返回 401（认证仍前置）', async (
     assert.equal(res.status, 401)
     assert.equal((await res.json()).code, 'AUTH_REQUIRED')
   })
+})
+
+test('未认证的畸形大请求先返回 401，不触发 JSON 解析错误', async () => {
+  await withServer(async (base) => {
+    const res = await fetch(`${base}/api/ai/wrong-answer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"images": [',
+    })
+    assert.equal(res.status, 401)
+    assert.equal((await res.json()).code, 'AUTH_REQUIRED')
+  })
+})
+
+test('畸形上游输出不会回显到客户端或服务端错误日志', async () => {
+  const sentinel = 'PRIVATE_PROVIDER_RESPONSE_SENTINEL'
+  providerContent = `not-json ${sentinel}`
+  const loggedErrors = []
+  const originalError = console.error
+  console.error = (...args) => loggedErrors.push(args.map(String).join(' '))
+
+  try {
+    await withServer(async (base) => {
+      const res = await scan(base, [pngDataUrl(1024)])
+      const body = await res.json()
+      const serialized = JSON.stringify(body)
+
+      assert.equal(res.status, 502)
+      assert.equal(body.code, 'AI_OUTPUT_INVALID')
+      assert.equal(body.raw, undefined)
+      assert.equal(body.detail, undefined)
+      assert.doesNotMatch(serialized, new RegExp(sentinel))
+    })
+  } finally {
+    console.error = originalError
+    providerContent = '{"questions":[]}'
+  }
+
+  assert.doesNotMatch(loggedErrors.join('\n'), new RegExp(sentinel))
 })
 
 test('P0-A：1MB 原图（base64 远超 64KB）不再被 413 拦，进入上游调用', async () => {

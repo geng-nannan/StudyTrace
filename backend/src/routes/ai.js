@@ -5,7 +5,7 @@ const DEEPSEEK_API_URL = process.env.DEEPSEEK_API_URL || 'https://api.deepseek.c
 const DEEPSEEK_MODEL = process.env.DEEPSEEK_MODEL || 'deepseek-flash'
 const { normalizeRequestOptions, isAiParallelMode, parallelBranchBudget } = require('../utils/aiPolicy.js')
 const { LIMITS, hashRequest, AiSemaphore, validateImages } = require('../utils/aiLimits.js')
-const { clientSafeMessage } = require('../utils/errorResponse.js')
+const { clientSafeMessage, safeErrorSummary } = require('../utils/errorResponse.js')
 const { normalizeGrading } = require('../utils/grading.js')
 
 // ==================== 全局并发信号量（ST-SEC-003） ====================
@@ -309,7 +309,7 @@ async function callDeepSeek(messages, options = {}) {
     }
   }
 
-  console.error('[DeepSeek] 所有 Key 均失败，最后错误:', lastError?.response?.data || lastError?.message)
+  console.error('[DeepSeek] 所有 Key 均失败，最后错误:', safeErrorSummary(lastError))
   throw lastError
 }
 
@@ -421,7 +421,7 @@ async function parallelGenerateGraph(topic) {
       console.log(`[Parallel 3-Way] 图谱合并完成：${allNodes.length} 节点，${uniqueLinks.length} 连线（${validJsons.length}/3 子任务成功）`)
       return { nodes: allNodes, links: uniqueLinks }
     } catch (err) {
-      console.warn('[Parallel 3-Way] 并行生成失败，回退到单 Key 模式:', err.message)
+      console.warn('[Parallel 3-Way] 并行生成失败，回退到单 Key 模式:', safeErrorSummary(err))
       return null
     }
   }
@@ -499,7 +499,7 @@ async function parallelGenerateGraph(topic) {
     console.log(`[Parallel] 图谱合并完成：${allNodes.length} 节点，${uniqueLinks.length} 连线`)
     return { nodes: allNodes, links: uniqueLinks }
   } catch (err) {
-    console.warn('[Parallel] 并行生成失败，回退到单 Key 模式:', err.message)
+    console.warn('[Parallel] 并行生成失败，回退到单 Key 模式:', safeErrorSummary(err))
     return null
   }
 }
@@ -560,7 +560,7 @@ async function parallelGenerateFlashcards(noteTitle, noteContent) {
       console.log(`[Parallel 3-Way] 闪卡合并完成：${unique.length} 张（去重前 ${allCards.length}）`)
       return unique.length >= 6 ? unique : null
     } catch (err) {
-      console.warn('[Parallel 3-Way] 并行闪卡生成失败:', err.message)
+      console.warn('[Parallel 3-Way] 并行闪卡生成失败:', safeErrorSummary(err))
       return null
     }
   }
@@ -604,7 +604,7 @@ async function parallelGenerateFlashcards(noteTitle, noteContent) {
     console.log(`[Parallel] 闪卡合并完成：${unique.length} 张（去重前 ${allCards.length}）`)
     return unique.length >= 6 ? unique : null
   } catch (err) {
-    console.warn('[Parallel] 并行闪卡生成失败:', err.message)
+    console.warn('[Parallel] 并行闪卡生成失败:', safeErrorSummary(err))
     return null
   }
 }
@@ -651,7 +651,7 @@ router.post('/ai/quiz', async (req, res) => {
     }))
     res.json({ answer })
   } catch (err) {
-    console.error('[/ai/quiz]', err.message)
+    console.error('[/ai/quiz]', safeErrorSummary(err))
     res.status(500).json({ error: 'AI 服务暂时不可用，请稍后重试' })
   }
 })
@@ -706,7 +706,7 @@ router.post('/ai/generate-graph', async (req, res) => {
 
     res.json({ success: true, data: graphData })
   } catch (err) {
-    console.error('[/ai/generate-graph]', err.message)
+    console.error('[/ai/generate-graph]', safeErrorSummary(err))
     res.status(500).json({ error: clientSafeMessage(err, '生成知识图谱失败，请稍后重试') })
   }
 })
@@ -749,7 +749,7 @@ router.post('/ai/flashcards', async (req, res) => {
     if (!Array.isArray(cards)) throw new Error('闪卡数据格式无效')
     res.json({ success: true, cards })
   } catch (err) {
-    console.error('[/ai/flashcards]', err.message)
+    console.error('[/ai/flashcards]', safeErrorSummary(err))
     res.status(500).json({ error: clientSafeMessage(err, '生成闪卡失败，请稍后重试') })
   }
 })
@@ -795,7 +795,7 @@ router.post('/ai/mindmap', async (req, res) => {
 
     res.json({ success: true, data: mindmapData })
   } catch (err) {
-    console.error('[/ai/mindmap]', err.message)
+    console.error('[/ai/mindmap]', safeErrorSummary(err))
     res.status(500).json({ error: clientSafeMessage(err, '生成思维导图失败，请稍后重试') })
   }
 })
@@ -872,7 +872,7 @@ ${gapContext}
 
     res.json({ success: true, review, iteration })
   } catch (err) {
-    console.error('[/ai/feynman-review]', err.message)
+    console.error('[/ai/feynman-review]', safeErrorSummary(err))
     res.status(500).json({ error: clientSafeMessage(err, '费曼评测服务暂时不可用，请稍后重试') })
   }
 })
@@ -1049,24 +1049,6 @@ router.post('/ai/wrong-answer', async (req, res) => {
       ...normalizeRequestOptions("wrong-answer"),
     })
 
-    // ===== 临时诊断：观察模型原始输出是否带评分字段（DIAG_WRONG_ANSWER=on 时启用）=====
-    if (process.env.DIAG_WRONG_ANSWER === 'on') {
-      const m = content.match(/\{[\s\S]*\}/)
-      let parsedDiag = null
-      try { parsedDiag = m ? JSON.parse(m[0]) : null } catch { parsedDiag = null }
-      const diagQs = (parsedDiag && parsedDiag.questions) || []
-      console.log(`[/ai/wrong-answer][DIAG] 长度=${content.length} JSON可解析=${!!parsedDiag} 题数=${diagQs.length}`)
-      diagQs.forEach((q, i) => {
-        const raw = q.scorePoints
-        const norm = normalizeGrading({ ...q, questionType: q.questionType || 'choice' })
-        const rawDesc = Array.isArray(raw)
-          ? `数组(${raw.length})${raw[0] ? ' keys=' + Object.keys(raw[0]).join(',') : ''}`
-          : String(raw)
-        console.log(`[/ai/wrong-answer][DIAG]   第${i + 1}题 type=${q.questionType} 原始score=${q.score} 原始max=${q.maxScore} 答案长度=${String(q.studentAnswer || '').length}`)
-        console.log(`[/ai/wrong-answer][DIAG]      原始 scorePoints: ${rawDesc}`)
-        console.log(`[/ai/wrong-answer][DIAG]      归一化后: 得分点=${norm.scorePoints.length} score=${norm.score} verdict=${norm.verdict}`)
-      })
-    }
 
     // 解析 JSON 响应
     let parsed
@@ -1075,19 +1057,18 @@ router.post('/ai/wrong-answer', async (req, res) => {
       if (!jsonMatch) throw new Error('AI 返回格式错误：未找到 JSON')
       parsed = JSON.parse(jsonMatch[0])
     } catch (parseErr) {
-      console.error('[/ai/wrong-answer] JSON 解析失败:', parseErr.message)
-      console.error('[/ai/wrong-answer] 原始响应:', content.substring(0, 500))
-      return res.status(500).json({
+      console.error('[/ai/wrong-answer] JSON 解析失败:', safeErrorSummary(parseErr))
+      return res.status(502).json({
         error: 'AI 返回格式异常，请重试',
-        detail: parseErr.message,
+        code: 'AI_OUTPUT_INVALID',
       })
     }
 
     // 字段校验
     if (!parsed || !Array.isArray(parsed.questions)) {
-      return res.status(500).json({
+      return res.status(502).json({
         error: 'AI 返回数据格式无效：缺少 questions 数组',
-        raw: parsed,
+        code: 'AI_OUTPUT_INVALID',
       })
     }
 
@@ -1144,7 +1125,7 @@ router.post('/ai/wrong-answer', async (req, res) => {
           }
         }
       } catch (retryErr) {
-        console.warn('[/ai/wrong-answer] 重试失败，保留首次结果：', retryErr.message)
+        console.warn('[/ai/wrong-answer] 重试失败，保留首次结果：', safeErrorSummary(retryErr))
       }
     }
 
@@ -1166,10 +1147,7 @@ router.post('/ai/wrong-answer', async (req, res) => {
       },
     })
   } catch (err) {
-    console.error('[/ai/wrong-answer]', err.message)
-    if (err.response?.data) {
-      console.error('[/ai/wrong-answer] DeepSeek 响应:', JSON.stringify(err.response.data))
-    }
+    console.error('[/ai/wrong-answer]', safeErrorSummary(err))
     // 超时处理
     if (err.message?.includes('timeout') || err.message?.includes('超时')) {
       return res.status(504).json({
@@ -1280,7 +1258,7 @@ router.post('/ai/verify-answer', async (req, res) => {
     console.log(`[/ai/verify-answer] 核验完成：isCorrect=${result.isCorrect}, answerVerified=${result.answerVerified}`)
     res.json({ success: true, result })
   } catch (err) {
-    console.error('[/ai/verify-answer]', err.message)
+    console.error('[/ai/verify-answer]', safeErrorSummary(err))
     if (err.message?.includes('timeout') || err.message?.includes('超时')) {
       return res.status(504).json({ error: 'AI 核验超时，请稍后重试' })
     }
@@ -1346,7 +1324,7 @@ ${pointList}`
         const parsed = m ? JSON.parse(m[0]) : null
         if (parsed && Array.isArray(parsed.scorePoints)) verdicts.push(parsed.scorePoints)
       } catch (roundErr) {
-        console.warn(`[/ai/regrade] 第 ${i + 1} 轮失败：`, roundErr.message)
+        console.warn(`[/ai/regrade] 第 ${i + 1} 轮失败：`, safeErrorSummary(roundErr))
       }
     }
 
@@ -1397,7 +1375,7 @@ ${pointList}`
       },
     })
   } catch (err) {
-    console.error('[/ai/regrade]', err.message)
+    console.error('[/ai/regrade]', safeErrorSummary(err))
     res.status(500).json({ error: clientSafeMessage(err, '精确评分失败，请稍后重试') })
   }
 })
@@ -1442,17 +1420,17 @@ router.post('/ai/generate-exam', async (req, res) => {
       if (!jsonMatch) throw new Error('AI 返回格式错误：未找到 JSON')
       parsed = JSON.parse(jsonMatch[0])
     } catch (parseErr) {
-      console.error('[/ai/generate-exam] JSON 解析失败:', parseErr.message)
-      return res.status(500).json({
+      console.error('[/ai/generate-exam] JSON 解析失败:', safeErrorSummary(parseErr))
+      return res.status(502).json({
         error: 'AI 返回格式异常，请重试',
-        detail: parseErr.message,
+        code: 'AI_OUTPUT_INVALID',
       })
     }
 
     if (!parsed || !Array.isArray(parsed.questions)) {
-      return res.status(500).json({
+      return res.status(502).json({
         error: 'AI 返回数据格式无效：缺少 questions 数组',
-        raw: parsed,
+        code: 'AI_OUTPUT_INVALID',
       })
     }
 
@@ -1490,7 +1468,7 @@ router.post('/ai/generate-exam', async (req, res) => {
       data: { questions, sourceConfig },
     })
   } catch (err) {
-    console.error('[/ai/generate-exam]', err.message)
+    console.error('[/ai/generate-exam]', safeErrorSummary(err))
     if (err.message?.includes('timeout') || err.message?.includes('超时')) {
       return res.status(504).json({ error: 'AI 生成超时，请减少题目数量后重试' })
     }
@@ -1530,17 +1508,17 @@ router.post('/ai/grade-exam', async (req, res) => {
       if (!jsonMatch) throw new Error('AI 返回格式错误：未找到 JSON')
       parsed = JSON.parse(jsonMatch[0])
     } catch (parseErr) {
-      console.error('[/ai/grade-exam] JSON 解析失败:', parseErr.message)
-      return res.status(500).json({
+      console.error('[/ai/grade-exam] JSON 解析失败:', safeErrorSummary(parseErr))
+      return res.status(502).json({
         error: 'AI 返回格式异常，请重试',
-        detail: parseErr.message,
+        code: 'AI_OUTPUT_INVALID',
       })
     }
 
     if (!parsed || !Array.isArray(parsed.gradedResults)) {
-      return res.status(500).json({
+      return res.status(502).json({
         error: 'AI 返回数据格式无效：缺少 gradedResults 数组',
-        raw: parsed,
+        code: 'AI_OUTPUT_INVALID',
       })
     }
 
@@ -1566,7 +1544,7 @@ router.post('/ai/grade-exam', async (req, res) => {
       data: { gradedResults, totalScore },
     })
   } catch (err) {
-    console.error('[/ai/grade-exam]', err.message)
+    console.error('[/ai/grade-exam]', safeErrorSummary(err))
     if (err.message?.includes('timeout') || err.message?.includes('超时')) {
       return res.status(504).json({ error: 'AI 批改超时，请稍后重试' })
     }
@@ -1637,7 +1615,7 @@ router.get('/ai/health', async (req, res) => {
       payload.servedModelCached = probe.cached
       payload.message = '后端服务正常（已探测上游 servedModel）'
     } catch (err) {
-      console.error('[/ai/health] 上游探测失败:', err.message)
+      console.error('[/ai/health] 上游探测失败:', safeErrorSummary(err))
       payload.servedModel = null
       payload.servedModelCached = false
       payload.message = '后端服务正常，但上游探测失败'
@@ -1668,7 +1646,7 @@ router.post('/ai/weekly-insight', async (req, res) => {
     aiCache.set(cacheKey, { response: insight, timestamp: Date.now() })
     res.json({ insight })
   } catch (err) {
-    console.error('[weekly-insight] 失败:', err.message)
+    console.error('[weekly-insight] 失败:', safeErrorSummary(err))
     res.json({ insight: '本周数据尚在分析中。每一天的积累都在塑造更好的你！✨' })
   }
 })
