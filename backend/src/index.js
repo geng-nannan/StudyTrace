@@ -9,7 +9,11 @@ const {
   createAllowedOrigins,
   createCorsOriginValidator,
 } = require('./utils/corsPolicy.js')
-// 测试 require 本模块时不读取仓库里的 .env；只在真正启动服务时加载。
+// ST-AUD-021：错误响应脱敏策略（是否允许暴露调试细节）与其他模块共用同一判定
+const { exposeErrorDetails, safeErrorSummary, stripAbsolutePaths } = require('./utils/errorResponse.js')
+// 仅在真正启动服务时加载 .env：被测试 require 时（require.main 是测试文件）
+// 不得读取仓库里的 .env（C-02）。所有启动入口都是 `node src/index.js`：
+// npm start / start.command / 快速启动.bat / 轻量启动.command 都满足 require.main === module。
 if (require.main === module) {
   // 先保存已设置的 NODE_ENV（轻量启动时通过 shell 传入），不让 .env 覆盖
   const _envNodeEnv = process.env.NODE_ENV
@@ -133,7 +137,7 @@ app.use('/', require('./routes/health.js'))
 // ==================== 安全：统一认证（ST-SEC-001/002） ====================
 // 云模式校验 Supabase JWT；本地模式使用 backend/.auth-token 配对令牌。
 // 认证必须发生在业务处理与上游 Key 调用之前。
-const { scanPayload, validateImages, LIMITS } = require('./utils/aiLimits.js')
+const { scanPayload, validateImages, guardOptionsForPath, LIMITS } = require('./utils/aiLimits.js')
 
 // ST-SEC-003：AI 输入守卫——字段长度/数组长度/总大小硬上限，图片附加校验
 //
@@ -145,10 +149,9 @@ const { scanPayload, validateImages, LIMITS } = require('./utils/aiLimits.js')
 // 因此这里的 req.path 是 '/wrong-answer'（不是 '/ai/wrong-answer'）。
 function aiInputGuard(req, res, next) {
   const isWrongAnswer = req.path === '/wrong-answer'
-  const check = scanPayload(
-    req.body,
-    isWrongAnswer ? { maxBytes: LIMITS.maxTotalJsonBytesLarge, exemptKeys: ['images'] } : {}
-  )
+  // 端点级策略集中在 aiLimits.guardOptionsForPath：错题图片放宽总量并豁免 images，
+  // /flashcards 给 noteContent 专属字节预算，其余端点沿用全局 64KB / 2MB。
+  const check = scanPayload(req.body, guardOptionsForPath(req.path))
   if (!check.ok) {
     return res.status(check.status).json({ error: check.message, code: check.code })
   }
@@ -170,6 +173,18 @@ const { collectDiagnostics } = require('./routes/health.js')
 app.get('/api/admin/diagnostics', requireAuth, (_req, res) => {
   res.json({ success: true, data: collectDiagnostics() })
 })
+// 上游探测（?probe=1）单独限流（ST-AUD-007）：只有它会真正打上游，
+// 反复点击/脚本轮询会把额度打满；常规探活零上游调用，用 skip 排除在外，
+// 不影响前端既有的高频连通性检查。
+const probeLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 6,
+  message: { error: '上游探测过于频繁，请稍后再试' },
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => req.query.probe !== '1',
+})
+app.use('/api/ai/health', probeLimiter)
 app.use('/api/ai/feynman-review', lightLimiter)
 app.use('/api/ai/weekly-insight', lightLimiter)
 app.use('/api/ai/verify-answer', lightLimiter)
@@ -177,6 +192,8 @@ app.use('/api/ai/verify-answer', lightLimiter)
 app.use('/api/ai/regrade', heavyLimiter)
 app.use('/api/ai/generate-graph', heavyLimiter)
 app.use('/api/ai/flashcards', heavyLimiter)
+app.use('/api/ai/organize-note', heavyLimiter)
+app.use('/api/ai/classify-notes', heavyLimiter)
 app.use('/api/ai/mindmap', heavyLimiter)
 app.use('/api/ai/wrong-answer', heavyLimiter)
 app.use('/api/ai/generate-exam', heavyLimiter)
@@ -231,33 +248,45 @@ app.use((_req, res) => {
   res.status(404).json({ error: '接口不存在' })
 })
 
-// ==================== 统一错误处理中间件（ST-SEC-004 脱敏） ====================
-// eslint-disable-next-line no-unused-vars
-app.use((err, req, res, _next) => {
-  const status = err.status || 500
-  const isProd = process.env.NODE_ENV === 'production'
-  // 把 connect-timeout 的英文错译成正文中文
-  let message = err.message || '服务器内部错误'
-  if (message.includes('Response timeout') || message.includes('timeout')) {
-    message = '请求超时，AI 服务响应时间过长，请稍后重试或减少生成内容量'
-  }
-  if (err.type === 'entity.too.large' || status === 413) {
-    message = '请求内容过大，请缩减后重试'
-  }
-  // production：5xx 一律不透传内部错误原文（堆栈/路径/上游错误只进服务端日志）
-  if (isProd && status >= 500) {
-    message = '服务器内部错误，请稍后重试'
-  }
+// ==================== 统一错误处理中间件（ST-SEC-004 脱敏 / ST-AUD-021） ====================
+// 调试细节（原始 message、堆栈）只在「development + 回环监听」下返回。
+// 非 production 但由 STUDYTRACE_HOST 绑到非回环地址时，与 production 同样处理：
+// 只返回稳定提示 + requestId，堆栈/绝对路径只进服务端日志。
+// 抽成工厂函数：监听地址在启动时确定，同时也便于用不同地址构造实例做测试。
+function createErrorHandler(host) {
+  return function errorHandler(err, req, res, _next) {
+    const status = err.status || 500
+    const debug = exposeErrorDetails(host)
+    // 把 connect-timeout 的英文错译成正文中文（此提示是本地固定文案，不含内部细节）
+    let message = err.message || '服务器内部错误'
+    let stableMessage = false
+    if (message.includes('Response timeout') || message.includes('timeout')) {
+      message = '请求超时，AI 服务响应时间过长，请稍后重试或减少生成内容量'
+      stableMessage = true
+    }
+    if (err.type === 'entity.too.large' || status === 413) {
+      message = '请求内容过大，请缩减后重试'
+      stableMessage = true
+    }
+    if (!debug) {
+      // 5xx：原始 message 可能含堆栈/绝对路径/上游原文，一律换成通用提示
+      if (status >= 500 && !stableMessage) message = '服务器内部错误，请稍后重试'
+      // 4xx（如 body parser 的解析错误）保留可读提示，但清掉绝对路径
+      message = stripAbsolutePaths(message)
+    }
 
-  const logUrl = (req.originalUrl || req.url || '').split('?')[0]
-  console.error(`[Error] ${req.id} ${req.method} ${logUrl}`, err)
+    const logUrl = (req.originalUrl || req.url || '').split('?')[0]
+    console.error(`[Error] ${req.id} ${req.method} ${logUrl}`, safeErrorSummary(err))
 
-  res.status(status).json({
-    error: message,
-    requestId: req.id,
-    ...(!isProd && { stack: err.stack }),
-  })
-})
+    res.status(status).json({
+      error: message,
+      requestId: req.id,
+      ...(debug && { stack: err.stack }),
+    })
+  }
+}
+
+app.use(createErrorHandler(HOST))
 
 // ==================== 启动服务器 ====================
 // 直接运行（node src/index.js / npm start）时才监听端口；
@@ -367,16 +396,18 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
 process.on('SIGINT', () => gracefulShutdown('SIGINT'))
 
 // 未捕获的 Promise 拒绝
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('⚠️ 未处理的 Promise 拒绝：', reason)
+process.on('unhandledRejection', (reason) => {
+  console.error('⚠️ 未处理的 Promise 拒绝：', safeErrorSummary(reason))
 })
 
 // 未捕获的异常
 process.on('uncaughtException', (err) => {
-  console.error('⚠️ 未捕获的异常：', err)
+  console.error('⚠️ 未捕获的异常：', safeErrorSummary(err))
   gracefulShutdown('uncaughtException')
 })
 
 module.exports = app
 // 供测试断言回环双栈决策（不影响 app 本身的导出）
 module.exports.resolveBindHosts = resolveBindHosts
+// 供测试用不同监听地址构造错误处理实例（ST-AUD-021）
+module.exports.createErrorHandler = createErrorHandler

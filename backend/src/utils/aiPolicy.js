@@ -16,6 +16,8 @@ const AI_POLICY = {
   'feynman-review': { maxTokens: 4000, temperature: 0.5, description: '费曼评分', thinking: 'disabled' },
   'grade-exam':     { maxTokens: 4000, temperature: 0.3, description: '试卷批改', thinking: 'disabled' },
   flashcards:       { maxTokens: 6000, temperature: 0.5, description: '闪卡生成', thinking: 'disabled' },
+  'note-organize':  { maxTokens: 6000, temperature: 0.25, description: '笔记结构整理', thinking: 'disabled' },
+  'note-classify':  { maxTokens: 3000, temperature: 0.1, description: '笔记自动分类', thinking: 'disabled' },
   mindmap:          { maxTokens: 6000, temperature: 0.3, description: '思维导图', thinking: 'disabled' },
   'wrong-answer':   { maxTokens: 12000, temperature: 0, description: '错题 OCR + 客观评分', thinking: 'disabled' },
   'verify-answer':  { maxTokens: 2000, temperature: 0.1, description: '手动录入单题核验', thinking: 'disabled' },

@@ -36,15 +36,36 @@ function fileToId(filename) {
   return filename.replace(/\.md$/, '')
 }
 
+function isStringArray(value) {
+  return Array.isArray(value) && value.every(item => typeof item === 'string' && item.trim().length > 0)
+}
+
+function validateArrayInputs(res, fields) {
+  for (const [field, value] of Object.entries(fields)) {
+    if (value !== undefined && !isStringArray(value)) {
+      res.status(400).json({ success: false, error: `${field} 必须是字符串数组` })
+      return false
+    }
+  }
+  return true
+}
+
+/**
+ * frontmatter 围栏匹配：兼容 LF 与 CRLF（Obsidian 在 Windows 上会写 CRLF）。
+ * 只匹配 \n 会让 CRLF 笔记解析失败——标题退回文件 ID、正文里混进 YAML，
+ * 写回时还会再套一层围栏（C-04 CRLF）。
+ */
+const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/
+
 /** 读取 .md 文件并解析 frontmatter */
 function parseNote(filepath) {
   const content = fs.readFileSync(filepath, 'utf-8')
-  const match = content.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
+  const match = content.match(FRONTMATTER_RE)
   let frontmatter = {}
   let body = content
   if (match) {
     try {
-      match[1].split('\n').forEach(line => {
+      match[1].split(/\r?\n/).forEach(line => {
         const sep = line.indexOf(':')
         if (sep > 0) {
           const key = line.slice(0, sep).trim()
@@ -58,7 +79,7 @@ function parseNote(filepath) {
         }
       })
     } catch {}
-    body = match[2].trim()
+    body = content.slice(match[0].length).trim()
   }
   return { frontmatter, body, raw: content }
 }
@@ -67,6 +88,7 @@ function parseNote(filepath) {
 function buildFrontmatter(meta) {
   let fm = '---\n'
   if (meta.title) fm += `title: ${safeFmValue(meta.title)}\n`
+  if (meta.category) fm += `category: ${safeFmValue(meta.category)}\n`
   if (meta.tags && meta.tags.length > 0) fm += `tags: [${meta.tags.map(t => safeFmValue(t)).join(', ')}]\n`
   if (meta.knowledgePointIds && meta.knowledgePointIds.length > 0) {
     fm += `knowledgePointIds: [${meta.knowledgePointIds.map(k => safeFmValue(k)).join(', ')}]\n`
@@ -75,6 +97,64 @@ function buildFrontmatter(meta) {
   if (meta.createdAt) fm += `createdAt: ${safeFmValue(meta.createdAt)}\n`
   fm += '---\n'
   return fm
+}
+
+/** 取出原始 frontmatter 文本（不含 --- 围栏）；没有 frontmatter 时返回 null */
+function extractFrontmatterText(raw) {
+  const m = raw.match(FRONTMATTER_RE)
+  return m ? m[1] : null
+}
+
+/** 取出正文原文（不 trim，避免改动用户空行与缩进） */
+function extractBody(raw) {
+  const m = raw.match(FRONTMATTER_RE)
+  return m ? raw.slice(m[0].length) : raw
+}
+
+/** 文件实际使用的换行风格：写回时保持原样，不把 CRLF 变成 LF */
+function detectEol(raw) {
+  return raw.includes('\r\n') ? '\r\n' : '\n'
+}
+
+/** 序列化单个值：空数组/空串 → null（表示删除该键，与旧 buildFrontmatter "空则不写"一致） */
+function serializeFmValue(value) {
+  if (Array.isArray(value)) {
+    return value.length === 0 ? null : `[${value.map(v => safeFmValue(v)).join(', ')}]`
+  }
+  if (value === undefined || value === null || value === '') return null
+  return safeFmValue(value)
+}
+
+/**
+ * 最小改写 frontmatter：只替换 / 插入 / 删除指定顶层键，
+ * 其余字节（未知键、嵌套结构、注释、原始顺序）原样保留。
+ *
+ * 与 buildFrontmatter 的区别：后者会重建整块，把 aliases、cssclasses 等用户字段丢掉。
+ */
+function upsertFrontmatterText(fmText, updates, eol = '\n') {
+  const lines = fmText === null ? [] : fmText.split(/\r?\n/)
+  for (const [key, value] of Object.entries(updates)) {
+    const idx = lines.findIndex(l => l.startsWith(`${key}:`))
+    const serialized = serializeFmValue(value)
+
+    if (serialized === null) {
+      if (idx >= 0) {
+        lines.splice(idx, 1)
+        // 连带删除该键的缩进续行（块状列表 / 嵌套块），避免留下孤儿行
+        while (idx < lines.length && /^\s+\S/.test(lines[idx])) lines.splice(idx, 1)
+      }
+      continue
+    }
+
+    if (idx >= 0) {
+      lines[idx] = `${key}: ${serialized}`
+      let j = idx + 1
+      while (j < lines.length && /^\s+\S/.test(lines[j])) lines.splice(j, 1)
+    } else {
+      lines.push(`${key}: ${serialized}`)
+    }
+  }
+  return lines.join(eol)
 }
 
 /** 列出所有笔记 */
@@ -97,6 +177,7 @@ router.get('/', (_req, res) => {
       return {
         id: fileToId(f),
         title: frontmatter.title || fileToId(f),
+        category: frontmatter.category || '',
         tags: Array.isArray(frontmatter.tags) ? frontmatter.tags : (frontmatter.tags ? [frontmatter.tags] : []),
         knowledgePointIds: Array.isArray(frontmatter.knowledgePointIds) ? frontmatter.knowledgePointIds : [],
         subject: frontmatter.subject || '',
@@ -131,6 +212,7 @@ router.get('/:id', (req, res) => {
       data: {
         id: req.params.id,
         title: frontmatter.title || req.params.id,
+        category: frontmatter.category || '',
         tags: Array.isArray(frontmatter.tags) ? frontmatter.tags : (frontmatter.tags ? [frontmatter.tags] : []),
         knowledgePointIds: Array.isArray(frontmatter.knowledgePointIds) ? frontmatter.knowledgePointIds : [],
         subject: frontmatter.subject || '',
@@ -150,7 +232,8 @@ router.post('/', (req, res) => {
   if (!getVaultPath()) return res.status(400).json({ success: false, error: 'Vault 路径未配置' })
   if (!ensureDir()) return res.status(400).json({ success: false, error: 'Vault 目录不可用' })
 
-  const { id, title, content, tags, knowledgePointIds, subject } = req.body
+  const { id, title, content, tags, knowledgePointIds, subject, category } = req.body || {}
+  if (!validateArrayInputs(res, { tags, knowledgePointIds })) return
 
   // 客户端传了 id 但非法 → 400，不得静默替换
   if (id !== undefined && id !== null && !validateNoteId(id).valid) {
@@ -170,6 +253,7 @@ router.post('/', (req, res) => {
 
   const fm = buildFrontmatter({
     title: title || noteId,
+    category: category || '',
     tags: tags || [],
     knowledgePointIds: knowledgePointIds || [],
     subject: subject || '',
@@ -207,21 +291,31 @@ router.put('/:id', (req, res) => {
     return res.status(400).json({ success: false, error: '不允许访问符号链接' })
   }
 
-  const { title, content, tags, knowledgePointIds, subject } = req.body
-  // 读取原有 frontmatter 保留 createdAt
-  let existingFm = {}
-  if (fs.existsSync(safe.filepath)) {
-    const parsed = parseNote(safe.filepath)
-    existingFm = parsed.frontmatter
+  const { title, content, tags, knowledgePointIds, subject, category } = req.body || {}
+  if (!validateArrayInputs(res, { tags, knowledgePointIds })) return
+  // 类型闸门（NCL-33）：content 只接受字符串。null 在下面走 `content !== undefined` 分支后
+  // 会被模板字符串写成文本 "null"，把用户正文覆盖成字符串 null 却返回 200。
+  // 校验放在读文件之前：请求被拒时磁盘上不留任何改动。
+  if (content !== undefined && typeof content !== 'string') {
+    return res.status(400).json({ success: false, error: 'content 必须是字符串' })
   }
-  const fm = buildFrontmatter({
-    title: title || existingFm.title || req.params.id,
-    tags: tags || existingFm.tags || [],
-    knowledgePointIds: knowledgePointIds || existingFm.knowledgePointIds || [],
-    subject: subject || existingFm.subject || '',
-    createdAt: existingFm.createdAt || new Date().toISOString(),
-  })
-  const fullContent = fm + (content || '')
+  const raw = fs.readFileSync(safe.filepath, 'utf-8')
+  const existingFm = parseNote(safe.filepath).frontmatter
+
+  // 只更新"请求里出现"的字段；未出现的字段保持文件原状，不会被重建覆盖
+  const updates = {}
+  if (!existingFm.createdAt) updates.createdAt = new Date().toISOString()
+  if (title !== undefined) updates.title = title || req.params.id
+  if (category !== undefined) updates.category = category || ''
+  if (tags !== undefined) updates.tags = tags
+  if (knowledgePointIds !== undefined) updates.knowledgePointIds = knowledgePointIds
+  if (subject !== undefined) updates.subject = subject || ''
+
+  const fmText = upsertFrontmatterText(extractFrontmatterText(raw), updates, detectEol(raw))
+  // 未提供 content 时保留原正文：绝不能用空串覆盖用户内容
+  const body = content !== undefined ? content : extractBody(raw)
+  const eol = detectEol(raw)
+  const fullContent = `---${eol}${fmText}${eol}---${eol}${body}`
 
   // 原子写入：同目录临时文件 → rename
   const tmpPath = safe.filepath + '.tmp.' + Date.now()

@@ -9,6 +9,14 @@
  */
 const crypto = require('crypto')
 
+function normalizeBoundedInteger(raw, fallback, min, max) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback
+  const text = String(raw).trim()
+  if (!/^\d+$/.test(text)) return fallback
+  const value = Number(text)
+  return Number.isSafeInteger(value) && value >= min && value <= max ? value : fallback
+}
+
 function readBoundedIntegerEnv(name, fallback, min, max) {
   const raw = process.env[name]
   const text = raw === undefined || raw === null ? '' : String(raw).trim()
@@ -24,6 +32,13 @@ function readBoundedIntegerEnv(name, fallback, min, max) {
 const LIMITS = {
   /** 单个字符串字段上限（64KB） */
   maxStringLength: 64 * 1024,
+  /**
+   * 闪卡生成的笔记正文专属预算（256KB 字节）
+   * 前端按 50,000 字符截断，最坏 UTF-8（4 字节/字符）约 200KB；
+   * 中文笔记（3 字节/字符）约 150KB——都超过全局 64KB，因此给该字段单独放宽，
+   * 其他字段、其他端点与 2MB 请求体总量上限均不变。
+   */
+  flashcardNoteBytes: 256 * 1024,
   /** 单个数组字段上限 */
   maxArrayLength: 50,
   /** 默认 JSON body 上限（与 index.js 的 jsonDefault parser 保持一致） */
@@ -41,6 +56,8 @@ const LIMITS = {
     maxDecodedBytesTotal: 12 * 1024 * 1024,
   },
   concurrency: {
+    // Bound operator values so malformed or excessively large settings never
+    // turn the in-process semaphore into an unbounded queue.
     maxConcurrent: readBoundedIntegerEnv('AI_MAX_CONCURRENT', 4, 1, 64),
     maxQueue: readBoundedIntegerEnv('AI_MAX_QUEUE', 20, 0, 500),
   },
@@ -54,6 +71,27 @@ const LIMITS = {
 
 /** 深度上限，防御超深嵌套 JSON */
 const MAX_DEPTH = 16
+
+/**
+ * 端点级的字段专属字节预算（键名 → 字节上限），按挂在 /api/ai 下的 req.path 索引。
+ * 只放宽被点名的字段，其余字段继续使用 LIMITS.maxStringLength。
+ */
+const STRING_LIMITS_BY_PATH = {
+  '/flashcards': { noteContent: LIMITS.flashcardNoteBytes },
+  '/organize-note': { noteContent: LIMITS.flashcardNoteBytes },
+}
+
+/**
+ * 由 AI 路由的 req.path 推导请求体守卫参数（与 index.js 的 body parser 上限保持自洽）
+ * @param {string} reqPath 例如 '/flashcards'、'/wrong-answer'
+ */
+function guardOptionsForPath(reqPath) {
+  if (reqPath === '/wrong-answer') {
+    return { maxBytes: LIMITS.maxTotalJsonBytesLarge, exemptKeys: ['images'] }
+  }
+  const stringLimits = STRING_LIMITS_BY_PATH[reqPath]
+  return stringLimits ? { stringLimits } : {}
+}
 
 /**
  * 对规范化请求做 SHA-256（缓存/去重 Key 不保留原文，尤其不含 Base64）
@@ -72,9 +110,11 @@ function hashRequest(obj) {
  *   （64KB 字符串 / 数组长度 / 嵌套深度），仅入口处的总字节上限仍然生效。
  *   仅供 /ai/wrong-answer 的 images 使用——base64 data URL 天然超过 64KB，
  *   其真实防线是 validateImages（张数 / MIME / 单张 4MB / 批次 12MB）。
+ * @param {Object<string, number>} [options.stringLimits] 键级专属字节预算，
+ *   命中键的子树改用该上限（例如 /ai/flashcards 的 noteContent），其余字段不变。
  * @returns {{ok: true} | {ok: false, status: number, code: string, message: string}}
  */
-function scanPayload(body, { maxBytes = LIMITS.maxTotalJsonBytes, exemptKeys = [] } = {}) {
+function scanPayload(body, { maxBytes = LIMITS.maxTotalJsonBytes, exemptKeys = [], stringLimits = null } = {}) {
   let jsonBytes = 0
   try {
     jsonBytes = Buffer.byteLength(JSON.stringify(body) || '', 'utf8')
@@ -86,10 +126,11 @@ function scanPayload(body, { maxBytes = LIMITS.maxTotalJsonBytes, exemptKeys = [
   }
 
   const exempt = exemptKeys.length > 0 ? new Set(exemptKeys) : null
-  const overflow = walk(body, 0, exempt)
+  const overflow = walk(body, 0, exempt, LIMITS.maxStringLength, stringLimits)
   if (overflow) {
     if (overflow.type === 'string') {
-      return fail(413, 'PAYLOAD_TOO_LARGE', `字段内容超过 ${Math.floor(LIMITS.maxStringLength / 1024)}KB 上限，请缩减后重试`)
+      const limitKB = Math.floor((overflow.maxStringBytes || LIMITS.maxStringLength) / 1024)
+      return fail(413, 'PAYLOAD_TOO_LARGE', `字段内容超过 ${limitKB}KB 上限，请缩减后重试`)
     }
     if (overflow.type === 'array') {
       return fail(413, 'PAYLOAD_TOO_LARGE', `数组字段超过 ${LIMITS.maxArrayLength} 项上限`)
@@ -101,15 +142,17 @@ function scanPayload(body, { maxBytes = LIMITS.maxTotalJsonBytes, exemptKeys = [
   return { ok: true }
 }
 
-function walk(node, depth, exemptKeys) {
+function walk(node, depth, exemptKeys, maxStringBytes = LIMITS.maxStringLength, stringLimits = null) {
   if (depth > MAX_DEPTH) return { type: 'depth' }
   if (typeof node === 'string') {
-    return Buffer.byteLength(node, 'utf8') > LIMITS.maxStringLength ? { type: 'string' } : null
+    return Buffer.byteLength(node, 'utf8') > maxStringBytes
+      ? { type: 'string', maxStringBytes }
+      : null
   }
   if (Array.isArray(node)) {
     if (node.length > LIMITS.maxArrayLength) return { type: 'array' }
     for (const item of node) {
-      const hit = walk(item, depth + 1, exemptKeys)
+      const hit = walk(item, depth + 1, exemptKeys, maxStringBytes, stringLimits)
       if (hit) return hit
     }
     return null
@@ -118,7 +161,9 @@ function walk(node, depth, exemptKeys) {
     for (const key of Object.keys(node)) {
       // 豁免键：整棵子树不做字段级检查（总字节上限已在 scanPayload 入口把关）
       if (exemptKeys && exemptKeys.has(key)) continue
-      const hit = walk(node[key], depth + 1, exemptKeys)
+      // 键级专属预算：只放宽被点名的字段，其余沿用当前上限
+      const keyLimit = (stringLimits && stringLimits[key]) || maxStringBytes
+      const hit = walk(node[key], depth + 1, exemptKeys, keyLimit, stringLimits)
       if (hit) return hit
     }
   }
@@ -221,9 +266,25 @@ function fail(status, code, message) {
   return { ok: false, status, code, message }
 }
 
+/**
+ * 归一化重试次数：只接受 >= 0 的整数，其余（负数/非整数/空/垃圾值）回退到 fallback。
+ *
+ * 负值会让重试循环一次都不执行、lastError 保持 null，最终抛出 null，
+ * 调用方 catch 再读 err.message 时二次抛错（N-06）。
+ */
+function normalizeMaxRetries(raw, fallback) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback
+  const n = Number(raw)
+  return Number.isInteger(n) && n >= 0 ? n : fallback
+}
+
 module.exports = {
   LIMITS,
+  normalizeBoundedInteger,
   readBoundedIntegerEnv,
+  normalizeMaxRetries,
+  STRING_LIMITS_BY_PATH,
+  guardOptionsForPath,
   hashRequest,
   scanPayload,
   validateImages,

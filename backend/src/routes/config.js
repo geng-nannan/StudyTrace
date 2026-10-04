@@ -7,7 +7,10 @@ const fs = require('fs')
 const path = require('path')
 const router = express.Router()
 
-const CONFIG_PATH = path.join(__dirname, '..', '..', 'vault-config.json')
+// Isolated test runners may point configuration at a temporary file so they never
+// read or overwrite the user's backend/vault-config.json.
+const CONFIG_PATH = process.env.STUDYTRACE_VAULT_CONFIG_FILE
+  || path.join(__dirname, '..', '..', 'vault-config.json')
 
 function readConfig() {
   try {
