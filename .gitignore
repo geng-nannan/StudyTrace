@@ -19,3 +19,14 @@ node_modules.windows-bak/
 
 # 本地配对令牌（安全整改 ST-SEC-001/002，严禁入库）
 .auth-token
+e2e/test-results/
+e2e/playwright-report/
+e2e/blob-report/
+
+# 内部审计/复盘的证据日志与探针输出：只入库 md/html 报告，原始日志留在本地
+deliverables/security-audit-*/evidence/
+deliverables/project-audit-*/*.log
+deliverables/project-audit-*/*.json
+deliverables/project-audit-*/*.txt
+deliverables/project-audit-*/*.js
+deliverables/project-audit-*/*.mjs
