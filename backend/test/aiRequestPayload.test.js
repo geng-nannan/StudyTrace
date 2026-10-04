@@ -91,3 +91,50 @@ test('视觉端点 /ai/wrong-answer：不再覆盖 vision 模型，走统一模�
     assert.deepEqual(body.thinking, { type: 'disabled' }, '错题识别为结构化输出，应关闭 thinking')
   })
 })
+
+// ─── E-06：全业务入口的模型统一覆盖 ─────────────────────────────
+
+/**
+ * 逐个业务入口断言上游请求体统一使用 deepseek-flash（含图像消息）。
+ * 这是覆盖性回归守卫：任何新端点漏配统一模型都会在这里暴露。
+ */
+/** 每个用例带唯一标记：AI 响应有 10 分钟缓存，复用旧请求体会命中缓存而不发上游 */
+const M = 'E06-模型统一覆盖'
+
+const BUSINESS_ENDPOINTS = [
+  { path: '/api/ai/quiz', body: { question: `什么是勾股定理？${M}`, context: '', mode: 'explain' } },
+  { path: '/api/ai/generate-graph', body: { topic: `力学 ${M}` } },
+  { path: '/api/ai/flashcards', body: { noteTitle: '测试', noteContent: `三角形面积公式 ${M}` } },
+  { path: '/api/ai/mindmap', body: { noteTitle: '测试', noteContent: `三角形面积公式 ${M}` } },
+  { path: '/api/ai/feynman-review', body: { concept: `导数 ${M}`, explanation: '描述变化率', iteration: 0, knownGaps: [] } },
+  { path: '/api/ai/wrong-answer', body: { subject: '数学', images: [PNG_DATA_URL], batchTag: M } },
+  {
+    path: '/api/ai/verify-answer',
+    body: { subject: '数学', questionText: `1+1=? ${M}`, studentAnswer: '2', correctAnswer: '2', questionType: 'choice', options: [] },
+  },
+  {
+    path: '/api/ai/regrade',
+    body: {
+      subject: '数学', questionText: `求三角形面积 ${M}`, studentAnswer: '底乘高', correctAnswer: '底乘高除以二',
+      scorePoints: [{ point: '写出公式', weight: 2 }], maxScore: 4,
+    },
+  },
+  {
+    path: '/api/ai/generate-exam',
+    body: { paperType: 'basic', subject: '数学', questionCount: 5, wrongAnswers: [], knowledgePoints: [], examName: `测试卷 ${M}` },
+  },
+  { path: '/api/ai/grade-exam', body: { questions: [{ index: 1, questionText: `1+1=? ${M}`, answer: '2', maxScore: 5 }], answers: ['2'] } },
+  { path: '/api/ai/weekly-insight', body: { studyData: { reviewCount: 1, tag: M }, weekStart: '2026-09-20' } },
+]
+
+test('所有业务 AI 入口的上游请求都使用统一模型 deepseek-flash', async () => {
+  for (const { path, body } of BUSINESS_ENDPOINTS) {
+    axiosCalls.length = 0
+    await withServer(async (base) => { await post(base, path, body) })
+
+    assert.ok(axiosCalls.length >= 1, `${path} 应至少发起一次上游请求`)
+    for (const call of axiosCalls) {
+      assert.equal(call.body.model, 'deepseek-flash', `${path} 的上游请求模型必须统一`)
+    }
+  }
+})

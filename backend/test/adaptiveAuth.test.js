@@ -4,6 +4,15 @@
  */
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+
+// 令牌文件改指临时目录：测试不读取真实配对令牌（C-02）
+process.env.STUDYTRACE_TOKEN_FILE = path.join(
+  fs.mkdtempSync(path.join(os.tmpdir(), 'st-token-')),
+  'local'
+)
 
 const { loadOrCreateLocalToken } = require('../src/middleware/auth.js')
 

@@ -38,18 +38,26 @@ test('backend/src 无退役模型名残留', () => {
   assert.deepEqual(offenders, [])
 })
 
-test('.env / .env.example 不再配置独立 vision 模型，且默认模型为 deepseek-flash', () => {
-  for (const name of ['.env', '.env.example']) {
-    const file = path.join(BACKEND, name)
-    if (!fs.existsSync(file)) continue
-    const source = fs.readFileSync(file, 'utf8')
-    for (const legacy of LEGACY_NAMES) {
-      assert.equal(source.includes(legacy), false, `${name} 仍含 ${legacy}`)
-    }
-    assert.match(
-      source,
-      /^DEEPSEEK_MODEL=deepseek-flash$/m,
-      `${name} 的 DEEPSEEK_MODEL 应为 deepseek-flash`
-    )
-  }
+test('ai.js 不保留调用方覆盖统一模型的入口', () => {
+  const source = fs.readFileSync(path.join(BACKEND, 'src', 'routes', 'ai.js'), 'utf8')
+  assert.equal(
+    /options\.model/.test(source),
+    false,
+    '统一模型不得由调用方覆盖（唯一目标由 DEEPSEEK_MODEL 决定）'
+  )
+})
+
+test('.env.example 不再配置独立 vision 模型，且默认模型为 deepseek-flash', () => {
+  // 只检查仓库内的示例文件：真实 .env 属本机密钥文件，测试不得读取（C-02）
+  const name = '.env.example'
+  const file = path.join(BACKEND, name)
+  assert.equal(fs.existsSync(file), true, `${name} 应存在于仓库中`)
+  const source = fs.readFileSync(file, 'utf8')
+
+  // 断言只比对布尔/名称结果，不回显文件内容（内容可能含密钥）
+  const legacyFound = LEGACY_NAMES.filter((legacy) => source.includes(legacy))
+  assert.deepEqual(legacyFound, [], `${name} 仍含退役配置名`)
+
+  const defaultModel = /^DEEPSEEK_MODEL=(.*)$/m.exec(source)?.[1]
+  assert.equal(defaultModel === 'deepseek-flash', true, `${name} 的 DEEPSEEK_MODEL 应为 deepseek-flash`)
 })

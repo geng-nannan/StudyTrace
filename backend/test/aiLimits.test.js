@@ -1,29 +1,52 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 
-const { LIMITS, hashRequest, scanPayload, validateImages, AiSemaphore, readBoundedIntegerEnv } = require('../src/utils/aiLimits.js')
+const { LIMITS, hashRequest, scanPayload, validateImages, AiSemaphore, guardOptionsForPath, normalizeBoundedInteger, readBoundedIntegerEnv, normalizeMaxRetries } = require('../src/utils/aiLimits.js')
 
-test('AI environment limits use safe defaults for invalid and excessive values', () => {
+test('AI numeric limits fall back safely for invalid or excessive environment values', () => {
+  assert.equal(normalizeBoundedInteger('8', 4, 1, 64), 8)
+  assert.equal(normalizeBoundedInteger('0', 20, 0, 500), 0)
+  for (const raw of ['abc', '4.5', '-1', '65', 'Infinity']) {
+    assert.equal(normalizeBoundedInteger(raw, 4, 1, 64), 4, `${raw} falls back instead of disabling limits`)
+  }
+  assert.equal(normalizeBoundedInteger(undefined, 120000, 1000, 600000), 120000)
+})
+
+test('AI environment limits reject invalid values and accept padded valid integers', () => {
   const name = 'STUDYTRACE_TEST_AI_LIMIT'
   const previous = process.env[name]
-  const originalWarn = console.warn
   const warnings = []
+  const originalWarn = console.warn
   console.warn = message => warnings.push(message)
   try {
-    for (const raw of ['invalid', '4.5', '-1', '65', 'Infinity']) {
-      process.env[name] = raw
-      assert.equal(readBoundedIntegerEnv(name, 4, 1, 64), 4)
-    }
-    process.env[name] = '0'
-    assert.equal(readBoundedIntegerEnv(name, 20, 0, 500), 0)
+    process.env[name] = 'invalid'
+    assert.equal(readBoundedIntegerEnv(name, 4, 1, 64), 4)
+    assert.equal(warnings.length, 1)
+
+    warnings.length = 0
     process.env[name] = ' 04 '
     assert.equal(readBoundedIntegerEnv(name, 4, 1, 64), 4)
-    assert.equal(warnings.length, 5)
+    assert.equal(warnings.length, 0)
   } finally {
     console.warn = originalWarn
     if (previous === undefined) delete process.env[name]
     else process.env[name] = previous
   }
+})
+
+test('normalizeMaxRetries 只接受 >=0 的整数，其余回退默认值（N-06）', () => {
+  assert.equal(normalizeMaxRetries('0', 3), 0, '0 是合法值：显式关闭重试')
+  assert.equal(normalizeMaxRetries('2', 3), 2)
+  assert.equal(normalizeMaxRetries(5, 3), 5, '数字同样接受')
+  // 以下都会让重试循环不执行、lastError 保持 null，最终抛出 null → 必须回退
+  assert.equal(normalizeMaxRetries('-1', 3), 3, '负值必须回退')
+  assert.equal(normalizeMaxRetries('abc', 3), 3, '非数字必须回退')
+  assert.equal(normalizeMaxRetries('', 3), 3, '空串必须回退')
+  assert.equal(normalizeMaxRetries('   ', 3), 3, '空白必须回退')
+  assert.equal(normalizeMaxRetries(undefined, 3), 3)
+  assert.equal(normalizeMaxRetries(null, 3), 3)
+  assert.equal(normalizeMaxRetries('1.9', 3), 3, '非整数必须回退，不静默取整')
+  assert.equal(normalizeMaxRetries('Infinity', 3), 3)
 })
 
 test('hashRequest is deterministic and never exposes original content', () => {
@@ -187,4 +210,47 @@ test('AiSemaphore caps concurrency, queues up to maxQueue, rejects overflow with
   first.release()
   third.release()
   assert.deepEqual(sem.stats, { active: 0, queued: 0 })
+})
+
+// ─── E-04：/ai/flashcards 的 noteContent 专属字节预算 ─────────────
+
+test('guardOptionsForPath：错题端点放宽请求体并豁免 images，普通端点无附加参数', () => {
+  assert.deepEqual(guardOptionsForPath('/wrong-answer'), {
+    maxBytes: LIMITS.maxTotalJsonBytesLarge,
+    exemptKeys: ['images'],
+  })
+  assert.deepEqual(guardOptionsForPath('/quiz'), {})
+})
+
+test('guardOptionsForPath：/flashcards 给 noteContent 专属预算', () => {
+  assert.deepEqual(guardOptionsForPath('/flashcards'), {
+    stringLimits: { noteContent: LIMITS.flashcardNoteBytes },
+  })
+})
+
+test('长中文笔记在 /ai/flashcards 通过（约 22,000 汉字，超过全局 64KB）', () => {
+  const noteContent = '中'.repeat(22000) // 66,000 字节 UTF-8
+  const body = { noteContent, noteTitle: '标题' }
+
+  // 默认规则下会被 64KB 字段上限拒绝
+  assert.equal(scanPayload(body).ok, false)
+
+  assert.deepEqual(scanPayload(body, guardOptionsForPath('/flashcards')), { ok: true })
+})
+
+test('超过专属预算的 noteContent 仍以 413 拒绝', () => {
+  const tooBig = '中'.repeat(Math.ceil(LIMITS.flashcardNoteBytes / 3) + 1)
+  const result = scanPayload({ noteContent: tooBig }, guardOptionsForPath('/flashcards'))
+  assert.equal(result.ok, false)
+  assert.equal(result.status, 413)
+  assert.equal(result.code, 'PAYLOAD_TOO_LARGE')
+})
+
+test('专属预算只作用于 noteContent，同端点其他字段仍是 64KB', () => {
+  const result = scanPayload(
+    { noteContent: '正常内容', noteTitle: 'x'.repeat(LIMITS.maxStringLength + 1) },
+    guardOptionsForPath('/flashcards')
+  )
+  assert.equal(result.ok, false)
+  assert.equal(result.status, 413)
 })

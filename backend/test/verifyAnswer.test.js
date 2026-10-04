@@ -12,6 +12,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 
 let nextContent = '{"answerVerified":true,"answerNote":"","isCorrect":false,"explanation":"解析","tags":["标签A"],"errorType":"calculation","confidence":0.9}'
@@ -36,10 +37,18 @@ require.cache[axiosId] = { id: axiosId, filename: axiosId, loaded: true, exports
 process.env.DEEPSEEK_API_KEY = 'test-key-dummy'
 process.env.DEEPSEEK_API_KEY_1 = 'test-key-dummy'
 
+// 令牌文件改指临时目录：测试不读取真实配对令牌（C-02）
+process.env.STUDYTRACE_TOKEN_FILE = path.join(
+  fs.mkdtempSync(path.join(os.tmpdir(), 'st-token-')),
+  'local'
+)
+
 const app = require('../src/index.js')
+const { loadOrCreateLocalToken } = require('../src/middleware/auth.js')
 const { AI_POLICY } = require('../src/utils/aiPolicy.js')
 
-const TOKEN = fs.readFileSync(path.resolve(__dirname, '../.auth-token'), 'utf8').trim()
+/** 由临时路径生成/读取，与 app 内部使用的是同一个令牌 */
+const TOKEN = loadOrCreateLocalToken()
 
 async function withServer(fn) {
   const server = app.listen(0, '127.0.0.1')

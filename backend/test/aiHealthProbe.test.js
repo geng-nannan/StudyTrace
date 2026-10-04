@@ -54,6 +54,8 @@ test('?probe=1 返回上游 servedModel，并在 10 分钟内命中缓存', asyn
   await withServer(async (base) => {
     const first = await (await fetch(`${base}/api/ai/health?probe=1`)).json()
     assert.equal(first.servedModel, 'deepseek-flash')
+    assert.equal(first.status, 'ok')
+    assert.equal(first.modelMatch, true, '与统一目标一致时应显式标记 modelMatch')
     assert.equal(axiosCalls.length, 1, '首次探测应向上游发起一次请求')
 
     const second = await (await fetch(`${base}/api/ai/health?probe=1`)).json()
