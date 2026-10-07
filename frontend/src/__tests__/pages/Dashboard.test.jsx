@@ -12,6 +12,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import Dashboard from '../../pages/Dashboard.jsx'
+import { toLocalDateKey } from '../../utils/date.js'
 
 // ─── 可变的 mock store ─────────────────────────────────────────
 let mockData = {}
@@ -160,7 +161,7 @@ describe('Dashboard — 无到期复习项但有今日计划', () => {
         masteredCount: 0,
         dueFlashcards: [],
         dueWrongAnswers: [],
-        todayTasks: [{ id: 't1', title: '完成数学作业', date: new Date().toISOString().split('T')[0], priority: 'high', estimatedMinutes: 30 }],
+        todayTasks: [{ id: 't1', title: '完成数学作业', date: toLocalDateKey(), priority: 'high', estimatedMinutes: 30 }],
         upcomingExams: [],
         weakKnowledgeNodes: [],
         weeklyReviews: 0,

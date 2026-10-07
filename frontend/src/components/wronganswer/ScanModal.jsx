@@ -8,13 +8,21 @@ import CuteIcon from '../CuteIcon.jsx'
 
 const SUBJECTS = ['语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '道法', '其他']
 
-const MAX_FILES = 10
+/** 单次张数上限：必须与后端 aiLimits.images.maxCount 一致 */
+const MAX_FILES = 5
+/** 原图大小上限（选择阶段拦截，与压缩目标无关） */
 const MAX_SIZE = 10 * 1024 * 1024 // 10MB
+/** 压缩目标：正常图片压缩到 0.5MB 以内 */
 const COMPRESS_OPTIONS = {
   maxWidthOrHeight: 2048,
   maxSizeMB: 0.5,
   useWebWorker: true,
 }
+/** 服务端硬限制（backend/src/utils/aiLimits.js）：单张解码 4MB、批次解码 12MB */
+const MAX_DECODED_BYTES_PER_IMAGE = 4 * 1024 * 1024
+const MAX_DECODED_BYTES_TOTAL = 12 * 1024 * 1024
+
+const MB = 1024 * 1024
 
 /**
  * 按角度旋转图片文件（返回新 File）。
@@ -71,9 +79,19 @@ export default function ScanModal({ open, onClose, onComplete }) {
     onClose()
   }, [onClose, resetState])
 
-  const onDrop = useCallback(async (acceptedFiles) => {
+  const onDrop = useCallback(async (acceptedFiles, rejections = []) => {
+    // 被 dropzone 直接拒绝的文件（张数/体积/类型）也要给出可读原因，不能静默丢弃
+    if (rejections.length > 0) {
+      const codes = rejections.flatMap(r => (r.errors || []).map(e => e.code))
+      if (codes.includes('too-many-files')) toast.warning(`最多只能上传 ${MAX_FILES} 张图片`)
+      if (codes.includes('file-too-large')) toast.warning(`单张图片不能超过 ${MAX_SIZE / MB}MB`)
+      if (codes.includes('file-invalid-type')) toast.warning('只支持 JPG / PNG 图片')
+    }
+    if (acceptedFiles.length === 0) return
+
+    // 累计上限（dropzone 的 maxFiles 只管单次拖入）
     if (files.length + acceptedFiles.length > MAX_FILES) {
-      toast.warning(`最多只能上传 ${MAX_FILES} 张图片`)
+      toast.warning(`最多只能上传 ${MAX_FILES} 张图片（已选 ${files.length} 张）`)
       return
     }
     const newFiles = [...files, ...acceptedFiles]
@@ -151,6 +169,20 @@ export default function ScanModal({ open, onClose, onComplete }) {
           console.warn(`图片压缩失败，使用原图: ${uprightFiles[i].name}`, compressErr)
           compressedFiles.push(uprightFiles[i])
         }
+      }
+
+      // Step 1.5: 本地预检——压缩失败会退回原图，超限时不必发出必然被拒的请求
+      const oversizeIndex = compressedFiles.findIndex(f => f.size > MAX_DECODED_BYTES_PER_IMAGE)
+      if (oversizeIndex >= 0) {
+        throw new Error(
+          `第 ${oversizeIndex + 1} 张图片超过 4MB（服务端单图上限）。请压缩该图或重新拍摄后再识别`
+        )
+      }
+      const totalBytes = compressedFiles.reduce((sum, f) => sum + f.size, 0)
+      if (totalBytes > MAX_DECODED_BYTES_TOTAL) {
+        throw new Error(
+          `图片总大小超过 12MB（服务端单次上限）。请减少张数或压缩后再识别`
+        )
       }
 
       // Step 2: Convert to base64
@@ -269,12 +301,23 @@ export default function ScanModal({ open, onClose, onComplete }) {
                     拖拽试卷图片到此处，或点击选择
                   </p>
                   <p className="text-gray-400 text-xs">
-                    支持 JPG/PNG，单张 ≤10MB，最多 {MAX_FILES} 张
+                    支持 JPG/PNG，单张原图 ≤10MB，最多 {MAX_FILES} 张
+                  </p>
+                  <p className="text-gray-400 text-xs">
+                    上传前会自动压缩（约 0.5MB/张）；服务端单张上限 4MB、单次总量上限 12MB
                   </p>
                 </>
               )}
             </div>
           </div>
+
+          {/* 数据告知：图片会离开本机（E-07） */}
+          {!isScanning && (
+            <p className="text-xs text-gray-400 leading-relaxed">
+              <b>数据说明</b>：试卷图片会经本机后端发送给 DeepSeek 识别，仅用于本次识别与判分；
+              识别失败时会明确报错，不会写入错题库。不想上传图片可用「手动录入」。
+            </p>
+          )}
 
           {/* Thumbnail grid */}
           {files.length > 0 && (

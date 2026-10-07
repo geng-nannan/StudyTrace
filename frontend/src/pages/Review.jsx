@@ -10,6 +10,7 @@ import { useStore } from '../store/useStore.js'
 import { buildReviewQueue } from '../services/reviewQueue.js'
 import { createSession, completeItem, getCurrentItem, restoreSession, saveSession, clearSession, isSessionComplete } from '../services/reviewSession.js'
 import { isObjectiveQuestion, gradeObjectiveAnswer } from '../domain/reviewGrading.js'
+import { canEnterWrongAnswerReview } from '../domain/wrongAnswerStatus.js'
 import useGuidance from '../hooks/useGuidance.js'
 import WhyRecommended from '../components/guidance/WhyRecommended.jsx'
 import PageGuide from '../components/guidance/PageGuide.jsx'
@@ -63,26 +64,7 @@ export default function Review() {
   }, [queueItems, urlType, urlId])
 
   // ── Session state ──
-  const [session, setSession] = useState(() => {
-    // 构造有效 source 集合：排除已删除/已掌握的错题
-    const state = useStore.getState()
-    const validSourceIds = new Set()
-    // 所有闪卡都是有效 source
-    const allFcs = state.flashcards || []
-    allFcs.forEach(c => validSourceIds.add(`flashcard:${c.id}`))
-    // 有效错题（非 mastered/archived）
-    const allWAs = state.wrongAnswers || []
-    allWAs.forEach(w => {
-      if (w.mastered || w.graduated || w.archived) return
-      validSourceIds.add(`wrongAnswer:${w.id}`)
-    })
-    const existing = restoreSession(validSourceIds)
-    // If returning from wrong-answer with matching sessionId, restore
-    if (existing && urlSessionId && existing.sessionId === urlSessionId) {
-      return existing
-    }
-    return null
-  })
+  const [session, setSession] = useState(null)
 
   const [showAnswer, setShowAnswer] = useState(false)
   const [waDataLoading, setWaDataLoading] = useState(true)
@@ -112,18 +94,26 @@ export default function Review() {
   }, [loadDueWrongAnswersFromDB])
   useEffect(() => {
     if (initializedRef.current) return
-    if (resolvedQueue.length === 0) return
+    if (waDataLoading || waDataError) return
+    const state = useStore.getState()
+    const validSourceIds = new Set()
+    ;(state.flashcards || []).forEach(card => validSourceIds.add(`flashcard:${card.id}`))
+    ;(state.wrongAnswers || []).forEach(wrongAnswer => {
+      if (canEnterWrongAnswerReview(wrongAnswer)) validSourceIds.add(`wrongAnswer:${wrongAnswer.id}`)
+    })
+    const existing = restoreSession(validSourceIds)
     // If we already have a session from URL restore, skip init
-    if (session && urlSessionId && session.sessionId === urlSessionId) {
+    if (existing && urlSessionId && existing.sessionId === urlSessionId) {
+      setSession(existing)
       initializedRef.current = true
       return
     }
-    // Create new session
+    initializedRef.current = true
+    if (resolvedQueue.length === 0) return
     const newSession = createSession(resolvedQueue)
     saveSession(newSession)
     setSession(newSession)
-    initializedRef.current = true
-  }, [resolvedQueue, session, urlSessionId])
+  }, [resolvedQueue, urlSessionId, waDataLoading, waDataError])
 
   // Persist session on changes
   useEffect(() => {
@@ -382,6 +372,28 @@ export default function Review() {
             </button>
           </div>
         </div>
+      </div>
+    )
+  }
+
+  if (waDataLoading) {
+    return <div className="p-8 text-center text-sm text-gray-500">正在加载复习数据…</div>
+  }
+
+  if (waDataError) {
+    return (
+      <div role="alert" className="mx-auto mt-10 max-w-lg rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
+        <p className="text-sm text-red-700">{waDataError}</p>
+        <button onClick={() => {
+          setWaDataLoading(true)
+          setWaDataError(null)
+          loadDueWrongAnswersFromDB().then(() => setWaDataLoading(false)).catch(error => {
+            setWaDataError(error?.message || '加载到期错题失败')
+            setWaDataLoading(false)
+          })
+        }} className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm text-white">
+          重试加载
+        </button>
       </div>
     )
   }

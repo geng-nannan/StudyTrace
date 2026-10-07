@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useToast } from '../components/ToastProvider.jsx'
+import { toLocalDateKey } from '../utils/date.js'
 import { useApplePress } from '../utils/applePress.js'
 import WrongAnswerCard from '../components/wronganswer/WrongAnswerCard.jsx'
 import ScanModal from '../components/wronganswer/ScanModal.jsx'
@@ -187,10 +188,10 @@ export default function WrongAnswers() {
   // ============ List Stats ============
   const stats = useMemo(() => {
     const total = wrongAnswersPagination?.totalCount ?? wrongAnswers.length
-    const today = new Date().toISOString().split('T')[0]
+    const today = toLocalDateKey()
     return {
       total,
-      todayNew: wrongAnswers.filter(w => w.createdAt?.startsWith(today)).length,
+      todayNew: wrongAnswers.filter(w => w.createdAt && toLocalDateKey(new Date(w.createdAt)) === today).length,
       unreviewed: wrongAnswers.filter(w => !w.reviewed).length,
       dueCount: dbSummary.dueCount ?? 0,
     }

@@ -6,6 +6,7 @@ import FirstRunGuide from '../components/onboarding/FirstRunGuide.jsx'
 import ReviewQueue from '../components/review/ReviewQueue.jsx'
 import CuteIcon from '../components/CuteIcon.jsx'
 import { CaretDown } from '@phosphor-icons/react'
+import { parseLocalDate } from '../utils/date.js'
 
 /**
  * 从 dashboardSummary 构建队列项（轻量版，不依赖完整业务数组）
@@ -55,7 +56,11 @@ function buildSummaryQueueItems(summary) {
   }
 
   for (const e of summary.upcomingExams || []) {
-    const daysLeft = e.examDate ? Math.ceil((new Date(e.examDate) - now) / 86400000) : 0
+    const target = e.examDate ? parseLocalDate(e.examDate) : new Date(now)
+    target.setHours(0, 0, 0, 0)
+    const today = new Date(now)
+    today.setHours(0, 0, 0, 0)
+    const daysLeft = e.examDate ? Math.round((target - today) / 86400000) : 0
     items.push({
       id: `exam-${e.id}`,
       sourceType: 'exam',
@@ -105,7 +110,9 @@ export default memo(function Dashboard() {
     queueItems.filter(i => i.sourceType === 'flashcard' || i.sourceType === 'wrongAnswer'),
     [queueItems]
   )
-  const totalQueue = formalItems.length
+  const totalQueue =
+    (summary?.dueFlashcardCount ?? summary?.dueFlashcards?.length ?? 0) +
+    (summary?.dueWrongAnswerCount ?? summary?.dueWrongAnswers?.length ?? 0)
   const cappedQueue = useMemo(() => limitReviewItems(formalItems), [formalItems])
   const totalMinutes = useMemo(() =>
     cappedQueue.reduce((sum, item) => sum + (item.estimatedMinutes || 0), 0),
@@ -120,7 +127,8 @@ export default memo(function Dashboard() {
     const dueCount = (summary.dueFlashcards || []).length + (summary.dueWrongAnswers || []).length
     return {
       weeklyReviews: (summary.weeklyReviews || 0) + (summary.wrongAnswerWeekly || 0),
-      dueWrongCount: dueCount,
+      dueWrongCount: (summary.dueFlashcardCount ?? summary.dueFlashcards?.length ?? 0) +
+        (summary.dueWrongAnswerCount ?? summary.dueWrongAnswers?.length ?? 0),
       knowledgeCount: summary.masteredCount ?? 0,
       totalKnowledge: summary.graphNodeCount ?? 0,
     }

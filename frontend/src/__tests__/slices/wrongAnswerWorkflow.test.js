@@ -318,7 +318,7 @@ describe('wrongAnswerSlice workflow', () => {
   })
 
   // ==================== Test 9 ====================
-  it('deleteWrongAnswer does not fail when linked flashcard exists', () => {
+  it('deleteWrongAnswer does not fail when linked flashcard exists', async () => {
     const record = store.getState().addWrongAnswer({ subject: 'math' })
 
     // 模拟已经关联闪卡
@@ -326,7 +326,8 @@ describe('wrongAnswerSlice workflow', () => {
     expect(store.getState().wrongAnswers[0].flashcardId).toBe('flashcard-xyz')
 
     // 删除不应抛异常
-    expect(() => store.getState().deleteWrongAnswer(record.id)).not.toThrow()
+    const result = await store.getState().deleteWrongAnswer(record.id)
+    expect(result.ok).toBe(true)
     expect(store.getState().wrongAnswers.find(w => w.id === record.id)).toBeUndefined()
     expect(store.getState().wrongAnswers).toHaveLength(0)
   })

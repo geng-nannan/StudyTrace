@@ -48,9 +48,11 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
   }, [])
 
   const handleSave = useCallback((mode) => {
+    // 保存集合必须服从用户勾选：先取选中项，再按按钮语义（全部 / 仅错误）过滤
+    const selected = questions.filter(q => q._selected)
     const toSave = mode === 'all'
-      ? questions
-      : questions.filter(q => !q.isCorrect)
+      ? selected
+      : selected.filter(q => !q.isCorrect)
 
     if (toSave.length === 0) {
       toast.info('没有需要保存的题目')

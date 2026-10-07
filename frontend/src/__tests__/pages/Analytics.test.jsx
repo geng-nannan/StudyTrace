@@ -12,6 +12,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, cleanup, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import Analytics from '../../pages/Analytics.jsx'
+import { toLocalDateKey } from '../../utils/date.js'
 
 // ─── 可变的 mock store ─────────────────────────────────────────
 let mockData = {}
@@ -26,6 +27,12 @@ vi.mock('../../components/ToastProvider.jsx', () => ({
 }))
 
 afterEach(() => { cleanup(); mockData = {} })
+
+const localDateKeyDaysAgo = (days) => {
+  const date = new Date()
+  date.setDate(date.getDate() - days)
+  return toLocalDateKey(date)
+}
 
 function renderAnalytics() {
   return render(<MemoryRouter initialEntries={['/analytics']}>{React.createElement(Analytics)}</MemoryRouter>)
@@ -61,8 +68,8 @@ describe('Analytics 页面 — 有数据', () => {
       ],
       getTodayGoalProgress: () => ({ review: { current: 3, target: 10 } }),
       studyTime: {
-        [new Date().toISOString().split('T')[0]]: 45,
-        [new Date(Date.now() - 1 * 86400000).toISOString().split('T')[0]]: 30,
+        [toLocalDateKey()]: 45,
+        [localDateKeyDaysAgo(1)]: 30,
       },
     }
   })

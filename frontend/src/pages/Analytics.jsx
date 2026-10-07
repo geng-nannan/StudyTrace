@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useStore } from '../store/useStore.js'
+import { toLocalDateKey } from '../utils/date.js'
 import { useNavigate } from 'react-router-dom'
 import {
   completionRate,
@@ -66,11 +67,11 @@ export default function Analytics() {
 
   // ---- 本周总结数据 ----
   const weeklyStudyMinutes = useMemo(() => {
-    const weekAgo = Date.now() - 7 * 86400000
     const days = []
     for (let i = 6; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 86400000)
-      days.push({ date: d.toISOString().split('T')[0], day: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()], minutes: 0 })
+      const d = new Date()
+      d.setDate(d.getDate() - i)
+      days.push({ date: toLocalDateKey(d), day: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()], minutes: 0 })
     }
     Object.entries(studyTime || {}).forEach(([dateKey, minutes]) => {
       const day = days.find(d => d.date === dateKey)

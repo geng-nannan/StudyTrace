@@ -717,7 +717,15 @@ export default function WrongAnswerDetail() {
         title="删除错题"
         message={`确定要删除这道错题吗？\n\n"${(wrongAnswer.questionText || '').slice(0, 50)}"`}
         danger
-        onConfirm={() => { deleteWrongAnswer(wrongAnswer.id); toast.success('已删除'); navigate('/wrong-answers') }}
+        onConfirm={async () => {
+          const result = await deleteWrongAnswer(wrongAnswer.id)
+          if (!result?.ok) {
+            toast.error(result?.error || '删除失败，记录已保留')
+            return
+          }
+          toast.success('已删除')
+          navigate('/wrong-answers')
+        }}
         onCancel={() => setConfirmDeleteOpen(false)}
       />
 

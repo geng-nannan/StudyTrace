@@ -8,6 +8,7 @@ import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js
 import { db } from '../../db/db.js'
 import { fsrsSchedule, getFSRSStatus } from '../../utils/fsrs.js'
 import { generateId } from '../../utils/id.js'
+import { toLocalDateKey } from '../../utils/date.js'
 import { deriveWrongAnswerStatus, transitionWrongAnswerStatus, TRANSITION_EVENTS, MASTERY_CONSECUTIVE_THRESHOLD, isWrongAnswerDue } from '../../domain/wrongAnswerStatus.js'
 
 /**
@@ -503,18 +504,32 @@ export const createWrongAnswerSlice = (set, get) => ({
   },
 
   /** 删除单条错题 */
-  deleteWrongAnswer: (id) => {
-    const updatedList = get().wrongAnswers.filter(item => item.id !== id)
-    set({ wrongAnswers: updatedList })
-    db.wrongAnswers.delete(id).catch(err => console.warn('[DB] wrongAnswers.delete 失败:', err))
+  deleteWrongAnswer: async (id) => {
+    try {
+      await db.wrongAnswers.delete(id)
+      const updatedList = get().wrongAnswers.filter(item => item.id !== id)
+      set({ wrongAnswers: updatedList })
+      get().invalidateDashboardSummary?.()
+      return { ok: true }
+    } catch (err) {
+      console.warn('[DB] wrongAnswers.delete 失败:', err)
+      return { ok: false, error: '删除失败，记录已保留' }
+    }
   },
 
   /** 批量删除 */
-  batchDeleteWrongAnswers: (ids) => {
-    const idSet = new Set(ids)
-    const updatedList = get().wrongAnswers.filter(item => !idSet.has(item.id))
-    set({ wrongAnswers: updatedList })
-    db.wrongAnswers.bulkDelete(ids).catch(err => console.warn('[DB] wrongAnswers.bulkDelete 失败:', err))
+  batchDeleteWrongAnswers: async (ids) => {
+    try {
+      await db.wrongAnswers.bulkDelete(ids)
+      const idSet = new Set(ids)
+      const updatedList = get().wrongAnswers.filter(item => !idSet.has(item.id))
+      set({ wrongAnswers: updatedList })
+      get().invalidateDashboardSummary?.()
+      return { ok: true }
+    } catch (err) {
+      console.warn('[DB] wrongAnswers.bulkDelete 失败:', err)
+      return { ok: false, error: '删除失败，记录已保留' }
+    }
   },
 
   /** 单题转闪卡 — 调用 flashcardSlice.addFlashcard + addContentLink */
@@ -718,7 +733,7 @@ export const createWrongAnswerSlice = (set, get) => ({
     const all = get().wrongAnswers
     const now = new Date()
     const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString()
-    const today = now.toISOString().split('T')[0]
+    const today = toLocalDateKey(now)
 
     // 按科目统计
     const bySubject = {}
@@ -744,7 +759,7 @@ export const createWrongAnswerSlice = (set, get) => ({
       })
 
       // 今日新增
-      if (item.createdAt && item.createdAt.startsWith(today)) {
+      if (item.createdAt && toLocalDateKey(new Date(item.createdAt)) === today) {
         todayCount++
       }
     })
@@ -992,7 +1007,7 @@ export const createWrongAnswerSlice = (set, get) => ({
     const now = new Date()
     const due = get().getDueWrongAnswerReviews()
     const reviewLog = get().wrongAnswerReviewLog || []
-    const today = now.toISOString().split('T')[0]
+    const today = toLocalDateKey(now)
 
     // 已毕业的
     const graduated = all.filter(w => w.graduated)
@@ -1020,7 +1035,7 @@ export const createWrongAnswerSlice = (set, get) => ({
       graduated: graduated.length,
       graduationRate: all.length > 0 ? Math.round((graduated.length / all.length) * 100) : 0,
       reviewedThisWeek,
-      todayReviews: reviewLog.filter(r => r.reviewedAt?.startsWith(today)).length,
+      todayReviews: reviewLog.filter(r => r.reviewedAt && toLocalDateKey(new Date(r.reviewedAt)) === today).length,
       dueBySubject,
       typeStats,
       averageRetrievability: due.length > 0
@@ -1048,8 +1063,8 @@ export const createWrongAnswerSlice = (set, get) => ({
     for (let i = days - 1; i >= 0; i--) {
       const d = new Date(now)
       d.setDate(d.getDate() - i)
-      const dateStr = d.toISOString().split('T')[0]
-      const dayReviews = reviewLog.filter(r => r.reviewedAt?.startsWith(dateStr))
+      const dateStr = toLocalDateKey(d)
+      const dayReviews = reviewLog.filter(r => r.reviewedAt && toLocalDateKey(new Date(r.reviewedAt)) === dateStr)
       result.push({
         date: dateStr,
         total: dayReviews.length,

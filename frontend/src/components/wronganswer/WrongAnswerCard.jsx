@@ -46,8 +46,12 @@ export default function WrongAnswerCard({ data, onDelete }) {
     setConfirmOpen(true)
   }
 
-  const confirmDelete = () => {
-    deleteWrongAnswer(data.id)
+  const confirmDelete = async () => {
+    const result = await deleteWrongAnswer(data.id)
+    if (!result?.ok) {
+      toast.error(result?.error || '删除失败，记录已保留')
+      return
+    }
     setConfirmOpen(false)
     toast.success('已删除')
     if (onDelete) onDelete(data.id)
