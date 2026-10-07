@@ -31,6 +31,9 @@ export default function NoteCompletionGuide({
   const hasKnowledge = noteKnowledgePointIds.length > 0
   const hasDrafts = generatedCards.length > 0 && !confirmed
   const hasPersistedCards = flashcardCount > 0
+  // 草稿来源：AI 结果与「AI 失败后本地兜底草稿」必须在界面上可区分
+  const isLocalFallback = generatedCards.some(c => c?._source === 'local-fallback')
+  const noteTruncated = generatedCards.some(c => c?._noteTruncated === true)
 
   const recommendations = useMemo(() => {
     if (hasKnowledge) return []
@@ -135,8 +138,12 @@ export default function NoteCompletionGuide({
             <p className="text-sm font-semibold text-gray-800 mb-1">
               加入复习系统
             </p>
-            <p className="text-xs text-gray-500 mb-4">
+            <p className="text-xs text-gray-500 mb-2">
               系统从笔记中提取需要记忆的内容。
+            </p>
+            <p className="text-xs text-gray-400 mb-4 leading-relaxed">
+              笔记正文会经本机后端发送给 DeepSeek 生成复习问题；失败时会改用本地草稿并在结果里标注。
+              不想发送可以不点生成，或直接在闪卡页手动添加。
             </p>
             <button
               onClick={handleGenerate}
@@ -163,6 +170,17 @@ export default function NoteCompletionGuide({
 
         {hasDrafts && (
           <div>
+            {isLocalFallback && (
+              <div className="mb-3 text-xs px-3 py-2 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 leading-relaxed">
+                ⚠️ AI 生成失败，下面是按笔记前几行拼出的<b>本地草稿</b>，<b>不是 AI</b> 结果。
+                可以稍后重试，或先确认加入、之后再手动修改。
+              </div>
+            )}
+            {noteTruncated && (
+              <p className="mb-3 text-xs text-amber-700">
+                笔记较长，发送给 AI 的内容<b>已截断</b>（仅前 256KB）。
+              </p>
+            )}
             <p className="text-sm font-semibold text-gray-800 mb-1">
               已为这条知识生成 {generatedCards.length} 个复习问题
             </p>

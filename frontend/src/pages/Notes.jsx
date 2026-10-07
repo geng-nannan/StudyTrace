@@ -13,8 +13,10 @@ import PageGuide from '../components/guidance/PageGuide.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import NoteCompletionGuide from '../components/notes/NoteCompletionGuide.jsx'
 import NoteMindmapTool from '../components/notes/NoteMindmapTool.jsx'
+import { useToast } from '../components/ToastProvider.jsx'
+import aiClient from '../services/aiClient.js'
 import CuteIcon from '../components/CuteIcon.jsx'
-import { NotePencil, MagnifyingGlass, Cards, BookOpenText, Graph, Link as LinkIcon } from '@phosphor-icons/react'
+import { NotePencil, MagnifyingGlass, Cards, BookOpenText, Graph, Link as LinkIcon, Notebook } from '@phosphor-icons/react'
 const ICON = { size: 18, weight: 'bold' }
 
 const NOTE_TEMPLATES = [
@@ -86,6 +88,8 @@ export default function Notes() {
   const reorderNotes = useStore((s) => s.reorderNotes)
   const getAllTags = useStore((s) => s.getAllTags)
   const previewFlashcardsFromNote = useStore((s) => s.previewFlashcardsFromNote)
+  const previewFlashcardsFromContent = useStore((s) => s.previewFlashcardsFromContent)
+  const persistNote = useStore((s) => s.persistNote)
   const confirmFlashcardsFromNote = useStore((s) => s.confirmFlashcardsFromNote)
   const getRelatedNotes = useStore((s) => s.getRelatedNotes)
   const parseNoteLinks = useStore((s) => s.parseNoteLinks)
@@ -100,11 +104,13 @@ export default function Notes() {
   // 首次笔记检测
   const { completeMilestone, isMilestoneComplete, shouldShowPageGuide, dismissPageGuide } = useGuidance()
   const initialNoteCountRef = useRef(notes.length)
+  const toast = useToast()
 
   // Obsidian 本地文件模式（必须声明在下方首次笔记检测 useEffect 之前，否则 TDZ 崩溃）
   const [localMode, setLocalMode] = useState(false)
   const [localNotes, setLocalNotes] = useState([])
-  const API = '/api/local-notes'
+  // vault 是否已配置：只有配置好才显示本地模式入口，不给用户不可用的承诺（C-04）
+  const [vaultReady, setVaultReady] = useState(false)
 
   useEffect(() => {
     if (localMode) return // 本地笔记不触发首次录入引导
@@ -114,46 +120,69 @@ export default function Notes() {
     }
   }, [notes.length, localMode, completeMilestone, isMilestoneComplete])
 
+  /** 拉取本地笔记列表；失败时抛出且不改动现有列表（HTTP 错误不能退化成空列表） */
   const fetchLocalNotes = useCallback(async () => {
-    try {
-      const { buildAuthHeaders } = await import('../services/apiClient.js')
-      const res = await fetch(API, { headers: await buildAuthHeaders() })
-      const json = await res.json()
-      if (json.success) setLocalNotes(json.data)
-    } catch {}
+    const { localNotesApi } = await import('../services/apiClient.js')
+    const json = await localNotesApi.list()
+    setLocalNotes(json.data || [])
   }, [])
 
-  /** 本地笔记保存/创建（按 id 有无判定 PUT / POST） */
+  /** 本地笔记保存/创建（按 id 有无判定 PUT / POST）；失败抛出，由调用方保持未保存状态 */
   const saveLocalNote = useCallback(async (noteId, data) => {
-    const { buildAuthHeaders } = await import('../services/apiClient.js')
+    const { localNotesApi } = await import('../services/apiClient.js')
+    let newId
     if (noteId) {
-      await fetch(`${API}/${noteId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...(await buildAuthHeaders()) },
-        body: JSON.stringify(data),
-      })
+      await localNotesApi.save(noteId, data)
     } else {
-      const res = await fetch(API, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(await buildAuthHeaders()) },
-        body: JSON.stringify(data),
-      })
-      const json = await res.json()
-      if (json.success) return json.data.id
+      newId = await localNotesApi.create(data)
     }
     await fetchLocalNotes()
+    return newId
   }, [fetchLocalNotes])
 
-  /** 本地笔记删除 */
+  /** 本地笔记删除；失败抛出，不假定已删除 */
   const deleteLocalNote = useCallback(async (noteId) => {
-    const { buildAuthHeaders } = await import('../services/apiClient.js')
-    await fetch(`${API}/${noteId}`, { method: 'DELETE', headers: await buildAuthHeaders() })
+    const { localNotesApi } = await import('../services/apiClient.js')
+    await localNotesApi.remove(noteId)
     await fetchLocalNotes()
   }, [fetchLocalNotes])
 
   useEffect(() => {
-    if (localMode) fetchLocalNotes()
+    if (localMode) fetchLocalNotes().catch(err => console.warn('[LocalNotes] 列表加载失败:', err))
   }, [localMode, fetchLocalNotes])
+
+  // 探测 vault 配置：未配置（或探测失败）则不显示本地模式入口
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const { vaultApi } = await import('../services/apiClient.js')
+        const json = await vaultApi.get()
+        if (!cancelled) setVaultReady(Boolean(json?.data?.effectivePath))
+      } catch (_err) {
+        if (!cancelled) setVaultReady(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [])
+
+  /**
+   * 切换浏览器笔记 / Obsidian 本地笔记。
+   * 进入前先试读一次列表：读不到就不切换，避免切过去看到空列表还以为笔记丢了。
+   * 退出时只切标记，浏览器笔记始终在 store 里，不受影响。
+   */
+  const toggleLocalMode = useCallback(async () => {
+    if (localMode) {
+      setLocalMode(false)
+      return
+    }
+    try {
+      await fetchLocalNotes()
+      setLocalMode(true)
+    } catch (err) {
+      toast?.error?.(`本地笔记读取失败：${err.message || '请检查 vault 路径设置'}`)
+    }
+  }, [localMode, fetchLocalNotes, toast])
 
   const [search, setSearch] = useState('')
   const [selectedTag, setSelectedTag] = useState('')
@@ -162,6 +191,52 @@ export default function Notes() {
   const [formTitle, setFormTitle] = useState('')
   const [formContent, setFormContent] = useState('')
   const [formTags, setFormTags] = useState([])
+  const [formCategory, setFormCategory] = useState('')
+  const [organizationDraft, setOrganizationDraft] = useState(null)
+  const [organizing, setOrganizing] = useState(false)
+  const [classifying, setClassifying] = useState(false)
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const [sortMode, setSortMode] = useState('updatedAt')
+
+  /**
+   * 当前编辑内容的权威来源：编辑器打开时以表单为准（用户看到的即最新），
+   * 否则退回 editingNote。AI 生成与知识点写回一律经此取值，避免用过期对象（C-04 B）。
+   * 注意：必须在上述 state 声明之后定义，否则依赖数组会触发 TDZ。
+   */
+  const currentEdit = useCallback(() => {
+    const base = editingNote || {}
+    return {
+      id: base.id,
+      title: showForm ? formTitle.trim() : (base.title || ''),
+      content: showForm ? formContent : (base.content || ''),
+      tags: showForm ? formTags : (base.tags || []),
+      category: showForm ? formCategory : (base.category || ''),
+    }
+  }, [editingNote, showForm, formTitle, formContent, formTags, formCategory])
+
+  /**
+   * 本地笔记关联知识点：写回 vault 的 frontmatter（后端 PUT 支持 knowledgePointIds）。
+   * 失败只提示、不改本地状态，也不显示"已关联"——不能改浏览器 store 后谎报成功（C-04）。
+   */
+  const linkLocalKnowledgePoints = useCallback(async (updated) => {
+    const cur = currentEdit()
+    if (!cur.id) return
+    try {
+      const { localNotesApi } = await import('../services/apiClient.js')
+      await localNotesApi.save(cur.id, {
+        title: cur.title || cur.id,
+        content: cur.content,
+        tags: cur.tags,
+        category: cur.category,
+        knowledgePointIds: updated,
+      })
+      setEditingNote(prev => (prev ? { ...prev, knowledgePointIds: updated } : prev))
+      await fetchLocalNotes()
+      toast.success('已关联知识点（已写回 vault）')
+    } catch (err) {
+      toast.error('关联知识点失败：' + (err.message || '请重试'))
+    }
+  }, [currentEdit, fetchLocalNotes, toast])
   const [generating, setGenerating] = useState(false)
 
   // Handle URL action params (from FirstRunGuide)
@@ -178,6 +253,9 @@ export default function Notes() {
   const [lastSaved, setLastSaved] = useState(null)
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
   const autoSaveTimerRef = useRef(null)
+  const pendingNewNoteIdRef = useRef(null)
+  const pendingDraftRef = useRef(null)
+  const closeEditorRef = useRef(() => Promise.resolve(false))
   const [confirmState, setConfirmState] = useState(null)
   const { contextMenu, showContextMenu, hideContextMenu } = useContextMenu()
   // ==================== 互联升级新增 ====================
@@ -201,16 +279,19 @@ export default function Notes() {
 
   // 自动保存：停止输入 1000ms 后保存
   useEffect(() => {
-    if (!hasUnsavedChanges || !formTitle.trim()) return
+    // 新笔记尚无持久化 ID，必须等用户显式保存，不能把未落库内容标成已保存。
+    if (!hasUnsavedChanges || !formTitle.trim() || !editingNote) return
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current)
     autoSaveTimerRef.current = setTimeout(async () => {
       setIsSaving(true)
       try {
         if (editingNote) {
           if (localMode) {
-            await saveLocalNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags })
+            await saveLocalNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags, category: formCategory })
           } else {
-            updateNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags })
+            // 必须等待真实落库结果，否则数据库写失败也会显示已保存（ST-AUD-019）
+            const ok = await updateNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags, category: formCategory })
+            if (!ok) throw new Error('本地数据库写入失败，内容仍在编辑框中')
           }
         }
         setLastSaved(new Date())
@@ -229,7 +310,7 @@ export default function Notes() {
         autoSaveTimerRef.current = null
       }
     }
-  }, [formTitle, formContent, formTags, editingNote, hasUnsavedChanges, updateNote, localMode, saveLocalNote])
+  }, [formTitle, formContent, formTags, formCategory, editingNote, hasUnsavedChanges, updateNote, localMode, saveLocalNote])
 
   // 标记有未保存的更改
   const markUnsaved = useCallback(() => {
@@ -248,27 +329,65 @@ export default function Notes() {
         e.preventDefault()
         if (editingNote && hasUnsavedChanges) {
           if (localMode) {
-            saveLocalNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags })
+            saveLocalNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags, category: formCategory })
+              .then(() => {
+                setHasUnsavedChanges(false)
+                setLastSaved(new Date())
+                setSaveFailed(false)
+              })
+              .catch((err) => {
+                console.error('[Notes] 本地笔记保存失败:', err)
+                setSaveFailed(true)
+                toast.error('保存失败：' + (err.message || '请重试'))
+              })
           } else {
-            updateNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags })
+            updateNote(editingNote.id, { title: formTitle.trim(), content: formContent, tags: formTags, category: formCategory })
+              .then((ok) => {
+                if (!ok) {
+                  setSaveFailed(true)
+                  toast.error('保存失败：本地数据库写入失败，内容仍在编辑框中')
+                  return
+                }
+                setHasUnsavedChanges(false)
+                setLastSaved(new Date())
+                setSaveFailed(false)
+              })
           }
-          setHasUnsavedChanges(false)
-          setLastSaved(new Date())
         } else if (!editingNote && formTitle.trim()) {
           if (localMode) {
-            saveLocalNote(null, { title: formTitle.trim(), content: formContent, tags: formTags }).then((newId) => {
-              if (newId) setEditingNote(prev => ({ ...prev, id: newId }))
-            })
+            saveLocalNote(null, { title: formTitle.trim(), content: formContent, tags: formTags, category: formCategory })
+              .then((newId) => {
+                if (newId) setEditingNote(prev => ({ ...prev, id: newId }))
+                setHasUnsavedChanges(false)
+                setSaveFailed(false)
+              })
+              .catch((err) => {
+                console.error('[Notes] 本地笔记创建失败:', err)
+                setSaveFailed(true)
+                toast.error('保存失败：' + (err.message || '请重试'))
+              })
           } else {
-            const newNote = addNote({ title: formTitle.trim(), content: formContent, tags: formTags })
+            const newNote = addNote({ title: formTitle.trim(), content: formContent, tags: formTags, category: formCategory })
             setEditingNote(newNote)
+            persistNote(newNote.id).then((ok) => {
+              if (!ok) {
+                setSaveFailed(true)
+                toast.error('保存失败：本地数据库写入失败，内容仍在编辑框中')
+                return
+              }
+              setHasUnsavedChanges(false)
+              setSaveFailed(false)
+            })
           }
-          setHasUnsavedChanges(false)
         }
       }
       if ((e.ctrlKey || e.metaKey) && e.key === 'n') {
         e.preventDefault()
-        openNew()
+        if (showForm && hasUnsavedChanges) {
+          closeEditorRef.current().then(closed => { if (closed) openNew() })
+        } else {
+          openNew()
+        }
       }
       if ((e.ctrlKey || e.metaKey) && e.key === 'e') {
         e.preventDefault()
@@ -282,24 +401,28 @@ export default function Notes() {
       }
       if (e.key === 'Escape' && showForm) {
         e.preventDefault()
-        handleCloseEditor()
+        closeEditorRef.current()
       }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [editingNote, hasUnsavedChanges, formTitle, formContent, formTags, showForm])
+  }, [editingNote, hasUnsavedChanges, formTitle, formContent, formTags, formCategory, showForm])
 
   // 路由参数打开笔记
   useEffect(() => {
     if (urlNoteId && urlNoteId !== lastUrlNoteId.current) {
-      lastUrlNoteId.current = urlNoteId
       const source = localMode ? localNotes : notes
       const note = source.find(n => n.id === urlNoteId)
       if (note) {
-        openEdit(note)
+        lastUrlNoteId.current = urlNoteId
+        if (showForm && hasUnsavedChanges && editingNote?.id !== note.id) {
+          closeEditorRef.current().then(closed => { if (closed) openEdit(note) })
+        } else {
+          openEdit(note)
+        }
       }
     }
-  }, [urlNoteId, notes, localNotes, localMode])
+  }, [urlNoteId, notes, localNotes, localMode, showForm, hasUnsavedChanges, editingNote])
 
   // 加载知识体系数据
   useEffect(() => {
@@ -327,15 +450,23 @@ export default function Notes() {
     return () => window.removeEventListener('resize', handleResize)
   }, [])
 
+  const sourceNotes = localMode ? localNotes : notes
+  const availableCategories = useMemo(
+    () => [...new Set(sourceNotes.map(note => note.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'zh-CN')),
+    [sourceNotes]
+  )
+
   const filteredNotes = useMemo(() => {
-    const source = localMode ? localNotes : notes
-    let result = [...source].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
+    let result = [...sourceNotes]
     if (search.trim()) {
       const q = search.toLowerCase()
       result = result.filter(n => n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q))
     }
     if (selectedTag) {
       result = result.filter(n => (n.tags || []).includes(selectedTag))
+    }
+    if (categoryFilter) {
+      result = result.filter(n => (n.category || '') === categoryFilter)
     }
     if (knowledgeFilter) {
       let targetIds = new Set()
@@ -361,14 +492,22 @@ export default function Notes() {
         result = []
       }
     }
+    const byUpdatedAt = (a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)
+    if (sortMode === 'title') result.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'zh-CN'))
+    else if (sortMode === 'category') {
+      result.sort((a, b) => (a.category || '未分类').localeCompare(b.category || '未分类', 'zh-CN') || byUpdatedAt(a, b))
+    } else result.sort(byUpdatedAt)
     return result
-  }, [notes, search, selectedTag, knowledgeFilter, knowledgeCourses, knowledgeChapters, graphNodes])
+  }, [sourceNotes, search, selectedTag, categoryFilter, sortMode, knowledgeFilter, knowledgeCourses, knowledgeChapters, graphNodes])
 
   const openNew = () => {
+    pendingNewNoteIdRef.current = null
     setEditingNote(null)
     setFormTitle('')
     setFormContent('')
     setFormTags([])
+    setFormCategory('')
+    setOrganizationDraft(null)
     setShowForm(true)
     setGenResult(null)
     setPreviewMode(false)
@@ -378,10 +517,13 @@ export default function Notes() {
   }
 
   const openEdit = (note) => {
+    pendingNewNoteIdRef.current = null
     setEditingNote(note)
     setFormTitle(note.title)
     setFormContent(note.content || '')
     setFormTags(note.tags || [])
+    setFormCategory(note.category || '')
+    setOrganizationDraft(null)
     setShowForm(true)
     setGenResult(null)
     setPreviewMode(false)
@@ -404,27 +546,43 @@ export default function Notes() {
 
   const handleSave = async () => {
     if (!formTitle.trim()) return
-    const data = { title: formTitle.trim(), content: formContent, tags: formTags }
+    const data = { title: formTitle.trim(), content: formContent, tags: formTags, category: formCategory }
     let noteId = editingNote?.id
-    if (localMode) {
-      if (editingNote) {
-        await saveLocalNote(editingNote.id, data)
+    try {
+      if (localMode) {
+        if (editingNote) {
+          await saveLocalNote(editingNote.id, data)
+          // 保存成功后把最新内容同步进编辑状态：否则随后的 AI 生成与知识点写回
+          // 会拿到打开时的旧正文，后者还会把旧正文写回 vault（C-04 B）
+          setEditingNote(prev => (prev ? { ...prev, ...data } : prev))
+        } else {
+          const newId = await saveLocalNote(null, data)
+          if (newId) { noteId = newId; setEditingNote(prev => ({ ...prev, id: newId, ...data })) }
+        }
       } else {
-        const newId = await saveLocalNote(null, data)
-        if (newId) { noteId = newId; setEditingNote(prev => ({ ...prev, id: newId, ...data })) }
+        if (editingNote) {
+          const ok = await updateNote(editingNote.id, data)
+          if (!ok) throw new Error('本地数据库写入失败，内容仍在编辑框中')
+        } else {
+          const newNote = addNote(data)
+          pendingNewNoteIdRef.current = newNote.id
+          setEditingNote(newNote)
+          noteId = newNote.id
+          const ok = await persistNote(newNote.id)
+          if (!ok) throw new Error('本地数据库写入失败，内容仍在编辑框中')
+          pendingNewNoteIdRef.current = null
+        }
       }
-    } else {
-      if (editingNote) {
-        updateNote(editingNote.id, data)
-      } else {
-        const newNote = addNote(data)
-        noteId = newNote.id
-        setEditingNote(newNote)
-      }
+      setHasUnsavedChanges(false)
+      setLastSaved(new Date())
+      setSaveFailed(false)
+      if (noteId) setSavedNoteId(noteId)
+    } catch (err) {
+      // 本地笔记写入失败：保留未保存状态并提示，不能显示为已保存
+      console.error('[Notes] 保存失败:', err)
+      setSaveFailed(true)
+      toast.error('保存失败：' + (err.message || '请重试'))
     }
-    setHasUnsavedChanges(false)
-    setLastSaved(new Date())
-    if (noteId) setSavedNoteId(noteId)
   }
 
   const handleDelete = (id, title) => {
@@ -433,25 +591,111 @@ export default function Notes() {
       message: `确定要删除笔记"${title}"吗？${localMode ? '' : '\n\n（删除后可在5秒内撤销）'}`,
       danger: true,
       onConfirm: async () => {
-        if (localMode) {
-          await deleteLocalNote(id)
-        } else {
-          const note = notes.find(n => n.id === id)
-          if (note) deleteWithUndo('note', note)
+        try {
+          if (localMode) {
+            await deleteLocalNote(id)
+          } else {
+            const note = notes.find(n => n.id === id)
+            if (note) {
+              const res = await deleteWithUndo('note', note)
+              if (!res?.ok) throw new Error(res?.error || '删除失败，记录已保留')
+            }
+          }
+          if (editingNote?.id === id) handleCloseEditor({ discard: true })
+        } catch (err) {
+          console.error('[Notes] 删除失败:', err)
+          toast.error('删除失败：' + (err.message || '请重试'))
         }
-        if (editingNote?.id === id) handleCloseEditor()
       },
     })
   }
 
-  const handleCloseEditor = () => {
+  const persistCurrentDraft = useCallback(async () => {
+    if (!hasUnsavedChanges) return true
+    if (!formTitle.trim()) {
+      toast.error('请先填写标题，再关闭编辑器')
+      return false
+    }
+    const data = { title: formTitle.trim(), content: formContent, tags: formTags, category: formCategory }
+    setIsSaving(true)
+    try {
+      if (localMode) {
+        const id = editingNote?.id || savedNoteId || null
+        const newId = await saveLocalNote(id, data)
+        if (!id && newId) setEditingNote({ ...data, id: newId })
+      } else {
+        let note = editingNote
+        if (!note) {
+          note = addNote(data)
+          pendingNewNoteIdRef.current = note.id
+          setEditingNote(note)
+        } else if (pendingNewNoteIdRef.current === note.id) {
+          useStore.setState(state => ({ notes: state.notes.map(item => item.id === note.id ? { ...item, ...data } : item) }))
+        }
+        const saved = pendingNewNoteIdRef.current === note.id
+          ? await persistNote(note.id)
+          : await updateNote(note.id, data)
+        if (!saved) throw new Error('本地数据库写入失败，内容仍在编辑框中')
+        pendingNewNoteIdRef.current = null
+        setEditingNote({ ...note, ...data })
+      }
+      setHasUnsavedChanges(false)
+      setLastSaved(new Date())
+      setSaveFailed(false)
+      return true
+    } catch (error) {
+      setSaveFailed(true)
+      toast.error('保存失败：' + (error.message || '请重试'))
+      return false
+    } finally {
+      setIsSaving(false)
+    }
+  }, [hasUnsavedChanges, formTitle, formContent, formTags, formCategory, toast, localMode, editingNote, savedNoteId, saveLocalNote, addNote, persistNote, updateNote])
+
+  const handleCloseEditor = useCallback(async ({ discard = false } = {}) => {
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current)
+      autoSaveTimerRef.current = null
+    }
+    if (!discard && !(await persistCurrentDraft())) return false
+    pendingNewNoteIdRef.current = null
     setShowForm(false)
     setEditingNote(null)
+    setHasUnsavedChanges(false)
     setGenResult(null)
     setActiveCycleId(null)
     setSavedNoteId(null)
     setGeneratedCards([])
+    return true
+  }, [persistCurrentDraft])
+  closeEditorRef.current = handleCloseEditor
+
+  pendingDraftRef.current = {
+    showForm, hasUnsavedChanges, formTitle, formContent, formTags, formCategory,
+    editingNote, savedNoteId, localMode, addNote, updateNote, persistNote, saveLocalNote, toast,
   }
+  useEffect(() => () => {
+    const draft = pendingDraftRef.current
+    if (!draft?.showForm || !draft.hasUnsavedChanges || !draft.formTitle.trim()) return
+    const data = { title: draft.formTitle.trim(), content: draft.formContent, tags: draft.formTags, category: draft.formCategory }
+    const flush = async () => {
+      try {
+        if (draft.localMode) {
+          await draft.saveLocalNote(draft.editingNote?.id || draft.savedNoteId || null, data)
+        } else if (draft.editingNote) {
+          const saved = await draft.updateNote(draft.editingNote.id, data)
+          if (!saved) throw new Error('本地数据库写入失败')
+        } else {
+          const note = draft.addNote(data)
+          const saved = await draft.persistNote(note.id)
+          if (!saved) throw new Error('本地数据库写入失败')
+        }
+      } catch (error) {
+        draft.toast.error('离开前保存失败：' + (error.message || '请重新打开笔记检查'))
+      }
+    }
+    flush()
+  }, [])
 
   // ==================== 互联升级新增：闭环操作 ====================
   /** 开始学习闭环 */
@@ -502,6 +746,88 @@ export default function Notes() {
     a.download = `${(note?.title || '笔记').replace(/[^\w\u4e00-\u9fa5]/g, '_')}.md`
     a.click()
     URL.revokeObjectURL(url)
+  }
+
+  const handleOrganizeNote = async () => {
+    if (!formContent.trim() || organizing) return
+    setOrganizing(true)
+    setOrganizationDraft(null)
+    try {
+      const response = await aiClient.organizeNote({ noteTitle: formTitle.trim(), noteContent: formContent })
+      if (!response?.success || !response.data?.organizedContent) throw new Error('AI 没有返回可用的整理结果')
+      setOrganizationDraft(response.data)
+    } catch (err) {
+      toast.error(`AI 整理失败：${err.message || '请稍后重试'}`)
+    } finally {
+      setOrganizing(false)
+    }
+  }
+
+  const applyOrganizationDraft = () => {
+    if (!organizationDraft) return
+    setFormTitle(organizationDraft.title || formTitle)
+    setFormContent(organizationDraft.organizedContent || formContent)
+    setFormCategory(organizationDraft.category || formCategory)
+    setFormTags(previous => [...new Set([...previous, ...(organizationDraft.tags || [])])])
+    setOrganizationDraft(null)
+    setHasUnsavedChanges(true)
+    setSaveFailed(false)
+  }
+
+  const handleClassifyAllNotes = async () => {
+    if (classifying || sourceNotes.length === 0) return
+    setClassifying(true)
+    try {
+      const suggestions = []
+      const knownCategories = new Set(sourceNotes.map(note => note.category).filter(Boolean))
+      // 每批最多 50 篇，匹配后端载荷上限；正文只发送短摘录用于主题判断。
+      for (let start = 0; start < sourceNotes.length; start += 50) {
+        const batch = sourceNotes.slice(start, start + 50)
+        const response = await aiClient.classifyNotes({
+          categories: [...knownCategories].slice(0, 30),
+          notes: batch.map(note => ({
+            id: note.id,
+            title: note.title || '',
+            content: (note.content || '').slice(0, 600),
+          })),
+        })
+        if (!response?.success || !Array.isArray(response.data)) throw new Error('AI 没有返回有效分类')
+        suggestions.push(...response.data)
+        response.data.forEach(item => { if (item.category) knownCategories.add(item.category) })
+      }
+      if (suggestions.length === 0) throw new Error('没有可应用的分类结果')
+
+      const noteById = new Map(sourceNotes.map(note => [note.id, note]))
+      const outcomes = await Promise.allSettled(suggestions.map(async suggestion => {
+        const note = noteById.get(suggestion.id)
+        if (!note || !suggestion.category) return false
+        if (localMode) {
+          const { localNotesApi } = await import('../services/apiClient.js')
+          await localNotesApi.save(note.id, { category: suggestion.category })
+          return true
+        }
+        return updateNote(note.id, { category: suggestion.category })
+      }))
+      const saved = outcomes.filter(result => result.status === 'fulfilled' && result.value === true).length
+      const notSaved = sourceNotes.length - saved
+      const activeSuggestion = suggestions.find(item => item.id === editingNote?.id)
+      if (activeSuggestion?.category) {
+        setFormCategory(activeSuggestion.category)
+        setEditingNote(previous => previous ? { ...previous, category: activeSuggestion.category } : previous)
+      }
+      if (localMode && saved > 0) await fetchLocalNotes()
+      setSortMode('category')
+      if (saved > 0) {
+        if (notSaved) toast.warning(`已分类 ${saved} 篇，${notSaved} 篇未完成`)
+        else toast.success(`已为 ${saved} 篇笔记分类并按分类排列`)
+      } else {
+        toast.error('分类结果没有成功写入，请重试')
+      }
+    } catch (err) {
+      toast.error(`AI 分类失败：${err.message || '请稍后重试'}`)
+    } finally {
+      setClassifying(false)
+    }
   }
 
   // 简单的 Markdown 渲染（带 HTML 转义防 XSS）
@@ -610,11 +936,52 @@ export default function Notes() {
                     showCounts={true}
                   />
                 )}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    aria-label="按分类筛选"
+                    value={categoryFilter}
+                    onChange={e => setCategoryFilter(e.target.value)}
+                    className="min-w-0 px-2 py-1.5 text-xs border border-gray-200 rounded-lg bg-white text-gray-600"
+                  >
+                    <option value="">全部分类</option>
+                    {availableCategories.map(category => <option key={category} value={category}>{category}</option>)}
+                  </select>
+                  <select
+                    aria-label="笔记排序方式"
+                    value={sortMode}
+                    onChange={e => setSortMode(e.target.value)}
+                    className="min-w-0 px-2 py-1.5 text-xs border border-gray-200 rounded-lg bg-white text-gray-600"
+                  >
+                    <option value="updatedAt">最近更新</option>
+                    <option value="category">按分类排列</option>
+                    <option value="title">按标题排列</option>
+                  </select>
+                </div>
+                <button
+                  onClick={handleClassifyAllNotes}
+                  disabled={classifying || sourceNotes.length === 0}
+                  title="标题和正文短摘录会发送给已配置的 AI；只更新分类，不修改笔记正文"
+                  className="w-full inline-flex justify-center items-center gap-1 px-2 py-1.5 rounded-lg text-xs bg-violet-50 text-violet-700 hover:bg-violet-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                >
+                  <CuteIcon name="robot" size={14} />
+                  {classifying ? 'AI 正在分类…' : `AI 自动分类全部（${sourceNotes.length}）`}
+                </button>
                 {/* T25: 快捷跳转按钮 */}
                 <div className="flex gap-1.5 pt-1">
                   <button onClick={() => navigate('/flashcards')} className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-green-50 text-green-600 hover:bg-green-100 transition-colors"><Cards {...ICON} /> 闪卡</button>
                   <button onClick={() => navigate('/review')} className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"><BookOpenText {...ICON} /> 复习</button>
                   <button onClick={() => navigate('/adaptive-path')} className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors"><Graph {...ICON} /> 图谱</button>
+                  {vaultReady && (
+                    <button
+                      onClick={toggleLocalMode}
+                      disabled={classifying}
+                      aria-pressed={localMode}
+                      title={localMode ? '切回浏览器笔记' : '读取 Obsidian vault 中的 Markdown 笔记'}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded text-xs transition-colors disabled:opacity-50 ${localMode ? 'bg-amber-100 text-amber-700 hover:bg-amber-200' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                    >
+                      <Notebook {...ICON} /> {localMode ? '本地模式（Obsidian）' : '切换到本地模式'}
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -754,6 +1121,11 @@ export default function Notes() {
                               </span>
                             </div>
                             <p className="text-xs text-gray-500 mt-1 line-clamp-2">{note.content?.slice(0, 80) || '（无内容）'}</p>
+                            {note.category && (
+                              <span className="inline-flex mt-1.5 text-[10px] px-1.5 py-0.5 bg-violet-50 text-violet-700 rounded-full">
+                                {note.category}
+                              </span>
+                            )}
                             {(note.tags || []).length > 0 && (
                               <div className="flex flex-wrap gap-1 mt-1.5">
                                 {(note.tags || []).slice(0, 3).map(tag => (
@@ -779,6 +1151,14 @@ export default function Notes() {
                     {editingNote ? <><CuteIcon name="pen" size={16} />编辑笔记</> : <>＋ 新建笔记</>}
                   </h3>
                   <div className="flex items-center gap-2">
+                    <button
+                      onClick={handleOrganizeNote}
+                      disabled={organizing || !formContent.trim()}
+                      title="当前标题和正文会发送给已配置的 AI；结果会先预览，不会自动覆盖"
+                      className="text-xs px-2.5 py-1.5 bg-violet-50 text-violet-700 rounded-lg hover:bg-violet-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors inline-flex items-center gap-1"
+                    >
+                      <CuteIcon name="robot" size={14} />{organizing ? '整理中…' : 'AI 整理'}
+                    </button>
                     <NoteMindmapTool
                       title={formTitle}
                       content={formContent}
@@ -800,7 +1180,7 @@ export default function Notes() {
                 <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
                   <div>
                     <label className="block text-xs font-medium text-gray-600 mb-1">标题</label>
-                    <input type="text" value={formTitle} onChange={e => { setFormTitle(e.target.value); markUnsaved() }} placeholder="输入笔记标题..."
+                    <input type="text" value={formTitle} onChange={e => { setOrganizationDraft(null); setFormTitle(e.target.value); markUnsaved() }} placeholder="输入笔记标题..."
                       className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50" />
                   </div>
                   <div className="flex-1 flex flex-col min-h-0">
@@ -809,11 +1189,30 @@ export default function Notes() {
                       <div className="flex-1 px-4 py-3 border border-gray-200 rounded-lg bg-gray-50 overflow-y-auto text-sm prose prose-sm max-w-none"
                         dangerouslySetInnerHTML={{ __html: renderMarkdown(formContent) }} />
                     ) : (
-                      <textarea value={formContent} onChange={e => { setFormContent(e.target.value); markUnsaved() }} placeholder="记录你的学习笔记..."
+                      <textarea value={formContent} onChange={e => { setOrganizationDraft(null); setFormContent(e.target.value); markUnsaved() }} placeholder="记录你的学习笔记..."
                         rows={12}
                         className="flex-1 min-h-[300px] px-4 py-3 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 resize-none font-mono" />
                     )}
                   </div>
+
+                  {organizationDraft && (
+                    <section aria-label="AI整理预览" className="p-3 border border-violet-200 rounded-xl bg-violet-50/70 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <h4 className="text-sm font-semibold text-violet-900">AI 整理预览</h4>
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-white text-violet-700">{organizationDraft.category}</span>
+                      </div>
+                      <p className="text-xs text-violet-900"><strong>标题：</strong>{organizationDraft.title}</p>
+                      <p className="text-xs text-gray-600"><strong>摘要：</strong>{organizationDraft.summary}</p>
+                      {organizationDraft.tags?.length > 0 && (
+                        <p className="text-xs text-gray-600"><strong>标签：</strong>{organizationDraft.tags.join(' · ')}</p>
+                      )}
+                      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-white p-3 text-xs text-gray-700 font-mono">{organizationDraft.organizedContent}</pre>
+                      <div className="flex justify-end gap-2">
+                        <button onClick={() => setOrganizationDraft(null)} className="px-3 py-1.5 text-xs text-gray-600 rounded-lg hover:bg-white">放弃</button>
+                        <button onClick={applyOrganizationDraft} className="px-3 py-1.5 text-xs text-white bg-violet-600 rounded-lg hover:bg-violet-700">应用到笔记草稿</button>
+                      </div>
+                    </section>
+                  )}
 
                   {/* 更多选项（折叠） */}
                   <details className="group">
@@ -835,13 +1234,23 @@ export default function Notes() {
                           </div>
                         </div>
                       )}
+                      <div>
+                        <label className="block text-xs font-medium text-gray-600 mb-1">分类</label>
+                        <input
+                          type="text"
+                          value={formCategory}
+                          onChange={e => { setOrganizationDraft(null); setFormCategory(e.target.value); markUnsaved() }}
+                          placeholder="AI 可自动推荐分类，也可手动填写"
+                          className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50"
+                        />
+                      </div>
                       {/* 标签 */}
                       <div>
                         <label className="block text-xs font-medium text-gray-600 mb-1">标签</label>
                         <GlobalTagSelector
                           mode="multi"
                           selected={formTags}
-                          onChange={(tags) => { setFormTags(tags); markUnsaved() }}
+                          onChange={(tags) => { setOrganizationDraft(null); setFormTags(tags); markUnsaved() }}
                           allowCreate={true}
                         />
                       </div>
@@ -875,14 +1284,28 @@ export default function Notes() {
                         const current = editingNote.knowledgePointIds || []
                         if (!current.includes(kpId)) {
                           const updated = [...current, kpId]
-                          updateNote(savedNoteId, { knowledgePointIds: updated })
-                          setEditingNote(prev => ({ ...prev, knowledgePointIds: updated }))
-                          toast.success('已关联知识点')
+                          if (localMode) {
+                            // vault 笔记只有写回 .md 才算真的关联上（C-04）
+                            linkLocalKnowledgePoints(updated)
+                          } else {
+                            updateNote(savedNoteId, { knowledgePointIds: updated })
+                            setEditingNote(prev => ({ ...prev, knowledgePointIds: updated }))
+                            toast.success('已关联知识点')
+                          }
                         }
                       }}
                       onGenerateCards={async (count) => {
                         try {
-                          const previews = await previewFlashcardsFromNote(savedNoteId)
+                          // 本地模式必须用当前编辑中的 vault 笔记标题/正文：
+                          // vault 笔记不在浏览器 notes 表里，按 noteId 反查只会得到空数组（C-04）
+                          const cur = currentEdit()
+                          const previews = localMode
+                            ? await previewFlashcardsFromContent({
+                                noteId: cur.id,
+                                title: cur.title,
+                                content: cur.content,
+                              })
+                            : await previewFlashcardsFromNote(savedNoteId)
                           setGeneratedCards(previews || [])
                           return previews
                         } catch (err) {
@@ -915,7 +1338,7 @@ export default function Notes() {
                         setGeneratedCards([])
                         toast.info('已跳过生成复习卡')
                       }}
-                      onNavigateReview={() => { handleCloseEditor(); navigate('/dashboard') }}
+                      onNavigateReview={async () => { const closed = await handleCloseEditor(); if (closed) navigate('/dashboard') }}
                     />
                   )}
                   {/* 生成结果提示 */}

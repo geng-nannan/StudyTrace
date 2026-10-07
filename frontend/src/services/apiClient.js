@@ -95,5 +95,31 @@ const apiClient = {
   },
 }
 
+/**
+ * 本地笔记（Obsidian vault）接口
+ * request() 已保证 4xx/5xx 抛出；这里再校验业务字段 success，
+ * 避免「HTTP 200 + success:false」被调用方当成保存成功。
+ */
+function unwrapLocalNote(body) {
+  if (!body || body.success !== true) {
+    const error = new Error(body?.error || '本地笔记操作失败')
+    error.code = 'LOCAL_NOTE_FAILED'
+    throw error
+  }
+  return body
+}
+
+export const localNotesApi = {
+  list: () => apiClient.get('/local-notes').then(unwrapLocalNote),
+  create: (data) => apiClient.post('/local-notes', data).then(unwrapLocalNote).then(body => body.data?.id),
+  save: (id, data) => apiClient.put(`/local-notes/${id}`, data).then(unwrapLocalNote),
+  remove: (id) => apiClient.delete(`/local-notes/${id}`).then(unwrapLocalNote),
+}
+
+/** Obsidian vault 配置（只读）：用于判断本地模式入口是否可用（C-04） */
+export const vaultApi = {
+  get: () => apiClient.get('/config/vault'),
+}
+
 export { ApiError }
 export default apiClient
