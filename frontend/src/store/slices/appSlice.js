@@ -3,11 +3,89 @@
  * 从原 useStore.js 行 475-483, 560-573, 1987-2203 区域提取
  * 包含：theme, fontSize, userProfile, dataLoaded, activeTab, 数据导入导出, 全局重置
  */
-import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js'
+import { saveDataSync, loadDataSync, STORAGE_KEYS, replaceTablesInTransaction } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
 import { clearAllData } from '../../utils/storage.js'
 import { migrateAllData, checkMigrationFlag, migrateV8WrongAnswerStatus } from '../../db/migration.js'
-import { isWrongAnswerDue } from '../../domain/wrongAnswerStatus.js'
+import { canEnterWrongAnswerReview } from '../../domain/wrongAnswerStatus.js'
+import { toLocalDateKey, getLocalDayRange, parseLocalDate } from '../../utils/date.js'
+
+/**
+ * 备份 → { 表名: 记录数组 }。
+ * 2.0 备份自带 tables；旧版扁平备份按字段映射到对应表（ST-AUD-002/003）。
+ */
+function backupToTables(data) {
+  if (data && typeof data.tables === 'object' && data.tables !== null) return data.tables
+  const m = {}
+  const put = (table, rows) => { if (Array.isArray(rows)) m[table] = rows }
+  put('notes', data.notes)
+  put('flashcards', data.flashcards)
+  put('folders', data.folders)
+  put('reviewLogs', data.reviewLog)
+  put('graphNodes', data.graphNodes)
+  put('graphLinks', data.graphLinks)
+  put('graphTabs', data.graphTabs)
+  put('graphSnapshots', data.snapshots)
+  put('reflections', data.reflections)
+  put('feynmanSessions', data.feynmanSessions)
+  put('exams', data.exams)
+  put('wrongAnswers', data.wrongAnswers)
+  put('cycleLogs', data.learningCycleLogs)
+  put('contentLinks', data.contentLinks)
+  put('tags', data.globalTags)
+  put('masteryMilestones', data.masteryMilestones)
+  put('achievements', data.achievements)
+  return m
+}
+
+/** { 表名: 记录数组 } → 旧版扁平字段视图，让内存更新复用同一条路径（ST-AUD-002） */
+function flattenBackup(tables, raw = {}) {
+  const arr = (name) => (Array.isArray(tables[name]) ? tables[name] : undefined)
+  const studyDays = arr('studyDays') || []
+  const storedGoals = arr('goals') || []
+  const flashcards = arr('flashcards') || []
+  const graphNodes = arr('graphNodes') || []
+  const nodeComments = {}
+  for (const comment of arr('nodeComments') || []) {
+    if (!comment?.nodeId) continue
+    if (!nodeComments[comment.nodeId]) nodeComments[comment.nodeId] = []
+    nodeComments[comment.nodeId].push({
+      id: comment.id,
+      text: comment.text || comment.comment || '',
+      createdAt: comment.createdAt || new Date().toISOString(),
+    })
+  }
+  return {
+    ...raw,
+    notes: arr('notes'),
+    flashcards: arr('flashcards'),
+    folders: arr('folders'),
+    reviewLog: arr('reviewLogs'),
+    graphNodes: arr('graphNodes'),
+    graphLinks: arr('graphLinks'),
+    graphTabs: arr('graphTabs'),
+    snapshots: arr('graphSnapshots'),
+    graphNodeIdCounter: raw.graphNodeIdCounter ?? Math.max(0, ...graphNodes.map(node => Number(node.id) || 0)) + 1,
+    lockedNodes: raw.lockedNodes ?? graphNodes.filter(node => node.locked).map(node => node.id),
+    hiddenNodes: raw.hiddenNodes ?? graphNodes.filter(node => node.hidden).map(node => node.id),
+    nodeComments: raw.nodeComments ?? nodeComments,
+    studyHeatmap: raw.studyHeatmap ?? Object.fromEntries(studyDays.map(day => [day.date, day.cardCount ?? day.count ?? 0])),
+    studyTime: raw.studyTime ?? Object.fromEntries(studyDays.map(day => [day.date, day.totalMinutes ?? 0])),
+    dailyGoals: raw.dailyGoals ?? storedGoals.find(goal => goal.id === 'daily-goals') ?? storedGoals.find(goal => goal.type === 'daily'),
+    pomodoroSessions: raw.pomodoroSessions ?? arr('pomodoroSessions'),
+    starredCards: raw.starredCards ?? flashcards.filter(card => card.starred).map(card => card.id),
+    cardTags: raw.cardTags ?? [...new Set(flashcards.flatMap(card => Array.isArray(card.tags) ? card.tags : []))],
+    reflections: arr('reflections'),
+    feynmanSessions: arr('feynmanSessions'),
+    exams: arr('exams'),
+    wrongAnswers: arr('wrongAnswers'),
+    learningCycleLogs: arr('cycleLogs'),
+    contentLinks: arr('contentLinks'),
+    globalTags: arr('tags'),
+    masteryMilestones: arr('masteryMilestones'),
+    achievements: arr('achievements'),
+  }
+}
 
 export const createAppSlice = (set, get) => {
   let dataLoadPromise = null
@@ -29,6 +107,8 @@ export const createAppSlice = (set, get) => {
   wrongAnswersLoadStatus: 'idle',
   examPapersLoadStatus: 'idle',
   graphLoadStatus: 'idle',
+  graphLoadSource: null,
+  graphLoadWarning: null,
   analyticsLoadStatus: 'idle',
   learningLoadStatus: 'idle',
   gamificationLoadStatus: 'idle',
@@ -122,49 +202,52 @@ export const createAppSlice = (set, get) => {
     set({ dashboardLoadStatus: 'loading', dashboardLoadError: null })
     try {
       const now = new Date()
-      const isoNow = now.toISOString()
-      const today = isoNow.split('T')[0]
-      const weekAgo = new Date(now.getTime() - 7 * 86400000).toISOString()
-      const nextWeek = new Date(now.getTime() + 7 * 86400000).toISOString()
+      const today = toLocalDateKey(now)
+      const [todayStart] = getLocalDayRange(now)
+      const [sevenDaysAgo] = getLocalDayRange(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6))
+      const nextWeekEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7, 23, 59, 59, 999)
 
       // 1. 计数查询（count 高效，不传输整表）
       const noteCount = await db.notes.count()
       const flashcardCount = await db.flashcards.count()
       const graphNodeCount = await db.graphNodes.count()
       const wrongAnswerCount = await db.wrongAnswers.count()
-      // 已掌握知识点计数的近似值（graphNodes 带 mastery 字段）
-      let masteredCount = 0
-      try {
-        const recentNodes = await db.graphNodes.orderBy('id').reverse().limit(100).toArray()
-        masteredCount = recentNodes.filter(n => n.mastery && n.mastery > 0.7).length
-      } catch {
-        masteredCount = 0
-      }
+      const allGraphNodes = await db.graphNodes.toArray()
+      const masteredCount = allGraphNodes.filter(n => n.mastery && n.mastery > 0.7).length
 
       // 2. 到期闪卡（最多 10 条）
       const dueFlashcards = await db.flashcards
         .where('nextReviewDate')
-        .belowOrEqual(isoNow)
+        .belowOrEqual(now.toISOString())
         .limit(10)
         .toArray()
+      const dueFlashcardCount = await db.flashcards
+        .where('nextReviewDate')
+        .belowOrEqual(now.toISOString())
+        .count()
 
       // 3. 到期错题 — 使用统一到期判定 isWrongAnswerDue，查询全量再过滤
       const allWrongAnswers = await db.wrongAnswers.toArray()
-      const dueWrongAnswers = allWrongAnswers
-        .filter(w => isWrongAnswerDue(w, now))
+      const eligibleWrongAnswers = allWrongAnswers
+        .filter(w => canEnterWrongAnswerReview(w, now))
         .sort((a, b) => new Date(a.nextReviewDate || 0) - new Date(b.nextReviewDate || 0))
-        .slice(0, 10)
+      const dueWrongAnswerCount = eligibleWrongAnswers.length
+      const dueWrongAnswers = eligibleWrongAnswers.slice(0, 10)
 
       // 4. 今日计划（最多 5 条）
       const todayTasks = await db.studyTasks
         .where('date').equals(today).limit(5).toArray()
 
       // 5. 临近考试（最多 3 条）
-      const upcomingExams = await db.exams
-        .where('examDate').between(isoNow, nextWeek).limit(3).toArray()
+      const upcomingExams = (await db.exams.toArray())
+        .filter(exam => {
+          const date = parseLocalDate(exam.examDate)
+          return !Number.isNaN(date.getTime()) && date >= todayStart && date < nextWeekEnd
+        })
+        .slice(0, 3)
 
       // 6. 薄弱知识点（BKT pL<0.6，最多 10 条）
-      const allBkt = await db.bktParams.limit(50).toArray()
+      const allBkt = await db.bktParams.toArray()
       const weakKnowledgeNodes = allBkt
         .filter(p => (p.pL ?? 0.5) < 0.6)
         .slice(0, 10)
@@ -173,7 +256,7 @@ export const createAppSlice = (set, get) => {
       let weeklyReviews = 0
       try {
         weeklyReviews = await db.reviewLogs
-          .where('reviewTime').above(weekAgo).count()
+          .where('reviewTime').above(sevenDaysAgo.toISOString()).count()
       } catch {
         // reviewLogs 可能无 reviewTime 索引降级
         weeklyReviews = 0
@@ -186,7 +269,7 @@ export const createAppSlice = (set, get) => {
         if (ls) {
           const logs = JSON.parse(ls)
           wrongAnswerWeekly = Array.isArray(logs)
-            ? logs.filter(r => (r.reviewedAt || '') >= weekAgo).length
+            ? logs.filter(r => (r.reviewedAt || '') >= sevenDaysAgo.toISOString()).length
             : 0
         }
       } catch {}
@@ -198,6 +281,8 @@ export const createAppSlice = (set, get) => {
           graphNodeCount,
           wrongAnswerCount,
           masteredCount,
+          dueFlashcardCount,
+          dueWrongAnswerCount,
           dueFlashcards,
           dueWrongAnswers,
           todayTasks,
@@ -220,6 +305,10 @@ export const createAppSlice = (set, get) => {
     }
   },
 
+  invalidateDashboardSummary: () => {
+    set({ dashboardLoadStatus: 'idle' })
+  },
+
   /** 导出前补齐所有会进入备份的数据，避免未访问页面的数据被导出为空。 */
   prepareDataExport: async () => {
     const loaderNames = [
@@ -238,8 +327,28 @@ export const createAppSlice = (set, get) => {
     get().migrateToV2?.()
   },
 
-  /** 导出全部数据为 JSON */
-  exportAllData: () => {
+  /**
+   * 导出全部数据为 JSON。
+   * 改为从 IndexedDB 逐表读取（含 planner/examPapers/学科章节等旧导出遗漏的表），
+   * schema 版本 2.0：{ version, exportDate, tables: { 表名: 记录数组 } }（ST-AUD-003）。
+   * 不再依赖"页面是否访问过"的内存切片。
+   */
+  exportAllData: async () => {
+    get().incrementExportCount()
+    const tables = {}
+    for (const table of db.tables) {
+      tables[table.name] = await table.toArray()
+    }
+    return JSON.stringify({
+      version: '2.0',
+      exportDate: new Date().toISOString(),
+      scope: 'all-db-tables',
+      tables,
+    }, null, 2)
+  },
+
+  /** 旧版扁平导出（保留给外部工具/回归对照，不再作为导出主路径） */
+  exportAllDataLegacy: () => {
     get().incrementExportCount()
     return JSON.stringify({
       version: '1.2',
@@ -281,11 +390,60 @@ export const createAppSlice = (set, get) => {
     }, null, 2)
   },
 
-  /** 导入 JSON 数据 */
-  importAllData: (jsonStr) => {
+  /**
+   * 导入 JSON 数据。
+   * 顺序：先在单个跨表事务里整表替换 IndexedDB，提交成功后才更新内存并返回成功
+   * （旧实现只写内存 + localStorage，刷新后会读回旧库并让"导入成功"变成谎报）（ST-AUD-002）。
+   * 同时支持 2.0（tables）与旧版扁平备份。
+   */
+  importAllData: async (jsonStr) => {
     try {
-      const data = JSON.parse(jsonStr)
-      if (!data.notes || !Array.isArray(data.notes)) throw new Error('无效的数据格式')
+      const raw = JSON.parse(jsonStr)
+      if (!raw || typeof raw !== 'object') throw new Error('无效的数据格式')
+      const suppliedTables = backupToTables(raw)
+      const knownSuppliedTables = Object.keys(suppliedTables).filter(name => db.tables.some(table => table.name === name))
+      if (knownSuppliedTables.length === 0) throw new Error('无效的数据格式：找不到可导入的数据表')
+      for (const name of knownSuppliedTables) {
+        if (!Array.isArray(suppliedTables[name])) throw new Error(`无效的数据格式：${name} 必须是数组`)
+      }
+
+      // 旧版/局部备份缺少的表沿用当前数据库内容；只有备份明确包含的表才被替换。
+      // 先读取缺失表，再统一事务提交，避免数据库保留旧数据而内存误清空。
+      const tables = { ...suppliedTables }
+      for (const table of db.tables) {
+        if (!Array.isArray(tables[table.name])) tables[table.name] = await table.toArray()
+      }
+
+      // 1) 先落库：任意一张表失败则整体回滚，内存与 localStorage 都不动
+      await replaceTablesInTransaction(tables)
+
+      // 2) 提交成功后再更新内存（复用原有扁平字段路径）
+      const data = flattenBackup(tables, raw)
+      const current = get()
+      const omittedTableFields = [
+        ['notes', 'notes'], ['flashcards', 'flashcards'], ['folders', 'folders'],
+        ['reviewLog', 'reviewLogs'], ['graphNodes', 'graphNodes'], ['graphLinks', 'graphLinks'],
+        ['graphTabs', 'graphTabs'], ['snapshots', 'graphSnapshots'], ['reflections', 'reflections'],
+        ['feynmanSessions', 'feynmanSessions'], ['exams', 'exams'], ['wrongAnswers', 'wrongAnswers'],
+        ['learningCycleLogs', 'cycleLogs'], ['contentLinks', 'contentLinks'], ['globalTags', 'tags'],
+        ['masteryMilestones', 'masteryMilestones'], ['studyHeatmap', 'studyDays'],
+        ['studyTime', 'studyDays'], ['dailyGoals', 'goals'], ['pomodoroSessions', 'pomodoroSessions'],
+        ['nodeComments', 'nodeComments'], ['graphNodeIdCounter', 'graphNodes'],
+        ['lockedNodes', 'graphNodes'], ['hiddenNodes', 'graphNodes'], ['cardTags', 'flashcards'],
+        ['starredCards', 'flashcards'],
+      ]
+      for (const [field, tableName] of omittedTableFields) {
+        if (!Array.isArray(suppliedTables[tableName]) && raw[field] === undefined) data[field] = current[field]
+      }
+      const localOnlyFields = [
+        'graphNodeIdCounter', 'lockedNodes', 'hiddenNodes', 'nodeComments', 'activeTabId',
+        'annotations', 'undoStack', 'redoStack', 'pomodoroSessions', 'studyHeatmap', 'streak',
+        'dailyGoals', 'studyTime', 'cardTags', 'starredCards', 'wrongAnswerReviewLog',
+        'reflectionPrompts', '_migrationV2Done',
+      ]
+      for (const field of localOnlyFields) {
+        if (data[field] === undefined) data[field] = current[field]
+      }
       get().incrementImportCount()
       set({
         notes: data.notes || [],
@@ -365,6 +523,7 @@ export const createAppSlice = (set, get) => {
       setTimeout(() => migrateV8WrongAnswerStatus({ wrongAnswers: data.wrongAnswers || [] }).catch(() => {}), 0)
       return { success: true }
     } catch (err) {
+      console.error('[Store] 导入失败:', err)
       return { success: false, error: err.message }
     }
   },
@@ -377,9 +536,13 @@ export const createAppSlice = (set, get) => {
   },
 
   /** 全局重置 */
-  clearAllCache: () => {
-    // 清除 IndexedDB + localStorage
-    clearAllData()
+  clearAllCache: async () => {
+    // 必须等待清理真正完成；失败时不能谎报成功、也不能清空内存（ST-AUD-005）
+    const cleared = await clearAllData()
+    if (!cleared) {
+      console.warn('[Store] 数据清理失败，内存状态保持不变')
+      return { ok: false, error: '数据清理失败，请重试' }
+    }
     set({
       notes: [], folders: [], flashcards: [], reviewLog: [],
       graphNodes: [], graphLinks: [], graphNodeIdCounter: 1,
@@ -420,6 +583,8 @@ export const createAppSlice = (set, get) => {
       wrongAnswersLoadStatus: 'idle',
       examPapersLoadStatus: 'idle',
       graphLoadStatus: 'idle',
+      graphLoadSource: null,
+      graphLoadWarning: null,
       analyticsLoadStatus: 'idle',
       learningLoadStatus: 'idle',
       gamificationLoadStatus: 'idle',
@@ -430,8 +595,15 @@ export const createAppSlice = (set, get) => {
       dashboardLoadError: null,
       dashboardSummary: null,
       dashboardQueueItems: [],
+      // 此前遗漏的派生数据：清理后不清内存会让它们在下一次写入时又落回库里（ST-AUD-005）
+      wrongAnswers: [],
+      wrongAnswerReviewLog: [],
+      examPapers: [],
+      pendingExamRequests: [],
+      pendingImages: [],
     })
     console.log('[Store] 所有状态已重置为默认值')
+    return { ok: true }
   },
   })
 }
