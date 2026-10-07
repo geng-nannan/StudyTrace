@@ -40,7 +40,9 @@ class ApiError extends Error {
     this.name = 'ApiError'
     this.status = status
     this.data = data
-    if (data?.code === 'AUTH_REQUIRED') this.code = 'AUTH_REQUIRED'
+    // 后端的业务错误码必须原样透传：调用方（如 ScanModal 的 ORIGIN_NO_QUESTIONS 分支）
+    // 靠它给出可操作的中文提示，而不是把一句英文/裸状态码甩给用户
+    if (data?.code) this.code = data.code
   }
 }
 
