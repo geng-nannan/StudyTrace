@@ -13,9 +13,12 @@ vi.mock('../../utils/storage.js', () => ({
 
 vi.mock('../../db/db.js', () => ({
   db: {
-    graphNodes: { put: vi.fn(() => Promise.resolve()), update: vi.fn(() => Promise.resolve()), delete: vi.fn(() => Promise.resolve()) },
-    graphLinks: { put: vi.fn(() => Promise.resolve()) },
-    graphSnapshots: { put: vi.fn(() => Promise.resolve()) },
+    transaction: vi.fn(async (...args) => args.at(-1)()),
+    graphNodes: { put: vi.fn(() => Promise.resolve()), update: vi.fn(() => Promise.resolve()), delete: vi.fn(() => Promise.resolve()), clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()) },
+    graphLinks: { put: vi.fn(() => Promise.resolve()), clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()) },
+    graphSnapshots: { put: vi.fn(() => Promise.resolve()), clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()) },
+    graphTabs: { clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()) },
+    nodeComments: { clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()) },
   },
 }))
 

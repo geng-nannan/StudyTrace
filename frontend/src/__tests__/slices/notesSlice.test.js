@@ -39,6 +39,8 @@ vi.mock('../../db/db.js', () => ({
   },
 }))
 
+import { db } from '../../db/db.js'
+
 function createTestStore() {
   const useStore = create((set, get) => ({
     ...createNotesSlice(set, get),
@@ -90,6 +92,17 @@ describe('createNotesSlice', () => {
     const updated = useStore.getState().notes.find(n => n.id === note.id)
     expect(updated.title).toBe('Updated')
     expect(updated.updatedAt).toBeTruthy()
+  })
+
+  it('updateNote 把与内存一致的新 updatedAt 一起写入 IndexedDB', () => {
+    const note = useStore.getState().addNote({ title: 'Original', content: 'original' })
+    useStore.getState().updateNote(note.id, { title: 'Updated' })
+
+    const inMemory = useStore.getState().notes.find(n => n.id === note.id).updatedAt
+    expect(db.notes.update).toHaveBeenCalledWith(
+      note.id,
+      expect.objectContaining({ title: 'Updated', updatedAt: inMemory })
+    )
   })
 
   it('should delete a note by id', () => {

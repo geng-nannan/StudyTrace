@@ -5,6 +5,9 @@
  */
 import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
+
+/** 新建笔记的落库 Promise（id → Promise<boolean>），供 persistNote 等待（ST-AUD-019） */
+const pendingNotePuts = new Map()
 import { generateId } from '../../utils/id.js'
 
 export const createNotesSlice = (set, get) => ({
@@ -21,6 +24,7 @@ export const createNotesSlice = (set, get) => ({
       id: generateId(),
       title: noteData.title,
       content: noteData.content,
+      category: noteData.category || '',
       folderId: noteData.folderId || null,
       tags: noteData.tags || [],
       knowledgePointIds: noteData.knowledgePointIds || [],
@@ -30,7 +34,14 @@ export const createNotesSlice = (set, get) => ({
     const updatedNotes = [...get().notes, newNote]
     set({ notes: updatedNotes })
     saveDataSync(STORAGE_KEYS.NOTES, updatedNotes)
-    db.notes.put(newNote).catch(err => console.warn('[DB] notes.put 失败:', err))
+    // 记录落库结果，供调用方 await（ST-AUD-019）：create 仍同步返回 note，保持不变
+    pendingNotePuts.set(
+      newNote.id,
+      db.notes.put(newNote).then(() => true).catch(err => {
+        console.warn('[DB] notes.put 失败:', err)
+        return false
+      })
+    )
     // 检测成就
     setTimeout(() => get().checkAchievements(), 200)
     // 互联升级钩子：笔记创建后注册新标签
@@ -40,18 +51,41 @@ export const createNotesSlice = (set, get) => ({
     return newNote
   },
 
-  updateNote: (id, updates) => {
+  /**
+   * 更新笔记。返回 Promise<boolean>：true 表示已真正写入 IndexedDB。
+   * 界面必须 await 后才知道能否显示"已保存"——旧实现 fire-and-forget，
+   * 数据库写失败也会显示已保存、刷新后读回旧内容（ST-AUD-019）。
+   * 永不 reject，忽略返回值的旧调用方不受影响。
+   */
+  updateNote: async (id, updates) => {
+    // 同一个时间戳同时用于内存、同步备份与 IndexedDB，避免刷新后排序回退
+    const updatedAt = new Date().toISOString()
     const updatedNotes = get().notes.map(n =>
-      n.id === id ? { ...n, ...updates, updatedAt: new Date().toISOString() } : n
+      n.id === id ? { ...n, ...updates, updatedAt } : n
     )
     set({ notes: updatedNotes })
     saveDataSync(STORAGE_KEYS.NOTES, updatedNotes)
-    db.notes.update(id, updates).catch(err => console.warn('[DB] notes.update 失败:', err))
     // 互联升级钩子：笔记更新后标签同步
     if (updates.tags) {
       get().ensureTagsExist(updates.tags)
       setTimeout(() => get().updateTagCounts(), 200)
     }
+    try {
+      await db.notes.update(id, { ...updates, updatedAt })
+      return true
+    } catch (err) {
+      console.warn('[DB] notes.update 失败:', err)
+      return false
+    }
+  },
+
+  /** 等待某次新建笔记真正落库（ST-AUD-019）；未找到记录视为已落库 */
+  persistNote: async (id) => {
+    const pending = pendingNotePuts.get(id)
+    if (!pending) return true
+    const ok = await pending
+    pendingNotePuts.delete(id)
+    return ok
   },
 
   deleteNote: (id) => {

@@ -12,6 +12,7 @@ import { createAnalyticsSlice } from '../../store/slices/analyticsSlice.js'
 import { createLearningSlice } from '../../store/slices/learningSlice.js'
 import { createGamificationSlice } from '../../store/slices/gamificationSlice.js'
 import { createAppSlice } from '../../store/slices/appSlice.js'
+import { db } from '../../db/db.js'
 
 vi.mock('../../utils/storage.js', () => ({
   loadDataSync: vi.fn((key) => null),
@@ -31,15 +32,16 @@ vi.mock('../../utils/storage.js', () => ({
 
 vi.mock('../../db/db.js', () => ({
   db: {
+    transaction: vi.fn(async (...args) => args.at(-1)()),
     notes: { put: vi.fn(() => Promise.resolve()), update: vi.fn(() => Promise.resolve()), delete: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
     folders: { put: vi.fn(() => Promise.resolve()), delete: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
     flashcards: { put: vi.fn(() => Promise.resolve()), update: vi.fn(() => Promise.resolve()), delete: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
     reviewLogs: { put: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
-    graphNodes: { put: vi.fn(() => Promise.resolve()), update: vi.fn(() => Promise.resolve()), delete: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
-    graphLinks: { put: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
-    graphSnapshots: { put: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
-    graphTabs: { toArray: vi.fn(() => Promise.resolve([])) },
-    nodeComments: { toArray: vi.fn(() => Promise.resolve([])) },
+    graphNodes: { put: vi.fn(() => Promise.resolve()), update: vi.fn(() => Promise.resolve()), delete: vi.fn(() => Promise.resolve()), clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
+    graphLinks: { put: vi.fn(() => Promise.resolve()), clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
+    graphSnapshots: { put: vi.fn(() => Promise.resolve()), clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
+    graphTabs: { clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
+    nodeComments: { clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
     reflections: { put: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
     feynmanSessions: { put: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
     cycleLogs: { put: vi.fn(() => Promise.resolve()), toArray: vi.fn(() => Promise.resolve([])) },
@@ -97,6 +99,11 @@ describe('Cross-slice Integration', () => {
   beforeEach(() => {
     useStore = createFullStore()
     vi.clearAllMocks()
+    // 本文件把 db 整体 mock 成表对象；补一个 tables 数组，让"按 schema 逐表导出/清空"可被驱动
+    // （真实实现在 db/db.js 里由 Dexie 提供，见 dataRecovery/dataDurability 两个集成测试）
+    db.tables = Object.keys(db)
+      .filter((name) => db[name] && typeof db[name].toArray === 'function')
+      .map((name) => ({ name, toArray: db[name].toArray, clear: db[name].clear || vi.fn(async () => {}) }))
   })
 
   it('addNote should trigger checkAchievements across slices', () => {
@@ -136,26 +143,29 @@ describe('Cross-slice Integration', () => {
     expect(notesSelector(useStore.getState()).length).toBe(1)
   })
 
-  it('clearAllCache should reset all slices to defaults', () => {
+  it('clearAllCache should reset all slices to defaults', async () => {
     useStore.getState().addNote({ title: 'To Clear', content: '' })
     useStore.getState().addFlashcard({ front: 'Q', back: 'A' })
     expect(useStore.getState().notes.length).toBe(1)
     expect(useStore.getState().flashcards.length).toBe(1)
-    useStore.getState().clearAllCache()
+    // clearAllCache 现在会等待数据库清理完成（ST-AUD-005）
+    await useStore.getState().clearAllCache()
     expect(useStore.getState().notes).toEqual([])
     expect(useStore.getState().flashcards).toEqual([])
     expect(useStore.getState().theme).toBe('light')
     expect(useStore.getState().fontSize).toBe('md')
   })
 
-  it('exportAllData should include data from all slices', () => {
-    useStore.getState().addNote({ title: 'Export Test', content: '' })
-    useStore.getState().addFlashcard({ front: 'Q', back: 'A' })
-    const jsonStr = useStore.getState().exportAllData()
+  it('exportAllData should include data from all slices', async () => {
+    // 导出已改为从 IndexedDB 逐表读取（ST-AUD-003）：断言 schema 与"每张表都被读到"
+    const jsonStr = await useStore.getState().exportAllData()
     const data = JSON.parse(jsonStr)
-    expect(data.notes.length).toBe(1)
-    expect(data.flashcards.length).toBe(1)
-    expect(data.version).toBe('1.2')
+
+    expect(data.version).toBe('2.0')
+    expect(data.tables).toHaveProperty('notes')
+    expect(data.tables).toHaveProperty('flashcards')
+    expect(db.notes.toArray).toHaveBeenCalled()
+    expect(db.flashcards.toArray).toHaveBeenCalled()
   })
 
   it('loadAllDataFromDB should call all slice load functions', async () => {

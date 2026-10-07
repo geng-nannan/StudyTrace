@@ -63,7 +63,14 @@ export function createTrackedLoaders({ store, set, get }) {
           }
           const ALLOWED_SOURCES = new Set(['indexedDB', 'fallback', 'cache'])
           const source = ALLOWED_SOURCES.has(result.source) ? result.source : 'indexedDB'
-          set({ [statusKey]: 'loaded' })
+          const fallback = loaderName === 'loadGraphFromDB' && source === 'fallback'
+          set({
+            [statusKey]: fallback ? 'fallback' : 'loaded',
+            ...(loaderName === 'loadGraphFromDB' ? {
+              graphLoadSource: source,
+              graphLoadWarning: fallback ? (result.warning || '当前使用本地缓存，IndexedDB 数据可能更新。') : null,
+            } : {}),
+          })
           return { success: true, source }
         } catch (error) {
           console.warn(`[Store] ${loaderName} 失败:`, error)
