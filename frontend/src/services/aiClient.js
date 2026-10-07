@@ -45,6 +45,15 @@ export const aiClient = {
     return apiClient.post('/ai/wrong-answer', body)
   },
 
+  /**
+   * 「答题卡 + 原卷」错题识别
+   * 原卷（题目）与答题卡（作答）分两批上传，服务端分两轮识别后按题号对应，
+   * 避免单批识别把题目文字与学生的答案混在一起。
+   */
+  wrongAnswerPaired(body) {
+    return apiClient.post('/ai/wrong-answer-paired', body)
+  },
+
   /** 手动录入单题核验（判对错 + 解析 + 标签 + 核验正确答案本身） */
   verifyAnswer(body) {
     return apiClient.post('/ai/verify-answer', body)

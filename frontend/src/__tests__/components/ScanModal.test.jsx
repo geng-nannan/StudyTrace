@@ -55,7 +55,7 @@ function makeDataTransfer(files) {
 }
 
 function dropzone() {
-  return screen.getByText(/拖拽试卷图片到此处/).closest('.border-dashed')
+  return screen.getByText(/拖拽试卷照片到此处/).closest('.border-dashed')
 }
 
 function renderModal() {
@@ -81,25 +81,22 @@ describe('ScanModal 图片约束', () => {
 
     fireEvent.drop(dropzone(), { dataTransfer: makeDataTransfer(six) })
 
-    await waitFor(() => {
-      expect(toastMock.warning).toHaveBeenCalledWith(expect.stringMatching(/最多.*5 张/))
-    })
-    expect(screen.queryByText(/已选择/)).toBeNull()
+    // react-dropzone 的 maxFiles 在单次拖入超限时会整体拒绝：明确提示，且不静默收下一部分
+    expect(await screen.findByText(/最多 5 张，请分次选择/)).toBeInTheDocument()
+    expect(screen.getByTestId('slot-count-试卷照片')).toHaveTextContent('0/5')
   })
 
   it('累计超过 5 张时提示，且保留已选中的图片', async () => {
     renderModal()
     fireEvent.drop(dropzone(), { dataTransfer: makeDataTransfer([makeFile('a.jpg', 100 * 1024)]) })
-    expect(await screen.findByText(/已选择 1\/5 张图片/)).toBeInTheDocument()
+    expect(await screen.findByTestId('slot-count-试卷照片')).toHaveTextContent('1/5')
 
     fireEvent.drop(dropzone(), {
       dataTransfer: makeDataTransfer([1, 2, 3, 4, 5].map(i => makeFile(`b${i}.jpg`, 100 * 1024))),
     })
 
-    await waitFor(() => {
-      expect(toastMock.warning).toHaveBeenCalledWith(expect.stringMatching(/最多.*5 张/))
-    })
-    expect(screen.getByText(/已选择 1\/5 张图片/)).toBeInTheDocument()
+    expect(await screen.findByText(/最多 5 张（已选 1 张）/)).toBeInTheDocument()
+    expect(screen.getByTestId('slot-count-试卷照片')).toHaveTextContent('1/5')
   })
 
   it('5 张可以正常进入识别流程', async () => {
@@ -107,7 +104,7 @@ describe('ScanModal 图片约束', () => {
     renderModal()
     const five = Array.from({ length: 5 }, (_, i) => makeFile(`p${i}.jpg`, 100 * 1024))
     fireEvent.drop(dropzone(), { dataTransfer: makeDataTransfer(five) })
-    expect(await screen.findByText(/已选择 5\/5 张图片/)).toBeInTheDocument()
+    expect(await screen.findByTestId('slot-count-试卷照片')).toHaveTextContent('5/5')
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '数学' } })
     fireEvent.click(screen.getByRole('button', { name: /开始识别/ }))
@@ -127,7 +124,7 @@ describe('ScanModal 图片约束', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     renderModal()
     fireEvent.drop(dropzone(), { dataTransfer: makeDataTransfer([makeFile('huge.jpg', 5 * MB)]) })
-    expect(await screen.findByText(/已选择 1\/5 张图片/)).toBeInTheDocument()
+    expect(await screen.findByTestId('slot-count-试卷照片')).toHaveTextContent('1/5')
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '数学' } })
     fireEvent.click(screen.getByRole('button', { name: /开始识别/ }))

@@ -10,6 +10,31 @@ const SUBJECTS = ['语文', '数学', '英语', '物理', '化学', '生物', '�
 
 /** 单次张数上限：必须与后端 aiLimits.images.maxCount 一致 */
 const MAX_FILES = 5
+/**
+ * 「答题卡 + 原卷」模式的两个上传槽位。
+ * 每类图片单独设上限，避免用户把 5 张全塞给原卷、答题卡一张都放不下：
+ * 题目要看得清（原卷最多 3 页），作答要看得清（答题卡最多 2 页），合计仍受 MAX_FILES 约束。
+ */
+const SLOTS = [
+  {
+    key: 'origin',
+    title: '① 原卷（题目）',
+    hint: '只拍印着题目的试卷，尽量拍全题干、别裁掉题号',
+    icon: 'file',
+    max: 3,
+    accept: 'image/jpeg,image/png',
+    emptyText: '拖拽原卷照片到此处，或点击选择',
+  },
+  {
+    key: 'sheet',
+    title: '② 答题卡（你的作答）',
+    hint: '只拍手写作答的答题卡，让字迹占满画面、拍正拍清楚',
+    icon: 'pen',
+    max: 2,
+    accept: 'image/jpeg,image/png',
+    emptyText: '拖拽答题卡照片到此处，或点击选择',
+  },
+]
 /** 原图大小上限（选择阶段拦截，与压缩目标无关） */
 const MAX_SIZE = 10 * 1024 * 1024 // 10MB
 /** 压缩目标：正常图片压缩到 0.5MB 以内 */
@@ -48,91 +73,244 @@ async function rotateImageFile(file, degrees) {
   return new File([blob], `rotated-${degrees}-${file.name.replace(/\.\w+$/, '')}.jpg`, { type: 'image/jpeg' })
 }
 
+/** 缩略图 key：文件名 + 体积在同一槽位内足以区分不同照片 */
+const fileKey = (file) => `${file.name}-${file.size}`
+
+/**
+ * HTTP 200 也可能返回 { error, code }。抛出时必须带上后端业务 code，
+ * 否则 catch 里按 code 分派的提示（如 ORIGIN_NO_QUESTIONS）会退化成一句干巴巴的 message。
+ */
+function throwIfApiError(result) {
+  if (!result?.error) return
+  const err = new Error(result.error)
+  if (result.code) err.code = result.code
+  throw err
+}
+
+/**
+ * 单个上传槽位。答题卡的识别质量取决于「题号能否看清、字迹是否占满画面」，
+ * 因此原卷槽位与答题卡槽位要给不同的拍摄指引，而不是混在一个拖拽区里。
+ */
+function ScanSlot({
+  slot, files, onAdd, onRemove, onRotate, rotations, disabled, totalCount, maxTotal, error,
+}) {
+  const onDrop = useCallback((accepted, rejections = []) => {
+    if (rejections.length > 0) {
+      const codes = rejections.flatMap(r => (r.errors || []).map(e => e.code))
+      if (codes.includes('file-too-large')) onAdd(null, `单张图片不能超过 ${MAX_SIZE / MB}MB`)
+      if (codes.includes('file-invalid-type')) onAdd(null, '只支持 JPG / PNG 图片')
+      // react-dropzone 的 maxFiles 会静默丢掉多出来的图，必须说清「只收了几张」
+      if (codes.includes('too-many-files')) {
+        onAdd(null, `「${slot.title}」最多 ${slot.max} 张，请分次选择`)
+      }
+    }
+    if (accepted.length === 0) return
+    if (files.length + accepted.length > slot.max) {
+      onAdd(null, `「${slot.title}」最多 ${slot.max} 张（已选 ${files.length} 张）`)
+      return
+    }
+    if (totalCount + accepted.length > maxTotal) {
+      onAdd(null, `原卷 + 答题卡合计最多 ${maxTotal} 张，当前已选 ${totalCount} 张`)
+      return
+    }
+    onAdd(accepted)
+  }, [files.length, onAdd, slot.max, slot.title, totalCount, maxTotal])
+
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+    onDrop,
+    accept: { 'image/jpeg': [], 'image/png': [] },
+    maxSize: MAX_SIZE,
+    maxFiles: slot.max,
+    disabled,
+  })
+
+  return (
+    <div className="rounded-xl border border-gray-200 p-3 bg-white">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-sm font-medium text-gray-700 inline-flex items-center gap-1.5">
+          <CuteIcon name={slot.icon} size={15} />{slot.title}
+        </span>
+        <span
+          data-testid={`slot-count-${slot.title}`}
+          className={`text-xs ${files.length >= slot.max ? 'text-amber-600' : 'text-gray-400'}`}
+        >
+          {files.length}/{slot.max}
+        </span>
+      </div>
+
+      <div
+        {...(disabled ? {} : getRootProps())}
+        className={`border-2 border-dashed rounded-lg px-4 py-6 text-center transition-all ${
+          disabled
+            ? 'border-gray-200 bg-gray-100 cursor-not-allowed opacity-60'
+            : isDragActive
+              ? 'border-primary bg-primary/5 cursor-pointer'
+              : 'border-gray-300 hover:border-gray-400 bg-gray-50 cursor-pointer'
+        }`}
+      >
+        {!disabled && <input {...getInputProps()} />}
+        <CuteIcon name={isDragActive ? 'upload' : slot.icon} size={26} className="mx-auto text-gray-400" />
+        <p className="text-xs text-gray-500 mt-1.5">
+          {isDragActive ? '释放图片开始上传' : slot.emptyText}
+        </p>
+        <p className="text-xs text-gray-400 mt-0.5">{slot.hint}</p>
+      </div>
+
+      {error && (
+        <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg px-2 py-1.5 mt-2">
+          {error}
+        </p>
+      )}
+
+      {files.length > 0 && (
+        <div className="grid grid-cols-3 gap-2 mt-2">
+          {files.map((file, i) => {
+            const key = fileKey(file)
+            const deg = rotations[key] || 0
+            const thumb = file.__thumb
+            return (
+              <div key={key} className="relative group aspect-square rounded-lg overflow-hidden bg-gray-100">
+                {thumb ? (
+                  <img
+                    src={thumb}
+                    alt={file.name}
+                    className="w-full h-full object-cover transition-transform duration-200"
+                    style={deg ? { transform: `rotate(${deg}deg)` } : undefined}
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-gray-300">
+                    <CuteIcon name="image" size={22} />
+                  </div>
+                )}
+                {!disabled && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onRotate(file)}
+                      className="absolute top-1 left-1 w-6 h-6 bg-gray-800/80 text-white rounded-full
+                        text-xs flex items-center justify-center opacity-0 group-hover:opacity-100
+                        transition-opacity hover:bg-gray-900"
+                      title="旋转 90°（照片方向不对时点这里）"
+                    >
+                      ⟳
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRemove(i)}
+                      className="absolute top-1 right-1 w-6 h-6 bg-red-500 text-white rounded-full
+                        text-xs flex items-center justify-center opacity-0 group-hover:opacity-100
+                        transition-opacity hover:bg-red-600"
+                      title="移除图片"
+                    >
+                      ✕
+                    </button>
+                  </>
+                )}
+                <div className="absolute bottom-0 left-0 right-0 bg-black/50 text-white text-[10px] px-1 py-0.5 truncate">
+                  {file.name}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function ScanModal({ open, onClose, onComplete }) {
+  const [scanMode, setScanMode] = useState('single')
+  const [activeSlot, setActiveSlot] = useState('origin')
+  const [slotErrors, setSlotErrors] = useState({})
+  const [filesBySlot, setFilesBySlot] = useState(() => ({ origin: [], sheet: [], single: [] }))
+  // 每张图的旋转角度（key = fileKey），用于纠正倒置/侧躺照片
+  const [rotations, setRotations] = useState({})
+
   const toast = useToast()
   const setScanningStatus = useStore(s => s.setScanningStatus)
   const scanningStatus = useStore(s => s.scanningStatus)
-
-  const [files, setFiles] = useState([])
-  const [subject, setSubject] = useState('')
   const [isScanning, setIsScanning] = useState(false)
-  const [thumbnails, setThumbnails] = useState({})
-  // 每张图的旋转角度（key 同缩略图：file.name + file.size），用于纠正倒置/侧躺照片
-  const [rotations, setRotations] = useState({})
+  const [subject, setSubject] = useState('')
+
+  const isPaired = scanMode === 'paired'
+
+  // 缩略图 objectURL 由「当前文件列表」派生，避免文件增删后留下泄漏的 blob URL
+  const liveThumbs = useMemo(() => {
+    const map = {}
+    Object.values(filesBySlot).flat().forEach(f => {
+      if (f.__thumb) map[fileKey(f)] = f.__thumb
+    })
+    return map
+  }, [filesBySlot])
 
   // Reset state when modal opens/closes
   const resetState = useCallback(() => {
-    setFiles([])
+    setFilesBySlot({ origin: [], sheet: [], single: [] })
     setSubject('')
     setIsScanning(false)
-    setThumbnails({})
     setRotations({})
+    setSlotErrors({})
+    setScanMode('single')
+    setActiveSlot('origin')
     setScanningStatus({ isScanning: false, progress: '', lastResult: null, error: null })
     // Revoke any object URLs
-    Object.values(thumbnails).forEach(url => {
+    Object.values(liveThumbs).forEach(url => {
       if (url.startsWith('blob:')) URL.revokeObjectURL(url)
     })
-  }, [setScanningStatus, thumbnails])
+  }, [setScanningStatus, liveThumbs])
 
   const handleClose = useCallback(() => {
     resetState()
     onClose()
   }, [onClose, resetState])
 
-  const onDrop = useCallback(async (acceptedFiles, rejections = []) => {
-    // 被 dropzone 直接拒绝的文件（张数/体积/类型）也要给出可读原因，不能静默丢弃
-    if (rejections.length > 0) {
-      const codes = rejections.flatMap(r => (r.errors || []).map(e => e.code))
-      if (codes.includes('too-many-files')) toast.warning(`最多只能上传 ${MAX_FILES} 张图片`)
-      if (codes.includes('file-too-large')) toast.warning(`单张图片不能超过 ${MAX_SIZE / MB}MB`)
-      if (codes.includes('file-invalid-type')) toast.warning('只支持 JPG / PNG 图片')
-    }
-    if (acceptedFiles.length === 0) return
+  /**
+   * 加入文件（在槽位内完成上限判断，这里只负责落盘 + 生成缩略图）。
+   * 把原图挂在 File 对象的 __thumb 上，是为了让「跨槽位移动文件」不丢缩略图。
+   */
+  const addFiles = useCallback((slotKey, acceptedFiles) => {
+    const withThumbs = acceptedFiles.map(f => {
+      const next = new File([f], f.name, { type: f.type, lastModified: f.lastModified })
+      next.__thumb = URL.createObjectURL(f)
+      return next
+    })
+    setFilesBySlot(prev => ({ ...prev, [slotKey]: [...prev[slotKey], ...withThumbs] }))
+    setSlotErrors(prev => (prev[slotKey] ? { ...prev, [slotKey]: null } : prev))
+  }, [])
 
-    // 累计上限（dropzone 的 maxFiles 只管单次拖入）
-    if (files.length + acceptedFiles.length > MAX_FILES) {
-      toast.warning(`最多只能上传 ${MAX_FILES} 张图片（已选 ${files.length} 张）`)
-      return
-    }
-    const newFiles = [...files, ...acceptedFiles]
-    setFiles(newFiles)
+  /** 槽位内的校验拒绝（张数/体积/类型）只在对应槽位就地提示，不弹全局 toast */
+  const reportSlotError = useCallback((slotKey, message) => {
+    setSlotErrors(prev => ({ ...prev, [slotKey]: message }))
+  }, [])
 
-    // Generate thumbnails
-    const newThumbs = { ...thumbnails }
-    for (const file of acceptedFiles) {
-      const url = URL.createObjectURL(file)
-      newThumbs[file.name + file.size] = url
-    }
-    setThumbnails(newThumbs)
-  }, [files, thumbnails, toast])
-
-  const removeFile = useCallback((index) => {
-    const file = files[index]
-    const key = file.name + file.size
-    const newThumbs = { ...thumbnails }
-    if (newThumbs[key] && newThumbs[key].startsWith('blob:')) {
-      URL.revokeObjectURL(newThumbs[key])
-    }
-    delete newThumbs[key]
-    setThumbnails(newThumbs)
-    setFiles(prev => prev.filter((_, i) => i !== index))
-  }, [files, thumbnails])
+  const removeFile = useCallback((slotKey, index) => {
+    const target = (filesBySlot[slotKey] || [])[index]
+    if (target?.__thumb) URL.revokeObjectURL(target.__thumb)
+    setFilesBySlot(prev => ({ ...prev, [slotKey]: prev[slotKey].filter((_, i) => i !== index) }))
+  }, [filesBySlot])
 
   /** 顺时针旋转 +90°（缩略图即时预览，上传时按此角度在像素层面转正） */
   const rotateImage = useCallback((file) => {
-    const key = file.name + file.size
+    const key = fileKey(file)
     setRotations(prev => ({ ...prev, [key]: ((prev[key] || 0) + 90) % 360 }))
   }, [])
 
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
-    onDrop,
-    accept: { 'image/jpeg': [], 'image/png': [] },
-    maxSize: MAX_SIZE,
-    maxFiles: MAX_FILES,
-    disabled: isScanning,
-  })
+  /** 切模式时保留另一类图片：单张扫描里选的那一摞通常就是答题卡 */
+  const switchMode = useCallback((mode) => {
+    if (mode === scanMode) return
+    setScanMode(mode)
+    setSlotErrors({})
+    if (mode === 'paired') {
+      setFilesBySlot(prev => ({ ...prev, origin: prev.origin.length ? prev.origin : prev.single, single: [] }))
+      setActiveSlot('origin')
+    } else {
+      setFilesBySlot(prev => ({ ...prev, single: prev.single.length ? prev.single : prev.sheet, sheet: [] }))
+    }
+  }, [scanMode])
 
-  const canStart = files.length > 0 && subject && !isScanning
+  const canStart = subject && !isScanning && (isPaired
+    ? filesBySlot.origin.length > 0 && filesBySlot.sheet.length > 0
+    : filesBySlot.single.length > 0)
 
   const handleStartScan = useCallback(async () => {
     if (!canStart) return
@@ -141,44 +319,57 @@ export default function ScanModal({ open, onClose, onComplete }) {
     setScanningStatus({ isScanning: true, progress: '正在压缩图片...', lastResult: null, error: null })
 
     try {
+      // 分组顺序即上传顺序：AI 回报的「第 N 张」按这里数，原卷与答题卡分别从 1 起算
+      const originSource = isPaired ? filesBySlot.origin : []
+      const sheetSource = isPaired ? filesBySlot.sheet : filesBySlot.single
+      const totalSource = originSource.length + sheetSource.length
+
       // Step 0: 应用用户旋转（倒置/侧躺照片会让 OCR 把选项方位搞反，必须在像素层面转正）
       setScanningStatus({ isScanning: true, progress: '正在校正图片方向...', lastResult: null, error: null })
-      const uprightFiles = []
-      for (const file of files) {
-        const deg = rotations[file.name + file.size] || 0
-        if (!deg) {
-          uprightFiles.push(file)
-          continue
+      const prepGroup = async (list, label, offset) => {
+        const upright = []
+        for (let i = 0; i < list.length; i++) {
+          const file = list[i]
+          const deg = rotations[fileKey(file)] || 0
+          if (!deg) {
+            upright.push(file)
+            continue
+          }
+          try {
+            upright.push(await rotateImageFile(file, deg))
+          } catch (rotateErr) {
+            console.warn('图片旋转失败，使用原图:', rotateErr)
+            upright.push(file)
+          }
         }
-        try {
-          uprightFiles.push(await rotateImageFile(file, deg))
-        } catch (rotateErr) {
-          console.warn('图片旋转失败，使用原图:', rotateErr)
-          uprightFiles.push(file)
+
+        // Step 1: Compress images（识别质量取决于长边像素，压缩目标 2048px / 0.5MB）
+        const compressed = []
+        for (let i = 0; i < upright.length; i++) {
+          setScanningStatus({ progress: `${label}正在压缩图片 (${offset + i + 1}/${totalSource})...` })
+          try {
+            compressed.push(await imageCompression(upright[i], COMPRESS_OPTIONS))
+          } catch (compressErr) {
+            console.warn(`图片压缩失败，使用原图: ${upright[i].name}`, compressErr)
+            compressed.push(upright[i])
+          }
         }
+
+        // Step 1.5: 本地预检——压缩失败会退回原图，超限时不必发出必然被拒的请求
+        const oversizeIndex = compressed.findIndex(f => f.size > MAX_DECODED_BYTES_PER_IMAGE)
+        if (oversizeIndex >= 0) {
+          throw new Error(
+            `「${label}」第 ${oversizeIndex + 1} 张图片超过 4MB（服务端单图上限）。请压缩该图或重新拍摄后再识别`
+          )
+        }
+        return compressed
       }
 
-      // Step 1: Compress images
-      const compressedFiles = []
-      for (let i = 0; i < uprightFiles.length; i++) {
-        setScanningStatus({ progress: `正在压缩图片 (${i + 1}/${uprightFiles.length})...` })
-        try {
-          const compressed = await imageCompression(uprightFiles[i], COMPRESS_OPTIONS)
-          compressedFiles.push(compressed)
-        } catch (compressErr) {
-          console.warn(`图片压缩失败，使用原图: ${uprightFiles[i].name}`, compressErr)
-          compressedFiles.push(uprightFiles[i])
-        }
-      }
+      const originReady = await prepGroup(originSource, isPaired ? '原卷' : '试卷照片', 0)
+      const sheetReady = await prepGroup(sheetSource, isPaired ? '答题卡' : '', originReady.length)
+      const allReady = [...originReady, ...sheetReady]
 
-      // Step 1.5: 本地预检——压缩失败会退回原图，超限时不必发出必然被拒的请求
-      const oversizeIndex = compressedFiles.findIndex(f => f.size > MAX_DECODED_BYTES_PER_IMAGE)
-      if (oversizeIndex >= 0) {
-        throw new Error(
-          `第 ${oversizeIndex + 1} 张图片超过 4MB（服务端单图上限）。请压缩该图或重新拍摄后再识别`
-        )
-      }
-      const totalBytes = compressedFiles.reduce((sum, f) => sum + f.size, 0)
+      const totalBytes = allReady.reduce((sum, f) => sum + f.size, 0)
       if (totalBytes > MAX_DECODED_BYTES_TOTAL) {
         throw new Error(
           `图片总大小超过 12MB（服务端单次上限）。请减少张数或压缩后再识别`
@@ -187,45 +378,53 @@ export default function ScanModal({ open, onClose, onComplete }) {
 
       // Step 2: Convert to base64
       setScanningStatus({ progress: '正在准备上传...' })
-      const base64Images = await Promise.all(
-        compressedFiles.map(file =>
-          new Promise((resolve, reject) => {
-            const reader = new FileReader()
-            reader.onload = () => resolve(reader.result)
-            reader.onerror = () => reject(new Error('FileReader 读取失败'))
-            reader.readAsDataURL(file)
-          })
-        )
-      )
-
-      // Step 3: Call API
-      setScanningStatus({ progress: 'AI 正在识别题目...（可能需要 30-60 秒）' })
-      const { default: aiClient } = await import('../../services/aiClient.js')
-      const result = await aiClient.wrongAnswer({ images: base64Images, subject })
-      if (result.error) {
-        throw new Error(result.error || `请求失败 (${response.status})`)
-      }
-
-      if (!result.success || !result.data) {
-        throw new Error('AI 返回数据格式异常')
-      }
-
-      // Step 4: Call onComplete with results
-      setScanningStatus({
-        isScanning: false,
-        progress: '',
-        lastResult: result.data,
-        error: null,
+      const toBase64 = (file) => new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.onerror = () => reject(new Error('FileReader 读取失败'))
+        reader.readAsDataURL(file)
       })
 
-      if (onComplete) {
-            onComplete({ ...result.data, subject })
-          }
+      const { default: aiClient } = await import('../../services/aiClient.js')
+
+      if (isPaired) {
+        // Step 3: 两轮识别——原卷出题目、答题卡出答案，由后端按题号对应
+        setScanningStatus({
+          progress: 'AI 正在识别原卷题目...（两轮识别需要 60-90 秒）',
+          lastResult: null,
+        })
+        const [originImages, sheetImages] = await Promise.all([
+          Promise.all(originReady.map(toBase64)),
+          Promise.all(sheetReady.map(toBase64)),
+        ])
+        const result = await aiClient.wrongAnswerPaired({ originImages, sheetImages, subject })
+        throwIfApiError(result)
+        if (!result.success || !result.data) throw new Error('AI 返回数据格式异常')
+
+        setScanningStatus({ isScanning: false, progress: '', lastResult: result.data, error: null })
+        if (onComplete) onComplete({ ...result.data, subject })
+      } else {
+        // Step 3: 单批识别（题目与手写作答在同一批图里）
+        setScanningStatus({ progress: 'AI 正在识别题目...（可能需要 30-60 秒）' })
+        const base64Images = await Promise.all(allReady.map(toBase64))
+        const result = await aiClient.wrongAnswer({ images: base64Images, subject })
+        throwIfApiError(result)
+        if (!result.success || !result.data) throw new Error('AI 返回数据格式异常')
+
+        setScanningStatus({
+          isScanning: false,
+          progress: '',
+          lastResult: result.data,
+          error: null,
+        })
+        if (onComplete) onComplete({ ...result.data, subject })
+      }
     } catch (err) {
       console.error('扫描失败:', err)
-      // 检测 401/403 认证错误，提供可操作的中文提示
       let errorMsg = err.message || '扫描失败'
-      if (err.message && (err.message.includes('401') || err.message.includes('403'))) {
+      if (err.code === 'ORIGIN_NO_QUESTIONS') {
+        errorMsg = '原卷上没有识别到题目。请确认「原卷」槽位放的是印有题目的试卷照片，题目拍全、题号拍清楚后重试'
+      } else if (err.message && (err.message.includes('401') || err.message.includes('403'))) {
         errorMsg = 'DeepSeek API 认证失败。请检查 backend/.env 中的 API Key 是否有效：\n' +
           '1. 打开 backend/.env 文件\n' +
           '2. 确认 DEEPSEEK_API_KEY_1 的值是有效的 DeepSeek API Key\n' +
@@ -246,14 +445,7 @@ export default function ScanModal({ open, onClose, onComplete }) {
     } finally {
       setIsScanning(false)
     }
-  }, [canStart, files, subject, setScanningStatus, onComplete, toast])
-
-  const dropzoneStyle = useMemo(() => ({
-    base: 'border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-all',
-    active: 'border-primary bg-primary/5',
-    inactive: 'border-gray-300 hover:border-gray-400 bg-gray-50',
-    disabled: 'border-gray-200 bg-gray-100 cursor-not-allowed opacity-60',
-  }), [])
+  }, [canStart, isPaired, filesBySlot, subject, rotations, setScanningStatus, onComplete, toast])
 
   if (!open) return null
 
@@ -277,102 +469,85 @@ export default function ScanModal({ open, onClose, onComplete }) {
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
-          {/* Dropzone */}
-          <div
-            {...(isScanning ? {} : getRootProps())}
-            className={`${dropzoneStyle.base} ${
-              isScanning ? dropzoneStyle.disabled :
-              isDragActive ? dropzoneStyle.active :
-              dropzoneStyle.inactive
-            }`}
-          >
-            {!isScanning && <input {...getInputProps()} />}
-            <div className="space-y-2">
-              <span className="text-4xl block">
-                {isScanning ? <CuteIcon name="clock" size={40} /> : isDragActive ? <CuteIcon name="upload" size={40} /> : <CuteIcon name="camera" size={40} />}
-              </span>
-              {isScanning ? (
-                <p className="text-gray-500 text-sm">正在处理中...</p>
-              ) : isDragActive ? (
-                <p className="text-primary font-medium">释放图片开始上传</p>
-              ) : (
-                <>
-                  <p className="text-gray-600 font-medium">
-                    拖拽试卷图片到此处，或点击选择
-                  </p>
-                  <p className="text-gray-400 text-xs">
-                    支持 JPG/PNG，单张原图 ≤10MB，最多 {MAX_FILES} 张
-                  </p>
-                  <p className="text-gray-400 text-xs">
-                    上传前会自动压缩（约 0.5MB/张）；服务端单张上限 4MB、单次总量上限 12MB
-                  </p>
-                </>
-              )}
-            </div>
+          {/* 扫描模式：决定「题目」与「作答」是否分开上传 */}
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { key: 'single', label: '单张扫描', desc: '题目和作答在同一批照片里' },
+              { key: 'paired', label: '答题卡 + 原卷', desc: '题目与作答分开拍，按题号对应' },
+            ].map(m => {
+              const on = scanMode === m.key
+              return (
+                <button
+                  key={m.key}
+                  type="button"
+                  disabled={isScanning}
+                  onClick={() => switchMode(m.key)}
+                  className={`text-left rounded-xl border p-3 transition-all ${
+                    on
+                      ? 'border-primary bg-primary/5 ring-1 ring-primary/30'
+                      : 'border-gray-200 bg-white hover:border-gray-300'
+                  } ${isScanning ? 'opacity-60 cursor-not-allowed' : ''}`}
+                >
+                  <p className={`text-sm font-medium ${on ? 'text-primary' : 'text-gray-700'}`}>{m.label}</p>
+                  <p className="text-xs text-gray-400 mt-0.5">{m.desc}</p>
+                </button>
+              )
+            })}
           </div>
+
+          {isPaired ? (
+            <>
+              <p className="text-xs text-gray-400 leading-relaxed -mt-1">
+                原卷只管题目、答题卡只管作答，AI 分开看两批图片就不会把题目文字和你的答案混在一起；
+                两边都认到<b>题号</b>后按题号对应，认不出题号会单独标出来让你改。
+              </p>
+
+              {SLOTS.map((slot, si) => (
+                <div key={slot.key} className="space-y-2">
+                  <ScanSlot
+                    slot={slot}
+                    files={filesBySlot[slot.key]}
+                    onAdd={(accepted, errorMsg) => (accepted ? addFiles(slot.key, accepted) : reportSlotError(slot.key, errorMsg))}
+                    onRemove={(i) => removeFile(slot.key, i)}
+                    onRotate={rotateImage}
+                    rotations={rotations}
+                    disabled={isScanning}
+                    totalCount={filesBySlot.origin.length + filesBySlot.sheet.length}
+                    maxTotal={MAX_FILES}
+                    error={slotErrors[slot.key]}
+                  />
+                  {si === 0 && (
+                    <p className="text-xs text-gray-400 leading-relaxed">
+                      照片方向不对时识别准确度会从 ~95% 掉到 ~25%，还会编出你没写的内容——
+                      上传前点缩略图左上角的 <b>⟳</b> 把字转正
+                    </p>
+                  )}
+                </div>
+              ))}
+            </>
+          ) : (
+            <ScanSlot
+              slot={{ ...SLOTS[1], title: '试卷照片', emptyText: '拖拽试卷照片到此处，或点击选择', max: MAX_FILES, hint: '题目与你的作答可以拍在同一张里，拍全题干与题号' }}
+              files={filesBySlot.single}
+              onAdd={(accepted, errorMsg) => (accepted ? addFiles('single', accepted) : reportSlotError('single', errorMsg))}
+              onRemove={(i) => removeFile('single', i)}
+              onRotate={rotateImage}
+              rotations={rotations}
+              disabled={isScanning}
+              totalCount={filesBySlot.single.length}
+              maxTotal={MAX_FILES}
+              error={slotErrors.single}
+            />
+          )}
 
           {/* 数据告知：图片会离开本机（E-07） */}
           {!isScanning && (
             <p className="text-xs text-gray-400 leading-relaxed">
-              <b>数据说明</b>：试卷图片会经本机后端发送给 DeepSeek 识别，仅用于本次识别与判分；
+              <b>数据说明</b>：{isPaired
+                ? '「原卷」与「答题卡」两个槽位里的照片都会经本机后端发送给 DeepSeek 识别，仅用于本次识别与题号对应；'
+                : '试卷图片会经本机后端发送给 DeepSeek 识别，仅用于本次识别与判分；'}
               识别失败时会明确报错，不会写入错题库。不想上传图片可用「手动录入」。
             </p>
-          )}
-
-          {/* Thumbnail grid */}
-          {files.length > 0 && (
-            <div>
-              <p className="text-sm text-gray-500 mb-2">
-                已选择 {files.length}/{MAX_FILES} 张图片
-              </p>
-              <div className="text-xs px-3 py-2 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 mb-2 leading-relaxed">
-                <b>⚠️ 上传前先确认图片方向</b>：文字必须是<b>正常可读</b>的（不能是倒置或侧躺的）。实测方向不对时识别准确度会从 ~95% 掉到 ~25%，还会编出你没写的内容——点缩略图左上角的 <b>⟳</b> 转正后再识别
-              </div>
-              <p className="text-xs text-gray-400 mb-2">
-                主观题、手写答案：建议<b>一次拍一整道题（含题干）</b>并拍清楚，字迹在画面里占比越大识别越准
-              </p>
-              <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
-                {files.map((file, i) => {
-                  const key = file.name + file.size
-                  const deg = rotations[key] || 0
-                  return (
-                    <div key={key} className="relative group aspect-square rounded-lg overflow-hidden bg-gray-100">
-                      <img
-                        src={thumbnails[key]}
-                        alt={file.name}
-                        className="w-full h-full object-cover transition-transform duration-200"
-                        style={deg ? { transform: `rotate(${deg}deg)` } : undefined}
-                      />
-                      {!isScanning && (
-                        <>
-                          <button
-                            onClick={() => rotateImage(file)}
-                            className="absolute top-1 left-1 w-6 h-6 bg-gray-800/80 text-white rounded-full
-                              text-xs flex items-center justify-center opacity-0 group-hover:opacity-100
-                              transition-opacity hover:bg-gray-900"
-                            title="旋转 90°（照片方向不对时点这里）"
-                          >
-                            ⟳
-                          </button>
-                          <button
-                            onClick={() => removeFile(i)}
-                            className="absolute top-1 right-1 w-6 h-6 bg-red-500 text-white rounded-full
-                              text-xs flex items-center justify-center opacity-0 group-hover:opacity-100
-                              transition-opacity hover:bg-red-600"
-                            title="移除图片"
-                          >
-                            ✕
-                          </button>
-                        </>
-                      )}
-                      <div className="absolute bottom-0 left-0 right-0 bg-black/50 text-white text-xs px-1 py-0.5 truncate">
-                        {file.name}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
           )}
 
           {/* Subject selector */}
@@ -405,7 +580,9 @@ export default function ScanModal({ open, onClose, onComplete }) {
               </div>
               {scanningStatus.progress && scanningStatus.progress.includes('AI') && (
                 <p className="text-xs text-blue-500 mt-2 ml-8">
-                  首次识别可能需要较长时间，请耐心等待
+                  {isPaired
+                    ? '先看原卷认题目、再看答题卡认作答，比单张扫描慢一些；两轮都完成才会出结果'
+                    : '首次识别可能需要较长时间，请耐心等待'}
                 </p>
               )}
             </div>
@@ -446,7 +623,7 @@ export default function ScanModal({ open, onClose, onComplete }) {
                 识别中...
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5"><CuteIcon name="search" size={16} />开始识别</span>
+              <span className="inline-flex items-center gap-1.5"><CuteIcon name="search" size={16} />{isPaired ? '开始识别（原卷 + 答题卡）' : '开始识别'}</span>
             )}
           </button>
         </div>

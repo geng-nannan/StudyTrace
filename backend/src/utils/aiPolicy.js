@@ -20,6 +20,9 @@ const AI_POLICY = {
   'note-classify':  { maxTokens: 3000, temperature: 0.1, description: '笔记自动分类', thinking: 'disabled' },
   mindmap:          { maxTokens: 6000, temperature: 0.3, description: '思维导图', thinking: 'disabled' },
   'wrong-answer':   { maxTokens: 12000, temperature: 0, description: '错题 OCR + 客观评分', thinking: 'disabled' },
+  // 答题卡 + 原卷：同一路由内两轮识别（先只读原卷出题目，再只读答题卡出作答），
+  // 两轮都是同样的结构化 JSON 输出，故沿用与 wrong-answer 相同的预算与温度
+  'wrong-answer-paired': { maxTokens: 12000, temperature: 0, description: '原卷题目 + 答题卡作答分轮识别', thinking: 'disabled' },
   'verify-answer':  { maxTokens: 2000, temperature: 0.1, description: '手动录入单题核验', thinking: 'disabled' },
   'generate-graph': { maxTokens: 12000, temperature: 0.3, description: '图谱生成', thinking: 'disabled' },
   'generate-exam':  { maxTokens: 12000, temperature: 0.3, description: '试卷生成', thinking: 'disabled' },

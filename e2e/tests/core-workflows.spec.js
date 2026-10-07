@@ -35,6 +35,30 @@ async function hasWrongAnswerInIndexedDb(page, questionText) {
   }), questionText)
 }
 
+async function getWrongAnswerFromIndexedDb(page, questionText) {
+  return page.evaluate(text => new Promise(resolve => {
+    const request = indexedDB.open('StudyTraceDB')
+    request.onerror = () => resolve(null)
+    request.onsuccess = () => {
+      const database = request.result
+      if (!database.objectStoreNames.contains('wrongAnswers')) {
+        database.close()
+        resolve(null)
+        return
+      }
+      const query = database.transaction('wrongAnswers', 'readonly').objectStore('wrongAnswers').getAll()
+      query.onsuccess = () => {
+        database.close()
+        resolve(query.result.find(record => record.questionText === text) || null)
+      }
+      query.onerror = () => {
+        database.close()
+        resolve(null)
+      }
+    }
+  }), questionText)
+}
+
 test.beforeEach(async ({ page }) => mockVaultConfig(page))
 
 test('a new note survives leaving the route before manual save', async ({ page }) => {
@@ -184,7 +208,8 @@ test('an uploaded exam image can be reviewed and saved to the wrong-answer bank'
     // A valid 1x1 PNG keeps the test deterministic and avoids storing a binary fixture.
     buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/FJkAAAAASUVORK5CYII=', 'base64'),
   })
-  await expect(page.getByText('已选择 1/5 张图片')).toBeVisible()
+  // 单张扫描模式下槽位标题被覆盖为「试卷照片」，计数渲染在槽位头部
+  await expect(page.getByTestId('slot-count-试卷照片')).toHaveText('1/5')
   await page.locator('select:visible').last().selectOption('数学')
 
   await page.getByRole('button', { name: '开始识别' }).click()
@@ -199,6 +224,97 @@ test('an uploaded exam image can be reviewed and saved to the wrong-answer bank'
   await expect.poll(() => hasWrongAnswerInIndexedDb(page, questionText)).toBe(true)
   await page.reload()
   await expect(page.getByText(questionText, { exact: true })).toBeVisible()
+})
+
+test('answer-sheet + paper mode keeps the two photo sets apart and stores the question-number mapping', async ({ page }) => {
+  const questionText = `Paired E2E ${randomUUID()}`
+  let postedPayload
+
+  await page.route('**/api/ai/wrong-answer-paired', async route => {
+    postedPayload = route.request().postDataJSON()
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          batchId: 'e2e-paired-batch',
+          mode: 'answer_sheet',
+          totalQuestions: 1,
+          matchedCount: 1,
+          missingAnswerCount: 0,
+          unmatchedNumberCount: 0,
+          unmatchedAnswerCount: 0,
+          gradingFailedCount: 0,
+          sheetFailed: false,
+          originImageCount: 1,
+          sheetImageCount: 1,
+          questions: [{
+            questionType: 'fill',
+            questionNumber: '12',
+            pageNumber: 3,
+            questionText,
+            // 题目来自原卷（第一轮），作答来自答题卡（第二轮）
+            studentAnswer: '3.5',
+            correctAnswer: '3.5',
+            // 配对模式不预判对错：第一轮看不到答题卡，判 false 会凭空造出错题
+            isCorrect: null,
+            score: 0,
+            maxScore: 5,
+            matchStatus: 'matched',
+            matchNote: '题号已对应',
+            explanation: '原卷题目 + 答题卡作答合并。',
+            tags: ['E2E'],
+          }],
+          unmatchedAnswers: [],
+        },
+      }),
+    })
+  })
+
+  await page.goto('/wrong-answers')
+  await page.getByRole('button', { name: '开始扫描' }).click()
+  await page.getByRole('button', { name: '答题卡 + 原卷' }).click()
+
+  const png = {
+    mimeType: 'image/png',
+    // A valid 1x1 PNG keeps the test deterministic and avoids storing a binary fixture.
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/FJkAAAAASUVORK5CYII=', 'base64'),
+  }
+  const fileInputs = page.locator('input[type="file"][accept="image/jpeg,image/png"]')
+  await fileInputs.nth(0).setInputFiles({ name: 'origin.png', ...png })
+  await fileInputs.nth(1).setInputFiles({ name: 'sheet.png', ...png })
+
+  // 两个槽位分别计数：原卷最多 3 张、答题卡最多 2 张
+  await expect(page.getByTestId('slot-count-① 原卷（题目）')).toHaveText('1/3')
+  await expect(page.getByTestId('slot-count-② 答题卡（你的作答）')).toHaveText('1/2')
+  await page.locator('select:visible').last().selectOption('数学')
+
+  await page.getByRole('button', { name: '开始识别（原卷 + 答题卡）' }).click()
+  await expect(page.getByRole('heading', { name: '识别结果确认' })).toBeVisible()
+
+  // 两类照片必须分开上传，绝不能混成一批（混批正是题目/答案混淆的根因）
+  expect(postedPayload.subject).toBe('数学')
+  expect(postedPayload.originImages).toHaveLength(1)
+  expect(postedPayload.sheetImages).toHaveLength(1)
+  expect(postedPayload.images).toBeUndefined()
+
+  // 界面上把「题目↔作答」的对应关系讲清楚
+  await expect(page.getByText(/题目来自原卷、作答来自答题卡/).first()).toBeVisible()
+  await expect(page.getByText(questionText, { exact: true })).toBeVisible()
+  await expect(page.getByText('第12题 · 原卷第3页')).toBeVisible()
+  await expect(page.getByText('❓ 待核对')).toBeVisible()
+  // 待核对不是「做错」：仅加入错误题目必须不可用，避免把未判定的题当错题入库
+  await expect(page.getByRole('button', { name: '仅加入错误题目' })).toBeDisabled()
+
+  await page.getByRole('button', { name: '全部加入错题库' }).click()
+  await expect.poll(() => getWrongAnswerFromIndexedDb(page, questionText).then(r => r?.sourceType)).toBe('answer_sheet')
+
+  const saved = await getWrongAnswerFromIndexedDb(page, questionText)
+  expect(saved.questionNumber).toBe('12')
+  expect(saved.pageNumber).toBe(3)
+  expect(saved.studentAnswer).toBe('3.5')
+  expect(saved.sourceBatchId).toBe('e2e-paired-batch')
 })
 
 test('a downloaded backup restores notes in a fresh browser context', async ({ page, browser }, testInfo) => {

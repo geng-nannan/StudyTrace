@@ -89,6 +89,11 @@ function guardOptionsForPath(reqPath) {
   if (reqPath === '/wrong-answer') {
     return { maxBytes: LIMITS.maxTotalJsonBytesLarge, exemptKeys: ['images'] }
   }
+  // 「答题卡 + 原卷」有 originImages / sheetImages 两个图片数组，
+  // 两个字段都必须跳出 64KB 字段上限，否则合法照片会被守卫拒掉
+  if (reqPath === '/wrong-answer-paired') {
+    return { maxBytes: LIMITS.maxTotalJsonBytesLarge, exemptKeys: ['originImages', 'sheetImages'] }
+  }
   const stringLimits = STRING_LIMITS_BY_PATH[reqPath]
   return stringLimits ? { stringLimits } : {}
 }

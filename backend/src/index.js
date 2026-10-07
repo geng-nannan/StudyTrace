@@ -104,8 +104,11 @@ app.use('/api/ai', requireAuth)
 // 图片本身的张数/单张 4MB/批次 12MB 上限一个都未放宽。
 const jsonDefault = express.json({ limit: '2mb' })
 const jsonLarge = express.json({ limit: '20mb' })
+// 图片型端点：错题单批识别与「答题卡 + 原卷」双来源识别都带 base64 图片，
+// 必须走 20MB parser，否则合法照片会在 body parser 层被笼统拒绝
+const LARGE_BODY_PATHS = new Set(['/api/ai/wrong-answer', '/api/ai/wrong-answer-paired'])
 app.use((req, res, next) => {
-  if (req.method === 'POST' && req.path === '/api/ai/wrong-answer') {
+  if (req.method === 'POST' && LARGE_BODY_PATHS.has(req.path)) {
     return jsonLarge(req, res, next)
   }
   return jsonDefault(req, res, next)
@@ -149,6 +152,7 @@ const { scanPayload, validateImages, guardOptionsForPath, LIMITS } = require('./
 // 因此这里的 req.path 是 '/wrong-answer'（不是 '/ai/wrong-answer'）。
 function aiInputGuard(req, res, next) {
   const isWrongAnswer = req.path === '/wrong-answer'
+  const isWrongAnswerPaired = req.path === '/wrong-answer-paired'
   // 端点级策略集中在 aiLimits.guardOptionsForPath：错题图片放宽总量并豁免 images，
   // /flashcards 给 noteContent 专属字节预算，其余端点沿用全局 64KB / 2MB。
   const check = scanPayload(req.body, guardOptionsForPath(req.path))
@@ -159,6 +163,19 @@ function aiInputGuard(req, res, next) {
     const imageCheck = validateImages(req.body.images)
     if (!imageCheck.ok) {
       return res.status(imageCheck.status).json({ error: imageCheck.message, code: imageCheck.code })
+    }
+  }
+  // 「答题卡 + 原卷」有两批图：逐批校验，错误信息里指明是哪一批
+  if (isWrongAnswerPaired && req.body) {
+    for (const [key, label] of [['originImages', '原卷图片'], ['sheetImages', '答题卡图片']]) {
+      if (!Array.isArray(req.body[key])) continue
+      const imageCheck = validateImages(req.body[key])
+      if (!imageCheck.ok) {
+        return res.status(imageCheck.status).json({
+          error: `${label}：${imageCheck.message}`,
+          code: imageCheck.code,
+        })
+      }
     }
   }
   next()
@@ -196,6 +213,8 @@ app.use('/api/ai/organize-note', heavyLimiter)
 app.use('/api/ai/classify-notes', heavyLimiter)
 app.use('/api/ai/mindmap', heavyLimiter)
 app.use('/api/ai/wrong-answer', heavyLimiter)
+// Express 的 app.use 前缀匹配按路径段边界，'/api/ai/wrong-answer' 匹配不到 '-paired'，必须单独挂
+app.use('/api/ai/wrong-answer-paired', heavyLimiter)
 app.use('/api/ai/generate-exam', heavyLimiter)
 app.use('/api/ai/grade-exam', heavyLimiter)
 app.use('/api', require('./routes/ai.js'))

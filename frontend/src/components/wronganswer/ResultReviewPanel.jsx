@@ -9,6 +9,26 @@ const TYPE_LABELS = {
   essay: '📖 解答题',
 }
 
+/**
+ * 「答题卡 + 原卷」模式下的对应关系展示。
+ * 题号是这模式的唯一锚点：认不出题号时宁可显眼地标出来让人核对，
+ * 也不能默默把某道题的答案贴到另一题上——错题本一旦错位就失去学习价值。
+ */
+const MATCH_LABELS = {
+  matched: { text: '题号已对应', tone: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  missing_answer: { text: '答题卡缺答', tone: 'bg-gray-100 text-gray-600 border-gray-200' },
+  unmatched_number: { text: '题号没认出来', tone: 'bg-amber-50 text-amber-700 border-amber-200' },
+}
+
+/**
+ * 「待核对」判定。
+ * isCorrect 有三态：true（确认做对）、false（确认做错）、null/undefined（还没判定）。
+ * 「答题卡 + 原卷」模式下题目只从原卷读出，作答尚未与原卷绑定比分，
+ * 因此整批都是待核对。把待核对当成做错，会凭空往错题本里塞一堆没错的题。
+ */
+const isPendingVerdict = (q) => q.isCorrect == null
+
+
 export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFields }) {
   const toast = useToast()
   const addWrongAnswer = useStore(s => s.addWrongAnswer)
@@ -16,7 +36,7 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
   const [questions, setQuestions] = useState(() =>
     (scanResult?.questions || []).map(q => ({
       ...q,
-      _selected: !q.isCorrect, // 默认选中错误题目
+      _selected: !q.isCorrect, // 默认选中错误题目（待核对的也先选中，让人过一遍）
       _editing: false,
     }))
   )
@@ -44,7 +64,8 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
   }, [])
 
   const selectWrongOnly = useCallback(() => {
-    setQuestions(prev => prev.map(q => ({ ...q, _selected: !q.isCorrect })))
+    // 只选「已确认做错」的：待核对（isCorrect === null）不含在内
+    setQuestions(prev => prev.map(q => ({ ...q, _selected: q.isCorrect === false })))
   }, [])
 
   const handleSave = useCallback((mode) => {
@@ -52,7 +73,7 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
     const selected = questions.filter(q => q._selected)
     const toSave = mode === 'all'
       ? selected
-      : selected.filter(q => !q.isCorrect)
+      : selected.filter(q => q.isCorrect === false)
 
     if (toSave.length === 0) {
       toast.info('没有需要保存的题目')
@@ -70,6 +91,9 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
           studentAnswer: q.studentAnswer,
           correctionText: q.correctionText || '',
           correctAnswer: q.correctAnswer,
+          // 配对模式这里恒为 null（AI 只看得到题目，没有判分）；
+          // addWrongAnswer 内部 `?? false` 兜底，语义是「用户勾选确认、要进错题本复习」，
+          // 不代表 AI 判定这道题做错了
           isCorrect: q.isCorrect,
           score: q.score,
           maxScore: q.maxScore,
@@ -80,6 +104,12 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
           confidence: q.confidence ?? 1.0,
           sourceBatchId: scanResult.batchId || '',
           reviewed: q.reviewed ?? true,
+          // 答题卡 + 原卷模式：把题号与来源页码一起落库，日后回看能对回纸质试卷
+          ...(isPairedScan ? {
+            questionNumber: q.questionNumber || null,
+            pageNumber: q.pageNumber || null,
+            sourceType: 'answer_sheet',
+          } : {}),
           // 手动录入等来源的特有字段（sourceName / errorType / knowledgePointIds / sourceType）
           ...(extraFields || {}),
         })
@@ -102,6 +132,13 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
   const partialCount = questions.filter(q => q.verdict === 'partial').length
   const weakCount = questions.length - fullCount - partialCount
 
+  // 答题卡 + 原卷模式：题目来自原卷、作答来自答题卡，按题号对应
+  const isPairedScan = scanResult.mode === 'answer_sheet'
+  const matchedCount = questions.filter(q => q.matchStatus === 'matched').length
+  const missingAnswerCount = questions.filter(q => q.matchStatus === 'missing_answer').length
+  const unmatchedNumberCount = questions.filter(q => q.matchStatus === 'unmatched_number').length
+  const unmatchedAnswers = Array.isArray(scanResult.unmatchedAnswers) ? scanResult.unmatchedAnswers : []
+
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={onClose}>
       <div
@@ -114,11 +151,25 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
             <h2 className="text-lg font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="clipboard" size={19} />识别结果确认</h2>
             <p className="text-sm text-gray-500 mt-0.5">
               共 {totalQuestions} 题，
-              <span className="text-green-600 font-medium">答对 {fullCount}</span>
-              {partialCount > 0 && (
-                <>，<span className="text-amber-600 font-medium">部分掌握 {partialCount}</span></>
+              {isPairedScan ? (
+                <>
+                  <span className="text-emerald-600 font-medium">题号对应上 {matchedCount}</span>
+                  {unmatchedNumberCount > 0 && (
+                    <>，<span className="text-amber-600 font-medium">题号没认出来 {unmatchedNumberCount}</span></>
+                  )}
+                  {missingAnswerCount > 0 && (
+                    <>，<span className="text-gray-500 font-medium">答题卡缺答 {missingAnswerCount}</span></>
+                  )}
+                </>
+              ) : (
+                <>
+                  <span className="text-green-600 font-medium">答对 {fullCount}</span>
+                  {partialCount > 0 && (
+                    <>，<span className="text-amber-600 font-medium">部分掌握 {partialCount}</span></>
+                  )}
+                  ，<span className="text-red-500 font-medium">未答到 {weakCount}</span>
+                </>
               )}
-              ，<span className="text-red-500 font-medium">未答到 {weakCount}</span>
             </p>
           </div>
           <button
@@ -128,6 +179,22 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
             ✕
           </button>
         </div>
+
+        {/* 答题卡 + 原卷：先讲清「哪来的题目、哪来的答案、对上了几道」 */}
+        {isPairedScan && (
+          <div className="px-6 py-2.5 bg-sky-50 border-b border-sky-100 text-xs text-sky-900 leading-relaxed">
+            <p>
+              <b>题目来自原卷、作答来自答题卡</b>，两边按<b>题号</b>对应：
+              对应上 <b>{matchedCount}</b> 题
+              {unmatchedNumberCount > 0 && <>，题号没认出来 <b className="text-amber-700">{unmatchedNumberCount}</b> 题</>}
+              {missingAnswerCount > 0 && <>，答题卡上没找到作答 <b>{missingAnswerCount}</b> 题</>}。
+              {unmatchedAnswers.length > 0 && <>另有 <b className="text-amber-700">{unmatchedAnswers.length}</b> 条作答没找到对应的题目（见下方）。</>}
+            </p>
+            <p className="mt-0.5">
+              请对照每题左上角的徽章核对：只要有一题错位，点 <b>✎ 编辑</b> 把「学生答案」改到正确的题上再保存。
+            </p>
+          </div>
+        )}
 
         {/* 手写识别偏差提示：实测逐字准确率约 95%，偏差集中在同义替换与漏字 */}
         <div className="px-6 py-2 bg-amber-50 border-b border-amber-100 text-xs text-amber-800 leading-relaxed">
@@ -142,9 +209,11 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
               key={idx}
               className={`border rounded-xl p-4 transition-all ${
                 q._selected
-                  ? q.isCorrect
+                  ? q.isCorrect === true
                     ? 'border-green-300 bg-green-50/30'
-                    : 'border-red-300 bg-red-50/30'
+                    : q.isCorrect === false
+                      ? 'border-red-300 bg-red-50/30'
+                      : 'border-sky-300 bg-sky-50/30'
                   : 'border-gray-200 bg-white'
               }`}
             >
@@ -161,8 +230,17 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
                     />
                   </label>
 
-                  {/* Status badge：解答题显示客观得分，其余题型显示对错 */}
-                  {q.questionType === 'essay' && q.maxScore ? (
+                  {/* Status badge：待核对 > 解答题客观得分 > 对错 */}
+                  {isPendingVerdict(q) ? (
+                    <span
+                      className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-700 flex-shrink-0"
+                      title={isPairedScan
+                        ? '题目来自原卷、作答来自答题卡，两边已按题号对应；对错请在复核时确认'
+                        : 'AI 未给出判定，请人工确认'}
+                    >
+                      ❓ 待核对
+                    </span>
+                  ) : q.questionType === 'essay' && q.maxScore ? (
                     (q.gradingFailed || q.score == null) ? (
                       <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-500 border border-gray-200 flex-shrink-0"
                         title="AI 本次未给出评分，可手动判定">
@@ -189,6 +267,23 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
                   <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 flex-shrink-0">
                     {TYPE_LABELS[q.questionType] || `第${q.index || idx + 1}题`}
                   </span>
+
+                  {/* 题号与对应状态：错位会让整本错题本失去价值，必须每题可见 */}
+                  {q.matchStatus && q.matchStatus !== 'matched' && (
+                    <span
+                      className={`text-xs font-medium px-2 py-0.5 rounded-full border flex-shrink-0 ${
+                        (MATCH_LABELS[q.matchStatus] || MATCH_LABELS.missing_answer).tone
+                      }`}
+                      title={q.matchNote || ''}
+                    >
+                      {(MATCH_LABELS[q.matchStatus] || MATCH_LABELS.missing_answer).text}
+                    </span>
+                  )}
+                  {q.questionNumber && (
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 flex-shrink-0">
+                      第{q.questionNumber}题{q.pageNumber ? ` · 原卷第${q.pageNumber}页` : ''}
+                    </span>
+                  )}
 
                   {/* Low confidence warning */}
                   {(q.confidence ?? 1) < 0.6 && (
@@ -260,7 +355,7 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
                         placeholder="学生答案"
                       />
                     ) : (
-                      <p className={`font-medium ${q.isCorrect ? 'text-green-600' : 'text-red-600'}`}>
+                      <p className={`font-medium ${q.isCorrect === true ? 'text-green-600' : q.isCorrect === false ? 'text-red-600' : 'text-sky-700'}`}>
                         {q.studentAnswer || '(未识别)'}
                       </p>
                     )}
@@ -399,6 +494,34 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
           )}
         </div>
 
+        {/* 答题卡上认出来、却在原卷里找不到题号的作答：绝不静默丢弃 */}
+        {isPairedScan && unmatchedAnswers.length > 0 && (
+          <div className="px-6 py-3 bg-amber-50 border-t border-amber-200">
+            <div className="flex items-start gap-2">
+              <span className="text-lg leading-none">⚠️</span>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-amber-900">
+                  答题卡上有 {unmatchedAnswers.length} 条作答没找到对应的题目
+                </p>
+                <p className="text-xs text-amber-700 mt-1">
+                  多半是原卷没拍全（这一题不在你上传的那几页里）或题号没拍清楚。
+                  这些作答不会入库，请核对后决定是否补拍原卷重扫。
+                </p>
+                <ul className="mt-2 space-y-1">
+                  {unmatchedAnswers.map((a, i) => (
+                    <li key={`${a.questionNumber || 'unknown'}-${i}`} className="text-xs text-amber-900 bg-white/70 rounded-lg px-2.5 py-1.5">
+                      <b>答题卡{a.questionNumber ? `第 ${a.questionNumber} 题` : '（题号未识别）'}</b>
+                      {a.pageNumber ? ` · 第${a.pageNumber}张` : ''}：
+                      <span className="text-amber-800">{a.studentAnswer || '（作答为空）'}</span>
+                      {a.reason && <span className="text-amber-600"> —— {a.reason}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Footer actions */}
         <div className="px-6 py-4 border-t border-gray-100 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -412,7 +535,7 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
               onClick={selectWrongOnly}
               className="text-xs text-gray-500 hover:text-gray-700 underline"
             >
-              仅选错误 ({questions.filter(q => !q.isCorrect).length})
+              仅选错误 ({questions.filter(q => q.isCorrect === false).length})
             </button>
             <span className="text-sm text-gray-400">
               已选 {selectedCount} 题
@@ -427,7 +550,7 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
             </button>
             <button
               onClick={() => handleSave('wrong')}
-              disabled={questions.filter(q => !q.isCorrect && q._selected).length === 0}
+              disabled={questions.filter(q => q.isCorrect === false && q._selected).length === 0}
               className="px-5 py-2 text-sm font-medium rounded-xl transition-all
                 bg-orange-500 text-white hover:bg-orange-600 shadow-sm
                 disabled:opacity-50 disabled:cursor-not-allowed"

@@ -1680,6 +1680,454 @@ router.post('/ai/wrong-answer', async (req, res) => {
 
 // ==================== 手动录入单题核验（文本，无图片） ====================
 // 与拍照识别对齐：判对错 + 生成解析 + 知识点标签 + 核验学生填写的「正确答案」本身
+// ==================== 答题卡 + 原卷：分轮识别后按题号对应 ====================
+/**
+ * 为什么单独开一条路由，而不是让模型同时看两类图片：
+ * 把原卷与答题卡混在一批图里，模型会分不清「哪段是印在题目上的文字、哪段是学生写上去的」
+ * ——题干里混进学生的错答、或把印刷体答案当成学生作答，是这类识别最典型的错法。
+ * 因此这里物理隔离：第一轮只喂原卷（出题目与参考答案），第二轮只喂答题卡（出学生作答），
+ * 再由服务端按题号把两边锚定在一起。
+ */
+const PAIRED_FIELD_SPEC = `
+## 输出格式（严格 JSON，不要 markdown 代码块，不要任何解释文字）
+{
+  "questions": [
+    {
+      "index": 1,
+      "questionNumber": "1",
+      "pageNumber": 1,
+      "questionType": "choice",
+      "questionText": "题干完整文字（选择题必须包含全部选项）",
+      "options": ["A. xxx", "B. xxx", "C. xxx", "D. xxx"],
+      "correctAnswer": "正确答案",
+      "maxScore": 2,
+      "scorePoints": [],
+      "explanation": "解析（≤150字）",
+      "tags": ["标签1", "标签2"],
+      "confidence": 0.9
+    }
+  ]
+}
+字段规则：
+- questionNumber: **试卷上印着的题号**，统一转成阿拉伯数字字符串（"12"、"二" → "12"）；这是与原卷/答题卡对应的唯一锚点，看不清就填 null
+- pageNumber: 该题出现在你所看到的第几张原卷图片（从 1 开始）
+- questionType: choice / fill / essay
+- 选择题必须输出完整选项文本，填空题要在题干中体现留白位置
+- correctAnswer: 选择题填字母；填空题填答案文字；解答题简述答案要点
+- maxScore: 能从题干读出满分（如「（8分）」）就填；读不出选择题/填空题填 2、解答题填 4
+- scorePoints: 只给解答题，拆成得分点 [{point, weight}]；选择填空一律返回空数组 []
+- 无法识别任何题目时返回 {"questions": []}`
+
+const PAIRED_SHEET_PROMPT = `你是一个初中试卷批改助手。用户会提供**答题卡**（或答题纸）的图片，请逐条识别上面学生手写的作答并输出。
+
+## 核心规则
+
+### 1. 只读作答，不读题目
+- 这一轮**只看答题卡上的手写内容**：学生填涂/书写的答案、解答题的手写过程与结论
+- 不要输出题目原文、不要输出参考答案、不要评价对错——这些由另一轮从原卷获取
+- **尽力辨认是首要目标**：笔迹偏淡、字迹潦草、有涂改或噪点时，仍应尽力读出学生实际写下的内容
+
+### 2. 题号是唯一锚点
+- 每条作答必须给出它对应的**题号**：答题卡上印着的题号、或学生自己写的题号
+- 统一转成阿拉伯数字字符串（"12"、"十二" → "12"）；填空题同一大题多个空可写成 "12(1)"
+- 答题卡印制题号看不清、又无法从上下文推断时，questionNumber 填 null，并如实说明
+
+### 3. 订正与原始作答必须分开（重要）
+答题卡上常有两种笔迹：
+- **红笔**写的 = 订正 → 填 correctionText，**不算学生的作答、不参与判分**
+- **黑笔/蓝笔**写的 = 学生的原始作答 → 填 studentAnswer
+- 判对错一律只看原始作答；若一题只有红笔字迹（没有黑色原始作答），则把红笔内容视为原始作答填进 studentAnswer
+- 没有订正内容时 correctionText 填空串
+
+### 4. 逐字转录
+- 按学生**实际写下的**字句记录，保留其原有的语病、口语化表达、重复与断句
+- **严禁**用自己的话重写、润色、概括，更不能根据上下文补充学生没有写的内容
+- 个别字词确实无法辨认：可辨认的部分照实转录，无法辨认处用「□」占位，并在 note 中说明
+
+## 输出格式（严格 JSON，不要 markdown 代码块，不要任何解释文字）
+{
+  "answers": [
+    {
+      "questionNumber": "1",
+      "pageNumber": 1,
+      "studentAnswer": "学生实际写下的内容（逐字转录）",
+      "correctionText": "红笔订正内容；没有就填空串",
+      "note": "无法辨认处或存疑之处的说明；没有就填空串",
+      "confidence": 0.9
+    }
+  ]
+}
+字段规则：
+- questionNumber: **答题卡上的题号**，统一转成阿拉伯数字字符串（"12"、"十二" → "12"；多空可写 "12(1)"）；看不清又无法推断时填 null
+- pageNumber: 该作答出现在你看到的第几张答题卡图片（从 1 开始）
+- studentAnswer: 学生手写的作答原文；这题没有作答就**不要输出这一条**
+- 按题号升序输出所有识别到的作答；一条也认不出时返回 {"answers": []}`
+
+const PAIRED_ORIGIN_PROMPT = `你是一个初中试卷批改助手。用户会提供**原卷**（印着题目的试卷）的图片，请逐题识别并输出。
+
+## 核心规则
+
+### 1. 这一轮只处理「题目本身」
+- 只转录**印刷在试卷上的题目内容**与**参考答案**
+- **不要输出学生的作答**：原卷上也可能有学生的笔迹，但学生的答案由另一轮从答题卡获取，这里一律不输出 studentAnswer
+- 图形、图表、材料图（几何图、坐标图、地图、示意图、表格）都是题目的一部分：识别题干时必须读懂其中的数值、图例与文字
+
+### 2. 题号必须准确
+- 输出每道题**印在试卷上的题号**（题干最前面那个数字/编号）
+- 统一转成阿拉伯数字字符串：印的是「二、」也归到它的实际题号；小题如「12(1)」可写成 "12(1)"
+- 题号看不清或被裁掉时填 null——**不要猜**：猜错的题号会把另一道题的答案配到这道题上
+
+### 3. 逐字转录题干
+- 题干、选项必须按试卷原文逐字转录，不要改写、不要简化、不要漏掉限定条件
+- 选择题必须输出全部选项（A/B/C/D）的完整文本
+- 填空题用下划线或括号体现留白位置
+
+### 4. 参考答案与满分
+- correctAnswer 填这道题的正确答案：选择题填字母；填空题填答案文字；解答题简述答案要点
+- 解答题的 maxScore 优先取题干括注的满分（如「（8分）」）；读不出时选择题/填空题填 2、解答题填 4
+- 解答题的 scorePoints 拆成得分点 [{point, weight}]（weight 之和 = maxScore）；选择填空返回空数组 []
+
+### 5. 标签与解析
+- tags：2-5 个，使用通用教材术语（如「一元二次方程」「文言实词」），每个 ≤8 字
+- explanation：≤150 字，说明这道题考查什么、正确解法是什么
+
+${PAIRED_FIELD_SPEC}
+
+无法在这个试卷里识别出任何题目时返回 {"questions": []}`
+
+/**
+ * 题号规范化：全角转半角、去掉「第/题/、/．」与空白。
+ * 注意**不剥掉括号及其内容**——"12(1)" 的第 (1) 问必须还能认出主号是 12，
+ * 否则原卷的 "12" 永远匹配不上答题卡的 "12(1)"，填空多空题会整片变成「答题卡缺答」。
+ */
+const normQuestionNumber = (value) => String(value == null ? '' : value)
+  .trim()
+  .replace(/[\uff01-\uff5e]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+  .replace(/第|题|、|．|\s/gi, '')
+
+/** 主号 = 第一段连续数字（"12(1)"→"12"、"3"→"3"、"3-2"→"3"），多位数不会被切碎 */
+const mainQuestionNumber = (value) => {
+  const matched = normQuestionNumber(value).match(/\d+/)
+  return matched ? matched[0] : ''
+}
+
+/** 完整号 = 去掉括号字符后的整串，用于判定「是不是同一种题号写法」 */
+const fullQuestionNumber = (value) => normQuestionNumber(value).replace(/[\uff08()\uff09]/g, '')
+
+/**
+ * 答题卡作答 ↔ 原卷题目 的题号对应。
+ * 对应不上时宁可显眼地报出来，也不要把某道题的答案悄悄贴到另一题上——
+ * 错位一条，整本错题本的学习价值就没了。
+ * used 按**作答对象**记账（不是题号字符串）：同一题号可能有多条作答，用字符串记账会把多出来的那条静默丢掉。
+ */
+function matchAnswerToQuestion(question, answers, used, otherExactNumbers = new Set()) {
+  const qRaw = normQuestionNumber(question.questionNumber)
+  let answer = null
+  if (qRaw) {
+    const qMain = mainQuestionNumber(question.questionNumber)
+    const qFull = fullQuestionNumber(question.questionNumber)
+    // ① 同一种题号写法（主号与完整号都相等）："12" ↔ "12"、"12(1)" ↔ "12(1)"
+    //    主号也要相等，"12" 才不会被答题卡的 "1(2)" 冒充
+    answer = answers.find(a => !used.has(a)
+      && mainQuestionNumber(a.questionNumber) === qMain
+      && fullQuestionNumber(a.questionNumber) === qFull)
+    // ② 同一大题的前后半段（原卷 "12" ↔ 答题卡 "12(1)"，或原卷 "3(2)" ↔ 答题卡 "3"）
+    //    兜底不许去抢「原卷里另一道题的精确题号」已经点名的作答：同一张卷子同时印了
+    //    "3" 与 "3(2)" 时，"3(2)" 不能把题号是 "3" 的作答抢走，否则第 3 题反被判成缺答。
+    if (!answer && qMain) {
+      answer = answers.find(a => !used.has(a)
+        && mainQuestionNumber(a.questionNumber) === qMain
+        && !otherExactNumbers.has(normQuestionNumber(a.questionNumber)))
+    }
+  }
+  if (answer) {
+    used.add(answer)
+    return { answer, matchStatus: 'matched', matchNote: '' }
+  }
+  if (!qRaw) {
+    return {
+      answer: null,
+      matchStatus: 'unmatched_number',
+      matchNote: '这道题的题号没认出来，无法确定答题卡上是哪一条作答',
+    }
+  }
+  return {
+    answer: null,
+    matchStatus: 'missing_answer',
+    matchNote: '答题卡上没找到这个题号的作答',
+  }
+}
+
+router.post('/ai/wrong-answer-paired', async (req, res) => {
+  const check = readFields(req.body, {
+    originImages: { type: 'array', label: '原卷图片', required: true, minLength: 1, missingMessage: '请至少上传一张原卷图片' },
+    sheetImages: { type: 'array', label: '答题卡图片', required: true, minLength: 1, missingMessage: '请至少上传一张答题卡图片' },
+    subject: { type: 'string', label: '科目', required: true, missingMessage: '请选择科目' },
+  })
+  if (!check.ok) return sendFieldError(res, check)
+  const { originImages, sheetImages, subject } = check.values
+  const signal = requestSignal(req, res)
+
+  const originCheck = validateImages(originImages)
+  if (!originCheck.ok) {
+    return res.status(originCheck.status).json({ error: `原卷图片：${originCheck.message}`, code: originCheck.code })
+  }
+  const sheetCheck = validateImages(sheetImages)
+  if (!sheetCheck.ok) {
+    return res.status(sheetCheck.status).json({ error: `答题卡图片：${sheetCheck.message}`, code: sheetCheck.code })
+  }
+  // 两批图各自合法，但上游一轮只看一批；张数上限按「合计」约束，
+  // 避免用户上传 5 张原卷 + 5 张答题卡把单次请求拖到必然超时
+  if (originImages.length + sheetImages.length > LIMITS.images.maxCount) {
+    return res.status(400).json({
+      error: `原卷与答题卡合计最多 ${LIMITS.images.maxCount} 张（当前 ${originImages.length + sheetImages.length} 张）`,
+      code: 'TOO_MANY_IMAGES',
+    })
+  }
+
+  try {
+    const batchId = 'paired_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+
+    // ── 第一轮：只喂原卷，拿题目与参考答案 ──────────────────────────
+    const originMessages = [
+      { role: 'system', content: PAIRED_ORIGIN_PROMPT },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: `请识别以下原卷图片中的全部题目（含题号）。科目：${subject.trim()}。注意：只需要题目本身与参考答案，不要输出任何学生作答。` },
+          ...originImages.map(base64 => ({ type: 'image_url', image_url: { url: base64 } })),
+        ],
+      },
+    ]
+
+    console.log(`[/ai/wrong-answer-paired] 第一轮：原卷 ${originImages.length} 张`)
+    const originContent = await callDeepSeekWithDedupe(originMessages, {
+      ...normalizeRequestOptions('wrong-answer-paired'),
+      signal,
+    })
+
+    const originParsed = extractJSON(originContent)
+    if (!originParsed || !Array.isArray(originParsed.questions)) {
+      console.error('[/ai/wrong-answer-paired] 原卷轮输出无法解析')
+      return res.status(502).json({
+        error: 'AI 返回格式异常，请重试',
+        code: 'AI_OUTPUT_INVALID',
+      })
+    }
+    if (originParsed.questions.length === 0) {
+      return res.status(502).json({
+        error: '原卷上没有识别到题目。请确认「原卷」放的是印有题目的试卷照片，题目拍全、题号拍清楚后重试',
+        code: 'ORIGIN_NO_QUESTIONS',
+      })
+    }
+
+    const questions = originParsed.questions.map((q, idx) => {
+      const questionType = q.questionType || 'choice'
+      const normalized = normalizeGrading({ ...q, questionType })
+      const { isCorrect: _ignoreVerdict, score: _ignoreScore, ...grading } = normalized
+      const rawNumber = q.questionNumber == null ? '' : String(q.questionNumber).trim()
+      return {
+        index: q.index || idx + 1,
+        questionNumber: rawNumber || null,
+        pageNumber: Number.isFinite(Number(q.pageNumber)) ? Number(q.pageNumber) : null,
+        questionType,
+        questionText: q.questionText || '',
+        options: Array.isArray(q.options) ? q.options : [],
+        studentAnswer: '',
+        correctionText: '',
+        answerPageNumber: null,
+        correctAnswer: q.correctAnswer || '',
+        // 这一轮只看得到题目、看不到答题卡，作答还没配上来，**不可能判定对错**。
+        // 这里必须给 null（待核对），而不是 false——false 会让前端把它当成
+        // 「学生做错了」直接选中入库，凭空造出错题。
+        isCorrect: null,
+        score: 0,
+        ...grading,
+        // 满分、得分率、得分点、评分口径仍然照常归一化，供前端复核时参考
+        explanation: q.explanation || '',
+        tags: Array.isArray(q.tags) ? q.tags.slice(0, 5) : [],
+        confidence: typeof q.confidence === 'number' ? q.confidence : 0.5,
+        reviewed: true,
+        _source: 'original',
+      }
+    })
+
+    // ── 第二轮：只喂答题卡，拿学生作答 ──────────────────────────────
+    const sheetMessages = [
+      { role: 'system', content: PAIRED_SHEET_PROMPT },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: `请识别以下答题卡图片上的全部手写作答及对应题号。科目：${subject.trim()}。注意：只输出学生的作答，不要输出题目原文或参考答案。` },
+          ...sheetImages.map(base64 => ({ type: 'image_url', image_url: { url: base64 } })),
+        ],
+      },
+    ]
+
+    console.log(`[/ai/wrong-answer-paired] 第二轮：答题卡 ${sheetImages.length} 张`)
+    let sheetAnswers = []
+    let sheetFailed = false
+    try {
+      const sheetContent = await callDeepSeekWithDedupe(sheetMessages, {
+        ...normalizeRequestOptions('wrong-answer-paired'),
+        signal,
+      })
+      const sheetParsed = extractJSON(sheetContent)
+      if (sheetParsed && Array.isArray(sheetParsed.answers)) {
+        sheetAnswers = sheetParsed.answers.map(a => ({
+          questionNumber: a.questionNumber == null ? '' : String(a.questionNumber).trim(),
+          studentAnswer: typeof a.studentAnswer === 'string' ? a.studentAnswer : '',
+          correctionText: typeof a.correctionText === 'string' ? a.correctionText.trim() : '',
+          pageNumber: Number.isFinite(Number(a.pageNumber)) ? Number(a.pageNumber) : null,
+          confidence: typeof a.confidence === 'number' ? a.confidence : 0.5,
+          note: typeof a.note === 'string' ? a.note : '',
+        }))
+      } else {
+        sheetFailed = true
+        console.warn('[/ai/wrong-answer-paired] 答题卡轮输出无法解析')
+      }
+    } catch (sheetErr) {
+      // 作答轮失败不该丢掉整轮题目：题目仍可入库，只是全部标成「答题卡缺答」等人补
+      if (signal.aborted) throw sheetErr
+      sheetFailed = true
+      console.warn('[/ai/wrong-answer-paired] 答题卡轮失败：', safeErrorSummary(sheetErr))
+    }
+
+    // ── 对应：以题号为锚，把作答贴到题目上 ──────────────────────────
+    const used = new Set()
+    const unmatchedAnswers = []
+    // 原卷里所有精确题号（规范化后）：主号兜底时用来避开「别的题已经点名的作答」
+    const exactQuestionNumbers = new Set(
+      questions.map(q => normQuestionNumber(q.questionNumber)).filter(Boolean)
+    )
+    for (const question of questions) {
+      const otherExactNumbers = new Set(exactQuestionNumbers)
+      otherExactNumbers.delete(normQuestionNumber(question.questionNumber))
+      const { answer, matchStatus, matchNote } = matchAnswerToQuestion(question, sheetAnswers, used, otherExactNumbers)
+      if (answer) {
+        question.studentAnswer = answer.studentAnswer
+        question.correctionText = answer.correctionText
+        question.answerPageNumber = answer.pageNumber
+      }
+      question.matchStatus = sheetFailed ? 'missing_answer' : matchStatus
+      question.matchNote = sheetFailed
+        ? '答题卡识别失败，请手动补填这道题的作答'
+        : matchNote
+    }
+    const originMainNumbers = new Set(
+      questions.map(q => mainQuestionNumber(q.questionNumber)).filter(Boolean)
+    )
+    for (const answer of sheetAnswers) {
+      // 凡是没被任何题目消费掉的作答都要露面，绝不静默丢弃
+      if (used.has(answer) || !answer.studentAnswer) continue
+      let reason = '这张作答旁看不清题号，无法确定是第几题'
+      if (answer.questionNumber) {
+        reason = originMainNumbers.has(mainQuestionNumber(answer.questionNumber))
+          ? '答题卡上同一题号有多条作答，已优先对应最前面的一条'
+          : '原卷里没有这个题号（原卷可能没拍全）'
+      }
+      unmatchedAnswers.push({
+        questionNumber: answer.questionNumber || null,
+        studentAnswer: answer.studentAnswer,
+        correctionText: answer.correctionText,
+        pageNumber: answer.pageNumber,
+        reason,
+      })
+    }
+
+    // 解答题评分缺失时重试一次（与单批识别同一策略）
+    const failedGrading = questions.filter(q => q.gradingFailed).length
+    if (failedGrading > 0 && !signal.aborted) {
+      console.warn(`[/ai/wrong-answer-paired] ${failedGrading} 道解答题未给出评分，重试一次…`)
+      try {
+        const retryContent = await callDeepSeek(originMessages, {
+          ...normalizeRequestOptions('wrong-answer-paired'),
+          signal,
+        })
+        const retryParsed = extractJSON(retryContent)
+        if (retryParsed && Array.isArray(retryParsed.questions)) {
+          const retryFailed = retryParsed.questions.filter((q) => {
+            const { gradingFailed: failed } = normalizeGrading({ ...q, questionType: q.questionType || 'essay' })
+            return failed
+          }).length
+          if (retryFailed < failedGrading) {
+            console.log(`[/ai/wrong-answer-paired] 评分重试成功：缺失由 ${failedGrading} 降至 ${retryFailed}`)
+            const retryByNumber = new Map()
+            for (const q of retryParsed.questions) {
+              const key = q.questionNumber == null ? '' : String(q.questionNumber).trim()
+              if (key) retryByNumber.set(key, q)
+            }
+            for (const question of questions) {
+              if (!question.gradingFailed || !question.questionNumber) continue
+              const retry = retryByNumber.get(question.questionNumber)
+              if (!retry) continue
+              const normalized = normalizeGrading({ ...retry, questionType: question.questionType })
+              if (!normalized.gradingFailed) {
+                Object.assign(question, {
+                  isCorrect: normalized.isCorrect,
+                  score: normalized.score,
+                  maxScore: normalized.maxScore,
+                  scoreRate: normalized.scoreRate,
+                  verdict: normalized.verdict,
+                  scorePoints: normalized.scorePoints,
+                  gradingFailed: normalized.gradingFailed,
+                })
+              }
+            }
+          } else {
+            console.warn('[/ai/wrong-answer-paired] 评分重试未改善，保留首次结果')
+          }
+        }
+      } catch (retryErr) {
+        console.warn('[/ai/wrong-answer-paired] 评分重试失败，保留首次结果：', safeErrorSummary(retryErr))
+      }
+    }
+
+    // 判分说明：v1 只保证「题目 ↔ 作答」的对应关系，把学生的答案与判分绑定
+    // （选择填空字符匹配、解答题采点给分）留到后续增量；在那之前所有题目一律
+    // isCorrect = null（待核对），绝不把还没评分的题记成 0 分或「已做对」。
+
+    const matchedCount = questions.filter(q => q.matchStatus === 'matched').length
+    const missingAnswerCount = questions.filter(q => q.matchStatus === 'missing_answer').length
+    const unmatchedNumberCount = questions.filter(q => q.matchStatus === 'unmatched_number').length
+    const gradingFailedCount = questions.filter(q => q.gradingFailed).length
+
+    console.log(
+      `[/ai/wrong-answer-paired] 完成：题目 ${questions.length} 道，对应上 ${matchedCount}，` +
+      `缺答 ${missingAnswerCount}，题号未识别 ${unmatchedNumberCount}，` +
+      `未对应作答 ${unmatchedAnswers.length}${sheetFailed ? '（答题卡轮失败）' : ''}`
+    )
+
+    res.json({
+      success: true,
+      data: {
+        batchId,
+        mode: 'answer_sheet',
+        totalQuestions: questions.length,
+        matchedCount,
+        missingAnswerCount,
+        unmatchedNumberCount,
+        unmatchedAnswerCount: unmatchedAnswers.length,
+        gradingFailedCount,
+        sheetFailed,
+        originImageCount: originImages.length,
+        sheetImageCount: sheetImages.length,
+        questions,
+        unmatchedAnswers,
+      },
+    })
+  } catch (err) {
+    console.error('[/ai/wrong-answer-paired] 请求失败:', safeErrorSummary(err))
+    if (sendBusyIfNeeded(res, err)) return
+    if (err.message?.includes('timeout') || err.message?.includes('超时')) {
+      return res.status(504).json({
+        error: 'AI 识别超时。请减少图片数量后重试（原卷与答题卡合计建议不超过 5 张）',
+      })
+    }
+    res.status(500).json({ error: clientSafeMessage(err, '答题卡识别失败，请稍后重试') })
+  }
+})
+
 router.post('/ai/verify-answer', async (req, res) => {
   // 参数校验：字段类型先过关，再组装提示词（ST-AUD-006：
   // 畸形字段在这里立即 400，不得逃逸成 unhandledRejection）
