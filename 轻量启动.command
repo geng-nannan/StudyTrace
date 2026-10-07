@@ -4,7 +4,9 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# pwd -P：下面的归属校验要跟 lsof 报出的进程工作目录（内核物理路径）比对，
+# 带符号链接的目录下逻辑路径会比对不上，导致自己的服务反而停不掉（ST-AUD-016）
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 PROJECT_DIR="$SCRIPT_DIR"
 LOG_DIR="$PROJECT_DIR/logs"
 PID_FILE="$LOG_DIR/studytrace.pid"

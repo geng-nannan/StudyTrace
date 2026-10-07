@@ -23,15 +23,22 @@ if not exist "%ROOT%backend\.env" (
     exit /b 1
 )
 
-echo [1/3] Cleaning old processes...
-for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":3001.*LISTENING" 2^>nul') do (
-    echo     Killing old process PID: %%a
-    taskkill /F /PID %%a >nul 2>&1
+echo [1/3] Checking port availability...
+:: ST-AUD-016: never end processes by port - report and exit instead.
+:: The trailing space anchors the full port number (so ":30010" is not matched).
+for %%P in (3001 3000) do (
+    set "PORT_PID="
+    for /f "tokens=5" %%a in ('netstat -ano ^| findstr /r /c:"LISTENING" ^| findstr /r /c:":%%P "') do set "PORT_PID=%%a"
+    if defined PORT_PID (
+        echo     [ERROR] Port %%P is already in use ^(PID: !PORT_PID!^) - StudyTrace was not started.
+        echo             This script will not end that process ^(ST-AUD-016^).
+        echo             If it is a leftover StudyTrace service, close the windows titled
+        echo             StudyTrace-Backend / StudyTrace-Frontend and run this script again.
+        echo.
+        pause
+        exit /b 1
+    )
 )
-for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":3000.*LISTENING" 2^>nul') do (
-    taskkill /F /PID %%a >nul 2>&1
-)
-timeout /t 1 /nobreak >nul
 
 :: Backend
 echo [2/3] Starting backend AI service (port 3001)...

@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>StudyTrace 产品十维度评分 · 2026-09-26</title>
+<script>document.documentElement.className += " js";</script>
+<style>
+:root{
+  --ink:#07070d; --ink-2:#0a0a13; --ink-3:#0d0d18;
+  --surface:rgba(255,255,255,.045);
+  --border:rgba(255,255,255,.09); --border-hi:rgba(255,255,255,.18);
+  --text:#f3f4f8; --text-2:#b4b8c9; --text-3:#7a7e94;
+  --violet:#8b7cff; --indigo:#6366f1; --cyan:#22d3ee; --pink:#f472b6;
+  --amber:#fbbf24; --teal:#5eead4; --rose:#fb7185;
+  --grad:linear-gradient(115deg,var(--violet),var(--indigo) 30%,var(--cyan) 68%,var(--pink));
+  --grad-text:linear-gradient(100deg,#b3a6ff,#7dd3fc 48%,#f9a8d4);
+  --ease-out-quint:cubic-bezier(.23,1,.32,1);
+  --ease-in-out-quart:cubic-bezier(.77,0,.175,1);
+  --ease:cubic-bezier(.4,0,.2,1);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{
+  margin:0;background:var(--ink);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  font-size:15px;line-height:1.68;text-wrap:pretty;overflow-x:hidden;
+}
+h1,h2,h3{text-wrap:balance;margin:0}
+p{margin:0}
+.wrap{width:100%;max-width:1120px;margin:0 auto;padding:0 24px}
+
+/* ---------- 顶部进度条 ---------- */
+#progressBar{position:fixed;top:0;left:0;right:0;height:2px;z-index:99;
+  background:var(--grad);transform:scaleX(0);transform-origin:0 50%;will-change:transform}
+
+/* ---------- 光斑 ---------- */
+.orb{position:fixed;border-radius:50%;pointer-events:none;z-index:0}
+.orb-a{top:-260px;left:-140px;width:760px;height:760px;
+  background:radial-gradient(circle,rgba(139,124,255,.20),transparent 66%)}
+.orb-b{top:38%;right:-300px;width:820px;height:820px;
+  background:radial-gradient(circle,rgba(34,211,238,.12),transparent 68%)}
+
+/* ---------- 通用 ---------- */
+section{position:relative;z-index:1;padding:76px 0}
+.eyebrow{
+  display:inline-flex;align-items:center;gap:8px;font-size:12.5px;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--text-3);border:1px solid var(--border);
+  background:var(--surface);border-radius:999px;padding:6px 14px;font-weight:600;
+}
+.eyebrow::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--teal);
+  box-shadow:0 0 10px var(--teal)}
+h1{font-size:clamp(30px,5.2vw,50px);line-height:1.14;font-weight:800;letter-spacing:-.02em}
+h2{font-size:clamp(21px,3.4vw,29px);font-weight:750;letter-spacing:-.01em;margin-bottom:10px}
+h3{font-size:16px;font-weight:700;letter-spacing:-.005em}
+.lede{color:var(--text-2);font-size:16.5px;max-width:62ch;margin-top:16px}
+.grad-text{
+  display:inline-block;max-width:100%;
+  background-image:var(--grad-text);background-size:12em 100%;background-repeat:repeat;
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;
+}
+.sec-head{margin-bottom:34px}
+
+/* ---------- hero ---------- */
+#hero{padding-top:104px;padding-bottom:56px}
+.hero-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:48px;align-items:center;margin-top:26px}
+.score-hero{
+  border:1px solid transparent;border-radius:24px;padding:30px 30px 26px;
+  background:linear-gradient(var(--ink-2),var(--ink-2)) padding-box,var(--grad) border-box;
+}
+.score-hero .lbl{font-size:12.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--text-3);font-weight:600}
+.big-score{display:flex;align-items:baseline;gap:8px;margin:6px 0 4px}
+.big-score b{display:inline-block;font-size:74px;line-height:1;font-weight:800;letter-spacing:-.035em;
+  background-image:var(--grad-text);background-size:7em 100%;background-repeat:repeat;
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.big-score span{font-size:19px;color:var(--text-3);font-weight:600}
+.grade-line{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
+.chip{border:1px solid var(--border);background:var(--surface);border-radius:999px;
+  padding:5px 12px;font-size:12.5px;color:var(--text-2);font-weight:600}
+.chip.hot{color:#ffd9a0;border-color:rgba(251,191,36,.34);background:rgba(251,191,36,.09)}
+.chip.cool{color:#a7f3e4;border-color:rgba(94,234,212,.3);background:rgba(94,234,212,.08)}
+.total-bar{height:6px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:20px}
+.total-bar i{display:block;height:100%;width:78.9%;border-radius:999px;background:var(--grad)}
+.mini-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}
+.mini{border:1px solid var(--border);background:var(--surface);border-radius:14px;padding:13px 15px}
+.mini .k{font-size:12px;color:var(--text-3);font-weight:600}
+.mini .v{font-size:23px;font-weight:760;margin-top:2px}
+.mini .v.hi{color:var(--teal)} .mini .v.lo{color:var(--amber)}
+
+/* ---------- 雷达图 ---------- */
+.radar-shell{display:grid;grid-template-columns:1fr 320px;gap:30px;align-items:start}
+.radar-card{
+  border:1px solid var(--border);border-radius:22px;background:
+    radial-gradient(120% 90% at 50% 0%,rgba(139,124,255,.09),transparent 62%),var(--ink-2);
+  padding:14px 8px 8px;
+}
+.radar-stage{position:relative;width:100%;max-width:780px;margin:0 auto;height:640px}
+#radarSvg{display:block;width:100%;height:100%}
+.axis-sub{font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:9px 20px;justify-content:center;
+  padding:10px 16px 16px;font-size:12.5px;color:var(--text-2)}
+.legend i{display:inline-block;width:22px;height:0;border-top-width:2.6px;border-top-style:solid;
+  vertical-align:middle;margin-right:7px;border-radius:2px}
+.legend .l-actual i{border-top-color:#a78bfa}
+.legend .l-target i{border-top-style:dashed;border-top-width:2px;border-top-color:rgba(251,191,36,.75)}
+.legend .l-grid i{border-top-color:rgba(255,255,255,.16);border-top-width:1px}
+.note{font-size:12.5px;color:var(--text-3);text-align:center;padding:0 18px 14px;line-height:1.6}
+
+/* ---------- 滑杆面板 ---------- */
+.panel{border:1px solid var(--border);border-radius:20px;background:var(--ink-2);padding:20px 20px 16px}
+.panel h3{font-size:14.5px;margin-bottom:4px}
+.panel .hint{font-size:12.5px;color:var(--text-3);margin-bottom:16px}
+.slider-row{margin-bottom:13px}
+.slider-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:5px}
+.slider-top .nm{font-size:12.5px;color:var(--text-2);font-weight:600}
+.slider-top .sl-val{font-size:13.5px;font-weight:750;font-variant-numeric:tabular-nums;color:#c4b5fd}
+input[type=range]{
+  -webkit-appearance:none;appearance:none;width:100%;height:5px;border-radius:999px;
+  background:rgba(255,255,255,.1);outline:none;cursor:pointer;
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:15px;height:15px;border-radius:50%;
+  background:linear-gradient(140deg,#c4b5fd,#22d3ee);border:2px solid #0a0a13;
+  box-shadow:0 0 0 1px rgba(196,181,253,.5);cursor:pointer;
+}
+input[type=range]::-moz-range-thumb{
+  width:15px;height:15px;border-radius:50%;background:#c4b5fd;border:2px solid #0a0a13;cursor:pointer;
+}
+.btnrow{display:flex;gap:9px;margin-top:16px;flex-wrap:wrap}
+button{
+  font-family:inherit;font-size:12.5px;font-weight:650;color:var(--text-2);
+  background:var(--surface);border:1px solid var(--border);border-radius:10px;
+  padding:8px 14px;cursor:pointer;transition:border-color .2s var(--ease),color .2s var(--ease),background .2s var(--ease);
+}
+button:hover{border-color:var(--border-hi);color:var(--text)}
+
+/* ---------- 维度卡 ---------- */
+.dim-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px}
+.dim-card{
+  border:1px solid var(--border);border-radius:18px;background:var(--ink-2);
+  padding:20px 20px 18px;transition:border-color .25s var(--ease),transform .25s var(--ease);
+}
+.dim-card:hover{border-color:var(--border-hi);transform:translateY(-2px)}
+.dim-head{display:flex;align-items:center;gap:11px;margin-bottom:12px}
+.dim-idx{
+  flex:0 0 auto;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;
+  font-size:12px;font-weight:750;color:#c4b5fd;background:rgba(139,124,255,.13);
+  border:1px solid rgba(139,124,255,.26);font-variant-numeric:tabular-nums;
+}
+.dim-head h3{flex:1;min-width:0}
+.dim-score{flex:0 0 auto;display:flex;align-items:baseline;gap:2px;font-variant-numeric:tabular-nums}
+.dim-score b{font-size:22px;font-weight:780;letter-spacing:-.02em}
+.dim-score small{font-size:11.5px;color:var(--text-3)}
+.dim-bar{height:5px;border-radius:999px;background:rgba(255,255,255,.075);overflow:hidden;margin-bottom:15px}
+.dim-bar i{display:block;height:100%;border-radius:999px;transition:width .5s var(--ease-out-quint)}
+.dim-row{display:flex;gap:10px;margin-top:9px;font-size:13.4px;line-height:1.62;color:var(--text-2)}
+.dim-row .k{
+  flex:0 0 auto;font-size:11px;font-weight:750;letter-spacing:.02em;border-radius:6px;
+  padding:2px 7px;height:20px;line-height:16px;margin-top:2px;
+}
+.dim-row .k.ok{color:#a7f3e4;background:rgba(94,234,212,.11);border:1px solid rgba(94,234,212,.24)}
+.dim-row .k.no{color:#fecdd3;background:rgba(251,113,133,.11);border:1px solid rgba(251,113,133,.24)}
+.dim-row .k.nu{color:#c9cddb;background:rgba(255,255,255,.06);border:1px solid var(--border)}
+.dim-row p{flex:1;min-width:0}
+
+/* ---------- 强项 / 短板 ---------- */
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.col-card{border:1px solid var(--border);border-radius:20px;background:var(--ink-2);padding:24px}
+.col-card.good{background:linear-gradient(var(--ink-2),var(--ink-2)) padding-box,
+  linear-gradient(150deg,rgba(94,234,212,.5),transparent 55%) border-box;border-color:transparent}
+.col-card.bad{background:linear-gradient(var(--ink-2),var(--ink-2)) padding-box,
+  linear-gradient(150deg,rgba(251,191,36,.5),transparent 55%) border-box;border-color:transparent}
+.col-card h3{margin-bottom:16px;display:flex;align-items:center;gap:9px}
+.pill{width:8px;height:8px;border-radius:50%}
+.pill.g{background:var(--teal);box-shadow:0 0 10px var(--teal)}
+.pill.r{background:var(--amber);box-shadow:0 0 10px var(--amber)}
+.list-item{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--border)}
+.list-item:first-of-type{border-top:none}
+.list-item .rank{flex:0 0 auto;font-size:12.5px;font-weight:750;color:var(--text-3);
+  font-variant-numeric:tabular-nums;width:24px;padding-top:1px}
+.list-item .body{flex:1;min-width:0}
+.list-item .body b{font-size:14px;font-weight:700;display:block;margin-bottom:2px}
+.list-item .body span{font-size:13.2px;color:var(--text-2);line-height:1.6}
+.list-item .sc{flex:0 0 auto;font-size:15px;font-weight:780;font-variant-numeric:tabular-nums}
+
+.verdict{
+  margin-top:20px;border:1px solid transparent;border-radius:20px;padding:26px 28px;
+  background:linear-gradient(var(--ink-2),var(--ink-2)) padding-box,var(--grad) border-box;
+}
+.verdict .q{font-size:clamp(16px,2.4vw,19px);line-height:1.62;font-weight:600}
+.verdict .q em{font-style:normal;color:#c4b5fd;font-weight:750}
+
+/* ---------- 行动 ---------- */
+.actions{display:grid;gap:14px;margin-top:8px}
+.action{
+  display:grid;grid-template-columns:44px 1fr auto;gap:16px;align-items:center;
+  border:1px solid var(--border);border-radius:16px;background:var(--ink-2);padding:18px 20px;
+  transition:border-color .25s var(--ease),transform .25s var(--ease);
+}
+.action:hover{border-color:var(--border-hi);transform:translateX(3px)}
+.action .n{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;
+  font-weight:800;font-size:15px;background:var(--grad);color:#0a0a13}
+.action .t b{font-size:14.6px;font-weight:700;display:block;margin-bottom:3px}
+.action .t span{font-size:13.2px;color:var(--text-2)}
+.action .tag{font-size:11.5px;font-weight:700;color:var(--text-3);border:1px solid var(--border);
+  border-radius:999px;padding:4px 11px;white-space:nowrap}
+
+/* ---------- 口径 ---------- */
+.scope-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:6px}
+.scope-card{border:1px solid var(--border);border-radius:16px;background:var(--ink-2);padding:20px}
+.scope-card h3{font-size:14.3px;margin-bottom:11px}
+.scope-card ul{margin:0;padding-left:18px;font-size:13.2px;color:var(--text-2);line-height:1.72}
+.scope-card li{margin-bottom:4px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.2px;
+  background:rgba(255,255,255,.06);border:1px solid var(--border);border-radius:5px;padding:1px 5px;color:#c9cddb}
+
+footer{padding:44px 0 70px;text-align:center;color:var(--text-3);font-size:12.8px;position:relative;z-index:1}
+footer b{color:var(--text-2);font-weight:650}
+
+/* ---------- 入场动画 ---------- */
+.js .reveal{opacity:0;transform:translate3d(0,30px,0)}
+.js .reveal.visible{opacity:1;transform:none;
+  transition:opacity .7s var(--ease-out-quint),transform .7s var(--ease-out-quint);
+  transition-delay:calc(var(--i,0)*70ms)}
+
+/* ---------- 响应式 ---------- */
+@media (max-width:980px){
+  .hero-grid{grid-template-columns:1fr;gap:32px}
+  .radar-shell{grid-template-columns:1fr;gap:22px}
+  .two-col{grid-template-columns:1fr}
+}
+@media (max-width:520px){
+  .wrap{padding:0 16px}
+  section{padding:52px 0}
+  #hero{padding-top:76px}
+  .radar-stage{height:430px}
+  .big-score b{font-size:58px}
+  .action{grid-template-columns:1fr;gap:10px}
+  .action .n{width:32px;height:32px}
+}
+
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .js .reveal{opacity:1;transform:none}
+  .js .reveal.visible{transition:none}
+  .dim-card:hover,.action:hover{transform:none}
+  .dim-bar i{transition:none}
+}
+</style>
+</head>
+<body>
+<div id="progressBar"></div>
+<div class="orb orb-a"></div>
+<div class="orb orb-b"></div>
+
+<!-- ============ HERO ============ -->
+<section id="hero">
+  <div class="wrap">
+    <div class="eyebrow reveal">产品自评 · 2026-09-26 现场实测</div>
+    <div class="hero-grid">
+      <div>
+        <h1 class="reveal" style="--i:1">StudyTrace<br><span class="grad-text">十维度产品评分</span></h1>
+        <p class="lede reveal" style="--i:2">
+          面向初高中学生的知识整理与错题复习工具，按<strong>学习产品专用</strong>口径拆成十个维度逐项打分。
+          所有分数来自 2026-09-26 对当前代码库与运行结果的现场核验——不是引用旧报告，也不是问卷自评。
+        </p>
+      </div>
+      <aside class="score-hero reveal" style="--i:3">
+        <div class="lbl">综合得分</div>
+        <div class="big-score">
+          <b id="totalScore">78.9</b><span>/ 100</span>
+        </div>
+        <div class="grade-line">
+          <span class="chip">评级 B · 良好</span>
+          <span class="chip cool">内核 A−</span>
+          <span class="chip hot">外圈 C+</span>
+        </div>
+        <div class="total-bar"><i id="totalBar" style="width:78.9%"></i></div>
+        <div class="mini-row">
+          <div class="mini">
+            <div class="k">最强维度</div>
+            <div class="v hi">88</div>
+            <div class="k">AI 输出可靠性</div>
+          </div>
+          <div class="mini">
+            <div class="k">最弱维度</div>
+            <div class="v lo">66</div>
+            <div class="k">易用性与上手</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- ============ RADAR ============ -->
+<section id="radar">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="reveal">十维度雷达</h2>
+      <p class="lede reveal" style="--i:1">
+        紫色实线是当前实际得分，琥珀虚线是建议目标值。拖动右侧滑杆可以改分，图形与总分实时重绘——
+        但请记住：<strong>改分不会让产品变好，只会让你看清哪条边最短</strong>。
+      </p>
+    </div>
+
+    <div class="radar-shell">
+      <div class="radar-card reveal" style="--i:2">
+        <div class="radar-stage" id="radarStage">
+          <svg id="radarSvg" role="img" aria-label="StudyTrace 十维度评分雷达图"></svg>
+        </div>
+        <div class="legend">
+          <span class="l-actual"><i></i>实际得分</span>
+          <span class="l-target"><i></i>建议目标值</span>
+          <span class="l-grid"><i></i>刻度环（每 20 分一环）</span>
+        </div>
+        <p class="note">
+          轴下限为 0（非偏移基线），因此图形面积可直接读作「十维度总健康度」。
+          顶点数字为该维度得分：<span style="color:#5eead4">≥85 优秀</span> ·
+          <span style="color:#a5b4fc">80–84 良好</span> ·
+          <span style="color:#fbbf24">70–79 达标</span> ·
+          <span style="color:#fb7185">&lt;70 需补</span>。
+          轴名为四字缩写（窄屏自动收成两字），完整维度名与打分依据见下方「逐维度依据」。
+        </p>
+      </div>
+
+      <div class="panel reveal" style="--i:3">
+        <h3>改分推演</h3>
+        <p class="hint">拖动滑杆，观察总分与形状变化</p>
+        <div id="sliders"></div>
+        <div class="btnrow">
+          <button id="btnReset" type="button">恢复实测分</button>
+          <button id="btnWorst" type="button">补齐三个短板</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 明细 ============ -->
+<section id="scores">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="reveal">逐维度依据</h2>
+      <p class="lede reveal" style="--i:1">
+        每个维度都写了两件事：<strong>凭什么给这个分</strong>（代码里核实到的实现），
+        以及<strong>在哪里被扣</strong>（当前确实存在的缺口）。扣分项都是可复核的具体位置。
+      </p>
+    </div>
+    <div class="dim-grid" id="dimGrid"></div>
+  </div>
+</section>
+
+<!-- ============ 强项 / 短板 ============ -->
+<section id="gaps">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="reveal">形状诊断</h2>
+      <p class="lede reveal" style="--i:1">把十个分放在一起看，比单个分数更有信息量——它暴露的是一个结构性问题，而不是若干随机缺陷。</p>
+    </div>
+    <div class="two-col">
+      <div class="col-card good reveal" style="--i:2">
+        <h3><span class="pill g"></span>最强三项：内核已经过线</h3>
+        <div class="list-item">
+          <div class="rank">01</div>
+          <div class="body"><b>AI 输出可靠性 · 88</b><span>判分逻辑做了满分夹取、权重归一、只认三态判定，并且明确写下「宁可少给分」；不确定的点会带 <code>confident:false</code> 标记，降级结果必须标注来源、不许伪装成 AI 产物。</span></div>
+          <div class="sc" style="color:#5eead4">88</div>
+        </div>
+        <div class="list-item">
+          <div class="rank">02</div>
+          <div class="body"><b>AI 能力广度 · 87</b><span>12 个 AI 端点覆盖识别 / 批改 / 生成 / 讲解全链路，统一走 <code>deepseek-flash</code> 单模型，原生多模态吃图片；KeyPool 轮换、响应缓存、请求去重都在。</span></div>
+          <div class="sc" style="color:#5eead4">87</div>
+        </div>
+        <div class="list-item">
+          <div class="rank">03</div>
+          <div class="body"><b>数据隐私与安全 · 85</b><span>双模式认证（本机配对令牌 + Supabase JWT）已挂到全部 AI、adaptive、笔记与配置端点；字段 / 数组 / 深度 / body 四重上限 + 图片白名单 + 并发闸门齐备，默认只听 127.0.0.1。</span></div>
+          <div class="sc" style="color:#5eead4">85</div>
+        </div>
+      </div>
+
+      <div class="col-card bad reveal" style="--i:3">
+        <h3><span class="pill r"></span>最弱三项：外圈还没长出来</h3>
+        <div class="list-item">
+          <div class="rank">01</div>
+          <div class="body"><b>易用性与上手 · 66</b><span>全站只有 5 处 <code>@media</code> 查询，等于没有响应式设计。目标用户是中学生，主设备是手机——这是当前分数最低、也最伤产品价值的一条边。</span></div>
+          <div class="sc" style="color:#fb7185">66</div>
+        </div>
+        <div class="list-item">
+          <div class="rank">02</div>
+          <div class="body"><b>差异化与生态 · 70</b><span>错题闭环确实是竞品空白，但迁移无 <code>.apkg</code> 互通、内容无模板库冷启动、渠道无移动端与分发，护城河修在了没人走的门口。</span></div>
+          <div class="sc" style="color:#fbbf24">70</div>
+        </div>
+        <div class="list-item">
+          <div class="rank">03</div>
+          <div class="body"><b>工程质量 · 74</b><span>测试与 CI 已经很扎实，但 170 个 JS 文件对 1 个 TS、无 ESLint / Prettier、<code>ai.js</code> 单文件 1706 行、约 2066 行死页面无路由仍在仓库里。</span></div>
+          <div class="sc" style="color:#fbbf24">74</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="verdict reveal" style="--i:4">
+      <p class="q">
+        一句话诊断：<em>深度够了，半径不够。</em>
+        十维度里凡是「往里做」的（AI、记忆算法、安全、闭环）都到了 B+ 到 A− 的水平，
+        凡是「往外长」的（手机能用、能迁移、有生态、有规范）都还停在个人项目的雏形。
+        值得高兴的是——短板集中在<em>交付半径</em>而非核心技术，这类问题的修复路径清晰、不需要重写。
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 行动 ============ -->
+<section id="verdict">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="reveal">下一步三个动作</h2>
+      <p class="lede reveal" style="--i:1">按「补最短边」排序。前两条是纯粹的还债，第三条涉及产品决策——需要你拍板方向，不是实现问题。</p>
+    </div>
+    <div class="actions">
+      <div class="action reveal" style="--i:2">
+        <div class="n">1</div>
+        <div class="t">
+          <b>明确移动端立场：要么补响应式，要么改文案</b>
+          <span>现状是「事实不支持手机 + 宣传面向学生」，属于最伤信任的组合。全站 <code>@media</code> 仅 5 处，先把断点补齐到五个一级入口（今日学习 / 知识库 / 复习 / 错题 / 进展），或直接在 README 写清「桌面优先，手机暂不支持」。</span>
+        </div>
+        <div class="tag">易用性 66</div>
+      </div>
+      <div class="action reveal" style="--i:3">
+        <div class="n">2</div>
+        <div class="t">
+          <b>清死代码 + 挂上 ESLint / Prettier</b>
+          <span><code>Feynman.jsx</code>(1126) / <code>Reflections.jsx</code>(373) / <code>Exams.jsx</code>(567) 三个页面已无路由且被重定向走，加 <code>ClickEffectsDemo</code>(686) 合计约 2752 行；另有 171 处 <code>console.*</code>。全部是十分钟级的活，攒一批做，顺手把 lint 挂进现有 <code>npm run verify</code>。</span>
+        </div>
+        <div class="tag">工程 74</div>
+      </div>
+      <div class="action reveal" style="--i:4">
+        <div class="n">3</div>
+        <div class="t">
+          <b>处理两处「宣传与实现不一致」（需产品决策）</b>
+          <span>① README 与产品说明仍写着「本地 Markdown（Obsidian）模式」，但 <code>setLocalMode</code> 全仓零调用，该模式在界面上不可达；② README 宣传「费曼学习法、反思日志」，而 <code>/feynman</code>、<code>/reflections</code> 已被重定向。要么补回入口，要么把文案改到与实现一致——二选一，别挂着。</span>
+        </div>
+        <div class="tag">闭环 83 · 知识 76</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 口径 ============ -->
+<section id="scope">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="reveal">评分口径与边界</h2>
+      <p class="lede reveal" style="--i:1">一份评分如果不写清怎么打的、哪些没查，就只能当海报看。以下是这份评分的全部前提。</p>
+    </div>
+    <div class="scope-grid">
+      <div class="scope-card reveal" style="--i:2">
+        <h3>打分标准</h3>
+        <ul>
+          <li><strong>0–59</strong> 缺失或不可用</li>
+          <li><strong>60–69</strong> 有雏形，撑不住真实使用</li>
+          <li><strong>70–79</strong> 达标，但存在明确短板</li>
+          <li><strong>80–89</strong> 良好，实现扎实、局部欠缺</li>
+          <li><strong>90–100</strong> 优秀，可作为对外主张</li>
+          <li>十个维度<strong>等权</strong>，总分取算术平均 78.9</li>
+        </ul>
+      </div>
+      <div class="scope-card reveal" style="--i:3">
+        <h3>依据来源（2026-09-26 现场核验）</h3>
+        <ul>
+          <li>测试实跑：前端 <strong>55 文件 / 730 用例通过</strong>，后端 <strong>17 文件 / 141 用例通过</strong></li>
+          <li>生产构建产物：入口 chunk <strong>624 KB</strong>（未 gzip），依赖已拆 4 个 vendor 包</li>
+          <li>代码静态核验：170 个 js/jsx 对 1 个 ts，<code>ai.js</code> 1706 行，<code>console.*</code> 171 处，0 处 TODO/FIXME</li>
+          <li>路由与配置核验：18 个页面、15 处懒加载、<code>verify.yml</code> 已就位、无 ESLint/Prettier 配置</li>
+          <li>安全实现核验：<code>middleware/auth.js</code>、<code>utils/aiLimits.js</code> 逐行确认</li>
+        </ul>
+      </div>
+      <div class="scope-card reveal" style="--i:4">
+        <h3>未验证项（不计分，但别当已解决）</h3>
+        <ul>
+          <li>线上 <code>servedModel</code> 未在真实凭据下实测漂移</li>
+          <li>无浏览器级 E2E，图片→复核→入库链路仅单元/集成覆盖</li>
+          <li>GitHub Actions 已配置但未在远端实际运行过</li>
+          <li>Supabase 线上 RLS 核验依赖手工执行，本轮未做</li>
+          <li>OCR 识别质量无持续基准与回归样本</li>
+        </ul>
+      </div>
+      <div class="scope-card reveal" style="--i:5">
+        <h3>非评分范围（Non-goals）</h3>
+        <ul>
+          <li>不做竞品横向对比打分——需要另一套同口径数据，不拼凑</li>
+          <li>不评商业模式与定价（当前为开源免费 + 自备 key）</li>
+          <li>不评 UI 视觉设计与品牌审美</li>
+          <li>不评团队、融资、增长与市场表现</li>
+          <li>不预测未来版本——分数只对 2026-09-26 这一天负责</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p>StudyTrace 十维度产品评分 · 依据 <b>2026-09-26</b> 对 <code>main @ d96697e</code> 的现场核验 · 综合 <b>78.9 / 100</b></p>
+    <p style="margin-top:6px">分数会变，形状不会骗人。</p>
+  </div>
+</footer>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ================= 数据 ================= */
+  var DIMS = [
+    { id:'loop', name:'学习闭环完整度', short:'闭环', score:83, target:90,
+      ok:'错题生命周期状态机（wrongAnswerSlice 1097 行）+ 统一复习入口 /review；掌握判定要求 3 次不同 session 的真实正确记录、同一天不累计（reviewGrading.js 纯函数承担判定）；闪卡可复制为错题，形成「录入→复习→重做→掌握」的完整退化路径。',
+      no:'/feynman、/reflections、/exams 三个路由已被重定向到别的页面，对应页面文件（Feynman.jsx 1126 行、Reflections.jsx 373 行、Exams.jsx 567 行）仍在仓库中无入口；README 却仍把「费曼学习法、反思日志」列为特性。闭环实际收窄为错题与闪卡两条。' },
+
+    { id:'know', name:'知识组织与知识图谱', short:'知识', score:76, target:86,
+      ok:'Notes.jsx 1001 行承担笔记全流程；D3KnowledgeGraph.jsx 943 行走 d3 + xyflow 双栈渲染；knowledgeSlice 管理节点/边/历史；图谱节点已与学习动作接通（不再只是画着好看）。学科→课程→章节→知识点的四级结构清楚。',
+      no:'本地（Obsidian）Markdown 模式在界面上不可达：localMode 状态在 Notes.jsx:106 定义，但 setLocalMode 全仓零调用点，而 README 与产品说明都宣称支持。知识图谱目前仍是「自建」——没有预置内容或模板，新用户面对空白画布。' },
+
+    { id:'mem', name:'记忆科学深度', short:'记忆', score:84, target:88,
+      ok:'闪卡排期走 FSRS-5，复习日志合并与回归修复都做过；掌握度追踪用 BKT 且跑在独立 Web Worker（bkt.worker.js）里，不阻塞主线程；判定逻辑抽到 domain/reviewGrading.js 纯函数，可单测、可复用。这在同类学生向工具里属于明显高于平均的实现深度。',
+      no:'算法参数没有对账基准——FSRS 权重与 BKT 阈值都缺少出处与回归样本，无法证明「比默认参数更准」；也没有与 Anki 之类成熟实现的效果对照。' },
+
+    { id:'aiwide', name:'AI 能力广度', short:'AI广', score:87, target:90,
+      ok:'实测 12 个 AI 端点：quiz、generate-graph、flashcards、mindmap、feynman-review、wrong-answer、verify-answer、regrade、generate-exam、grade-exam、weekly-insight、health。统一走 UNIFIED_MODEL = deepseek-flash 单模型，原生多模态直接吃图片，不需要独立视觉模型；KeyPool 轮换 + 响应缓存 + 请求去重 + 并发信号量齐备。',
+      no:'regrade 精确评分要跑 3 轮投票，单次约 20 秒量级，重交互场景会明显卡顿；prompt 全靠手感，没有回归基准保护，改一次 prompt 无法判断是变好还是变坏。' },
+
+    { id:'airel', name:'AI 输出可靠性', short:'AI准', score:88, target:92,
+      ok:'backend/utils/grading.js 做了满分兜底、得分夹取到 [0, 满分]、得分点权重归一、只接受 hit/partial/miss 三态（其余保守按 miss），代码注释直写「宁可少给分，不可多给」；不确定的判定点带 confident:false 供界面标注；降级结果必须写明「本地草稿，不是 AI 结果」，不许伪装；上游模型漂移时健康检查直接返回 503 + model_mismatch。',
+      no:'线上 servedModel 未在真实凭据下实测，漂移检测的有效性只有单测支撑；没有浏览器级 E2E 覆盖「上传图片→识别→复核→入库」完整链路，最关键的用户路径仍靠单元/集成测试兜。' },
+
+    { id:'sec', name:'数据隐私与安全', short:'安全', score:85, target:92,
+      ok:'middleware/auth.js 实现双模式认证——本机配对令牌（0600 权限、timing-safe 比较）与云模式 Supabase JWT（带 TTL 缓存）；12 个 AI 端点、5 个 adaptive 端点、local-notes、config 已全部挂 requireAuth。aiLimits.js 提供字段 / 数组 / 嵌套深度 / body 四重上限，图片 5 张 + MIME 白名单 + 单张 4MB + 批次 12MB，另有并发 4 / 队列 20 的闸门与 SHA-256 缓存键（不落原始 Base64）。默认只绑 127.0.0.1。',
+      no:'没有用户级额度与费用熔断——单机自用无碍，一旦开放给多人就能被烧配额；Supabase 线上 RLS 核验依赖手工执行，本轮未做；DeepSeek API Key 尚未轮换。' },
+
+    { id:'ux', name:'易用性与上手门槛', short:'易用', score:66, target:86,
+      ok:'信息架构清楚：18 个页面收成五个一级入口，新用户路径明确；引导层做了 7 个组件（FirstRunGuide、OnboardingStep、PageGuide、GuidedEmptyState、NextStepBanner、WhyRecommended、HelpMenu）；还有 KeyboardShortcuts、ErrorBoundary、Skeleton 等体验细节。产品自己定的成功标准（30 秒懂用途、1 分钟录入第一题）是清醒的。',
+      no:'全站 @media 查询仅 5 处（index.css 2 处、pathflow.css 1 处、Demo 页 2 处），等于没有响应式设计——而目标用户是中学生的手机场景；无 PWA、无 manifest、无移动端；入口 chunk 624KB（未 gzip），弱网首屏偏重。这是十维里最低的一条边。' },
+
+    { id:'eng', name:'工程质量与可维护性', short:'工程', score:74, target:88,
+      ok:'本轮实跑：前端 55 文件 / 730 用例全通过，后端 17 文件 / 141 用例全通过；根目录 npm run verify 把前端测试 + 构建 + 后端测试 + 语法检查串成一条命令；.github/workflows/verify.yml 已就位并复用同一套命令；0 处 TODO/FIXME；vite manualChunks 已把 react / d3 / xyflow / chart 拆成独立 vendor 包；CHANGELOG 记录到条目级。',
+      no:'无 ESLint / Prettier 配置（两个包都不在依赖里）；类型系统近乎为零——170 个 js/jsx 对 1 个 .ts；backend/src/routes/ai.js 单文件 1706 行；console.* 残留 171 处；约 2066 行页面代码已无路由仍在仓库；ClickEffectsDemo 演示页被打进生产构建。' },
+
+    { id:'perf', name:'性能与稳定性', short:'性能', score:76, target:86,
+      ok:'15 处 React.lazy + RoutedPage 做页面级按需加载；大型表分页限量（错题 50 / 试卷 30 / 复习日志与 BKT 历史各 500）；capacityMonitor.js 监控 IndexedDB 容量；boot-error.js 与 ErrorBoundary 双兜底防止白屏；compression 中间件 + AiSemaphore 并发闸 + 上游超时收紧到 120 秒。',
+      no:'入口 chunk 624KB 未做进一步拆分，弱网首屏仍是瓶颈；没有响应式意味着移动端要额外承担重排成本；未见静态资源缓存或 CDN 策略，多用户场景的吞吐仍未被验证。' },
+
+    { id:'diff', name:'差异化与竞争壁垒', short:'差异', score:70, target:84,
+      ok:'错题闭环（录入→重做→订正→毕业）是主流闪卡与笔记类产品的共同空白，这是真实的产品差异点；本地优先架构 + 完整导出能力（prepareDataExport、exportAllData、importAllData、exportNoteAsMarkdown）让「数据属于自己」不只是口号；MIT 开源 + 自备 API key，成本结构透明。',
+      no:'没有 Anki .apkg 互通，学生迁移成本高、也接不住存量用户；没有模板库或社区内容，冷启动缺网络效应；无移动端、无品牌与分发渠道、无多语言。护城河修在了一个暂时没人经过的门口。' }
+  ];
+
+  /* 雷达轴名（与 DIMS 同序）：桌面档用这一组四字缩写，窄屏用 short 两字。
+     完整名称见下方维度卡，图注里已说明轴名为缩写。 */
+  var RLABEL = ['学习闭环','知识组织','记忆算法','AI 广度','AI 可靠度','隐私安全','易用上手','工程质量','性能稳定','差异化'];
+
+  var N = DIMS.length;
+
+  /* 用 canvas 实测文本宽度——估算值会显著低估 CJK 字宽，
+     导致轴标签伸出画布（这是手写 SVG 雷达最常见的裁切来源）。 */
+  var _mc = null;
+  function measureMaxWidth(labels, fontSize, weight){
+    if (!_mc) _mc = document.createElement('canvas').getContext('2d');
+    _mc.font = weight + ' ' + fontSize + 'px -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif';
+    var w = 0;
+    for (var i = 0; i < labels.length; i++) w = Math.max(w, _mc.measureText(labels[i]).width);
+    return w;
+  }
+
+  function scoreColor(v){
+    if (v >= 85) return '#5eead4';
+    if (v >= 80) return '#a5b4fc';
+    if (v >= 70) return '#fbbf24';
+    return '#fb7185';
+  }
+  function avgScore(){
+    var s = 0;
+    for (var i = 0; i < DIMS.length; i++) s += DIMS[i].score;
+    return s / DIMS.length;
+  }
+
+  /* ================= 雷达图 ================= */
+  var NS = 'http://www.w3.org/2000/svg';
+  function mk(tag, attrs, parent){
+    var n = document.createElementNS(NS, tag);
+    if (attrs) for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+
+  var GEO = null;
+
+  function geometry(){
+    var stage = document.getElementById('radarStage');
+    var W = stage.clientWidth || 720;
+    var H = stage.clientHeight || 620;
+    var narrow = W < 560;
+    var cx = W / 2;
+    var cy = H * 0.47;
+    var gap = narrow ? 22 : 34;
+    var pad = narrow ? 10 : 8;
+    var topNeed = narrow ? 22 : 34;
+    /* 轴标签宽度按实测取值，不再用固定估算（低估会让文字被裁） */
+    var labelW = measureMaxWidth(
+      narrow ? DIMS.map(function(d){ return d.short; }) : RLABEL,
+      narrow ? 11 : 12.6, '600'
+    ) + 10;
+
+    var angles = [];
+    for (var i = 0; i < N; i++) angles.push(-Math.PI / 2 + i * 2 * Math.PI / N);
+    var cosMax = 0;
+    for (var j = 0; j < angles.length; j++) cosMax = Math.max(cosMax, Math.abs(Math.cos(angles[j])));
+
+    var rHorizontal = (cx - pad) / cosMax - gap - labelW;
+    var rTop = cy - gap - topNeed;
+    var rBottom = H - cy - gap - topNeed;
+    var R = Math.max(58, Math.min(rHorizontal, rTop, rBottom));
+
+    return { W:W, H:H, cx:cx, cy:cy, R:R, gap:gap, narrow:narrow, angles:angles, labelW:labelW };
+  }
+
+  function renderRadar(){
+    var g = geometry();
+    GEO = g;
+    var svg = document.getElementById('radarSvg');
+    svg.setAttribute('viewBox', '0 0 ' + g.W + ' ' + g.H);
+    svg.setAttribute('width', g.W);
+    svg.setAttribute('height', g.H);
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    /* 渐变填充 */
+    var defs = mk('defs', null, svg);
+    var lg = mk('linearGradient', { id:'radarFill', x1:'0', y1:'0', x2:'1', y2:'1' }, defs);
+    mk('stop', { offset:'0%',   'stop-color':'#8b7cff', 'stop-opacity':'.34' }, lg);
+    mk('stop', { offset:'55%',  'stop-color':'#22d3ee', 'stop-opacity':'.24' }, lg);
+    mk('stop', { offset:'100%', 'stop-color':'#f472b6', 'stop-opacity':'.20' }, lg);
+
+    function ringPoints(frac){
+      var pts = [];
+      for (var i = 0; i < N; i++){
+        var rr = g.R * frac;
+        pts.push((g.cx + Math.cos(g.angles[i]) * rr).toFixed(1) + ',' +
+                 (g.cy + Math.sin(g.angles[i]) * rr).toFixed(1));
+      }
+      return pts.join(' ');
+    }
+
+    /* 刻度环 */
+    var RINGS = 5;
+    for (var r = 1; r <= RINGS; r++){
+      mk('polygon', {
+        points: ringPoints(r / RINGS), fill: 'none',
+        stroke: 'rgba(255,255,255,' + (r === RINGS ? .10 : .062) + ')',
+        'stroke-width': r === RINGS ? 1.2 : 1
+      }, svg);
+    }
+
+    /* 轴线 */
+    for (var a = 0; a < N; a++){
+      mk('line', {
+        x1: g.cx.toFixed(1), y1: g.cy.toFixed(1),
+        x2: (g.cx + Math.cos(g.angles[a]) * g.R).toFixed(1),
+        y2: (g.cy + Math.sin(g.angles[a]) * g.R).toFixed(1),
+        stroke: 'rgba(255,255,255,.075)', 'stroke-width': 1
+      }, svg);
+    }
+
+    /* 目标值（虚线、不填充） */
+    var tPts = [];
+    for (var t = 0; t < N; t++){
+      var tr = g.R * DIMS[t].target / 100;
+      tPts.push((g.cx + Math.cos(g.angles[t]) * tr).toFixed(1) + ',' +
+                (g.cy + Math.sin(g.angles[t]) * tr).toFixed(1));
+    }
+    mk('polygon', {
+      points: tPts.join(' '), fill: 'none',
+      stroke: 'rgba(251,191,36,.5)', 'stroke-width': 1.6,
+      'stroke-dasharray': '6 5', 'stroke-linejoin': 'round',
+      'data-series': 'target'
+    }, svg);
+
+    /* 实际得分 */
+    var dPts = [];
+    for (var d = 0; d < N; d++){
+      var dr = g.R * DIMS[d].score / 100;
+      dPts.push([g.cx + Math.cos(g.angles[d]) * dr, g.cy + Math.sin(g.angles[d]) * dr]);
+    }
+    mk('polygon', {
+      points: dPts.map(function(p){ return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' '),
+      fill: 'url(#radarFill)', stroke: '#a78bfa', 'stroke-width': 2.6,
+      'stroke-linejoin': 'round', 'data-series': 'actual'
+    }, svg);
+
+    /* 顶点 */
+    for (var v = 0; v < N; v++){
+      mk('circle', {
+        cx: dPts[v][0].toFixed(1), cy: dPts[v][1].toFixed(1), r: 3.4,
+        fill: '#0a0a13', stroke: '#c4b5fd', 'stroke-width': 2, 'data-vertex': v
+      }, svg);
+    }
+
+    /* 轴标签 */
+    for (var k = 0; k < N; k++){
+      var ang = g.angles[k];
+      var cs = Math.cos(ang), sn = Math.sin(ang);
+      var lx = g.cx + cs * (g.R + g.gap);
+      var ly = g.cy + sn * (g.R + g.gap);
+      var anchor = cs > 0.15 ? 'start' : (cs < -0.15 ? 'end' : 'middle');
+      var dy = sn > 0.6 ? 13 : (sn < -0.6 ? -6 : 4);
+
+      var t1 = mk('text', {
+        x: lx.toFixed(1), y: (ly + dy).toFixed(1), 'text-anchor': anchor,
+        fill: '#c9cddb', 'font-size': g.narrow ? 11 : 12.6, 'font-weight': '600'
+      }, svg);
+      t1.textContent = g.narrow ? DIMS[k].short : RLABEL[k];
+
+      if (!g.narrow){
+        var t2 = mk('text', {
+          x: lx.toFixed(1), y: (ly + dy + 15).toFixed(1), 'text-anchor': anchor,
+          class: 'axis-sub', fill: scoreColor(DIMS[k].score),
+          'font-size': 11.8, 'font-weight': '750'
+        }, svg);
+        t2.textContent = DIMS[k].score;
+      }
+    }
+  }
+
+  /* ================= 维度卡 ================= */
+  function buildCards(){
+    var grid = document.getElementById('dimGrid');
+    var html = '';
+    for (var i = 0; i < N; i++){
+      var d = DIMS[i];
+      var idx = (i + 1 < 10 ? '0' : '') + (i + 1);
+      html +=
+        '<article class="dim-card reveal" style="--i:' + (i % 2) + '">' +
+          '<div class="dim-head">' +
+            '<div class="dim-idx">' + idx + '</div>' +
+            '<h3>' + d.name + '</h3>' +
+            '<div class="dim-score"><b style="color:' + scoreColor(d.score) + '" data-score-cell="' + i + '">' + d.score + '</b><small>/100</small></div>' +
+          '</div>' +
+          '<div class="dim-bar"><i data-bar="' + i + '" style="width:' + d.score + '%;background:linear-gradient(90deg,' +
+            scoreColor(d.score) + '99,' + scoreColor(d.score) + ')"></i></div>' +
+          '<div class="dim-row"><span class="k ok">成立</span><p>' + d.ok + '</p></div>' +
+          '<div class="dim-row"><span class="k no">扣分</span><p>' + d.no + '</p></div>' +
+          '<div class="dim-row"><span class="k nu">目标</span><p>建议目标值 ' + d.target + ' 分 · 当前差距 ' + (d.target - d.score) + ' 分</p></div>' +
+        '</article>';
+    }
+    grid.innerHTML = html;
+  }
+
+  /* ================= 滑杆 ================= */
+  function buildSliders(){
+    var box = document.getElementById('sliders');
+    var html = '';
+    for (var i = 0; i < N; i++){
+      var d = DIMS[i];
+      html +=
+        '<div class="slider-row">' +
+          '<div class="slider-top"><span class="nm">' + d.short + '</span>' +
+          '<span class="sl-val">' + d.score + '</span></div>' +
+          '<input type="range" min="0" max="100" value="' + d.score + '" data-slider="' + i + '" ' +
+          'aria-label="' + d.name + ' 得分">' +
+        '</div>';
+    }
+    box.innerHTML = html;
+
+    var inputs = box.querySelectorAll('input[type=range]');
+    for (var k = 0; k < inputs.length; k++){
+      inputs[k].addEventListener('input', function(ev){
+        var el = ev.currentTarget;
+        var i = parseInt(el.getAttribute('data-slider'), 10);
+        DIMS[i].score = parseInt(el.value, 10);
+        updateAll();
+      });
+    }
+  }
+
+  function updateAll(){
+    renderRadar();
+
+    var cells = document.querySelectorAll('[data-score-cell]');
+    for (var i = 0; i < cells.length; i++){
+      var ci = parseInt(cells[i].getAttribute('data-score-cell'), 10);
+      cells[i].textContent = DIMS[ci].score;
+      cells[i].style.color = scoreColor(DIMS[ci].score);
+    }
+    var bars = document.querySelectorAll('[data-bar]');
+    for (var j = 0; j < bars.length; j++){
+      var bi = parseInt(bars[j].getAttribute('data-bar'), 10);
+      bars[j].style.width = DIMS[bi].score + '%';
+      bars[j].style.background = 'linear-gradient(90deg,' + scoreColor(DIMS[bi].score) + '99,' + scoreColor(DIMS[bi].score) + ')';
+    }
+    var sliders = document.querySelectorAll('[data-slider]');
+    for (var m = 0; m < sliders.length; m++){
+      var si = parseInt(sliders[m].getAttribute('data-slider'), 10);
+      sliders[m].value = DIMS[si].score;
+      var valEl = sliders[m].parentElement.querySelector('.sl-val');
+      if (valEl) valEl.textContent = DIMS[si].score;
+    }
+
+    var avg = avgScore();
+    document.getElementById('totalScore').textContent = avg.toFixed(1);
+    document.getElementById('totalBar').style.width = avg.toFixed(1) + '%';
+  }
+
+  /* ================= 按钮 ================= */
+  var ORIGINAL = DIMS.map(function(d){ return d.score; });
+
+  function bindButtons(){
+    document.getElementById('btnReset').addEventListener('click', function(){
+      for (var i = 0; i < N; i++) DIMS[i].score = ORIGINAL[i];
+      updateAll();
+    });
+    document.getElementById('btnWorst').addEventListener('click', function(){
+      /* 把最弱的三项拉到各自目标值，直观演示「补齐短板」对总分的影响 */
+      var order = DIMS.map(function(d, i){ return { i:i, d:d }; })
+        .sort(function(a, b){ return a.d.score - b.d.score; })
+        .slice(0, 3);
+      for (var k = 0; k < order.length; k++){
+        DIMS[order[k].i].score = DIMS[order[k].i].target;
+      }
+      updateAll();
+    });
+  }
+
+  /* ================= 入场动画 ================= */
+  function bindReveal(){
+    var els = document.querySelectorAll('.reveal');
+    if (!('IntersectionObserver' in window)){
+      for (var i = 0; i < els.length; i++) els[i].classList.add('visible');
+      return;
+    }
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if (e.isIntersecting){
+          e.target.classList.add('visible');
+          io.unobserve(e.target);
+        }
+      });
+    }, { threshold: 0.05, rootMargin: '0px 0px -4% 0px' });
+    for (var j = 0; j < els.length; j++) io.observe(els[j]);
+
+    /* 兜底：触底强制收尾，避免贴底元素被自身位移推出观察区而永不显示 */
+    function sweep(){
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 8){
+        var rest = document.querySelectorAll('.reveal:not(.visible)');
+        for (var k = 0; k < rest.length; k++) rest[k].classList.add('visible');
+      }
+    }
+    window.addEventListener('scroll', sweep, { passive: true });
+  }
+
+  /* ================= 进度条 + resize ================= */
+  function bindScroll(){
+    var bar = document.getElementById('progressBar');
+    var ticking = false;
+    function paint(){
+      var y = window.scrollY || document.documentElement.scrollTop;
+      var max = document.documentElement.scrollHeight - window.innerHeight;
+      var p = max > 0 ? Math.min(1, y / max) : 0;
+      bar.style.transform = 'scaleX(' + p.toFixed(4) + ')';
+      ticking = false;
+    }
+    window.addEventListener('scroll', function(){
+      if (!ticking){ ticking = true; requestAnimationFrame(paint); }
+    }, { passive: true });
+
+    var rt = null;
+    window.addEventListener('resize', function(){
+      if (rt) clearTimeout(rt);
+      rt = setTimeout(renderRadar, 140);
+    });
+    paint();
+  }
+
+  /* ================= 启动 ================= */
+  buildCards();
+  buildSliders();
+  bindButtons();
+  renderRadar();
+  bindReveal();
+  bindScroll();
+
+  /* 供验证脚本读取几何与数据 */
+  window.__radar = {
+    dims: DIMS,
+    geo: function(){ return GEO; },
+    render: renderRadar,
+    update: updateAll,
+    avg: avgScore
+  };
+})();
+</script>
+</body>
+</html>

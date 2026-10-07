@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PRD · AI 错题诊断与举一反三 — StudyTrace v1.0</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+  :root {
+    --ink: #1f2937;
+    --ink-soft: #4b5563;
+    --ink-mute: #6b7280;
+    --paper: #f8f9fb;
+    --card: #ffffff;
+    --line: #e5e7eb;
+    --brand: #4f46e5;
+    --brand-soft: #eef2ff;
+    --brand-line: #c7d2fe;
+    --red: #dc2626; --red-soft: #fef2f2;
+    --amber: #d97706; --amber-soft: #fffbeb;
+    --green: #059669; --green-soft: #ecfdf5;
+    --blue: #2563eb; --blue-soft: #eff6ff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background: var(--paper); color: var(--ink);
+    line-height: 1.75; font-size: 15px;
+  }
+  .page { max-width: 880px; margin: 0 auto; padding: 48px 32px 96px; }
+
+  /* ── 文档头 ── */
+  .doc-head { border-bottom: 3px solid var(--ink); padding-bottom: 24px; margin-bottom: 8px; }
+  .doc-kicker { font-size: 13px; letter-spacing: .2em; color: var(--brand); font-weight: 600; }
+  .doc-head h1 { font-size: 30px; margin: 8px 0 4px; letter-spacing: .01em; }
+  .doc-head .sub { color: var(--ink-mute); font-size: 14px; }
+  .meta-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 20px; }
+  .meta-item { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  .meta-item .k { font-size: 12px; color: var(--ink-mute); }
+  .meta-item .v { font-size: 14px; font-weight: 600; }
+  .badge { display: inline-block; padding: 1px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.draft { background: var(--amber-soft); color: var(--amber); border: 1px solid #fde68a; }
+
+  /* ── 目录 ── */
+  nav.toc { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; margin: 28px 0 40px; }
+  nav.toc h2 { font-size: 14px; color: var(--ink-mute); margin-bottom: 10px; letter-spacing: .1em; }
+  nav.toc ol { list-style: none; columns: 2; column-gap: 32px; }
+  nav.toc li { margin: 5px 0; break-inside: avoid; }
+  nav.toc a { color: var(--ink-soft); text-decoration: none; font-size: 14px; }
+  nav.toc a:hover { color: var(--brand); }
+  nav.toc .n { color: var(--brand); font-weight: 700; margin-right: 8px; font-size: 13px; }
+
+  /* ── 章节 ── */
+  section { margin-bottom: 56px; scroll-margin-top: 24px; }
+  h2.sec { font-size: 22px; padding-left: 14px; border-left: 5px solid var(--brand); margin-bottom: 6px; }
+  .sec-note { color: var(--ink-mute); font-size: 13px; margin: 0 0 20px 19px; }
+  h3 { font-size: 17px; margin: 28px 0 12px; color: var(--ink); }
+  h4 { font-size: 15px; margin: 20px 0 8px; }
+  p { margin: 10px 0; color: var(--ink-soft); }
+  strong { color: var(--ink); }
+  code {
+    font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 12.5px;
+    background: #f1f3f9; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; color: #4338ca;
+  }
+  ul.plain { margin: 8px 0 8px 4px; list-style: none; }
+  ul.plain li { padding: 4px 0 4px 22px; position: relative; color: var(--ink-soft); }
+  ul.plain li::before { content: ""; position: absolute; left: 6px; top: 14px; width: 7px; height: 7px; border-radius: 2px; background: var(--brand-line); }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 24px; margin: 14px 0; }
+  .callout { border-radius: 12px; padding: 16px 20px; margin: 14px 0; font-size: 14px; }
+  .callout.warn { background: var(--red-soft); border: 1px solid #fecaca; color: #7f1d1d; }
+  .callout.info { background: var(--blue-soft); border: 1px solid #bfdbfe; color: #1e3a5f; }
+  .callout.goal { background: var(--brand-soft); border: 1px solid var(--brand-line); color: #312e81; }
+
+  /* ── 表格 ── */
+  table { width: 100%; border-collapse: collapse; margin: 14px 0; background: var(--card); font-size: 14px; }
+  th { background: #f3f4f6; text-align: left; padding: 10px 14px; font-size: 13px; color: var(--ink); border-bottom: 2px solid var(--line); white-space: nowrap; }
+  td { padding: 11px 14px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--ink-soft); }
+  tr:last-child td { border-bottom: none; }
+  .pill { display: inline-block; padding: 1px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .pill.p0 { background: var(--red-soft); color: var(--red); border: 1px solid #fecaca; }
+  .pill.p1 { background: var(--amber-soft); color: var(--amber); border: 1px solid #fde68a; }
+  .pill.p2 { background: var(--blue-soft); color: var(--blue); border: 1px solid #bfdbfe; }
+  .pill.na { background: #f3f4f6; color: var(--ink-mute); border: 1px solid var(--line); }
+
+  /* ── 用户故事块 ── */
+  .story { border-left: 4px solid var(--brand); background: var(--card); border-radius: 0 12px 12px 0; padding: 16px 20px; margin: 12px 0; }
+  .story .story-id { font-size: 12px; font-weight: 700; color: var(--brand); letter-spacing: .06em; }
+  .story .story-text { margin: 6px 0 10px; color: var(--ink); }
+  .story .story-text em { font-style: normal; color: var(--brand); font-weight: 600; }
+  .ac-title { font-size: 13px; font-weight: 700; color: var(--ink-mute); margin-bottom: 6px; }
+  .ac { font-size: 13.5px; color: var(--ink-soft); }
+  .ac li { margin: 5px 0 5px 4px; padding-left: 6px; }
+  .ac b.gwn { color: var(--brand); font-weight: 700; }
+
+  /* ── 流程图 ── */
+  .flow { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; margin: 16px 0; }
+  .flow-step { flex: 1 1 130px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 12px; text-align: center; position: relative; }
+  .flow-step .no { display: inline-flex; width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: #fff; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+  .flow-step .t { font-weight: 700; font-size: 14px; }
+  .flow-step .d { font-size: 12px; color: var(--ink-mute); margin-top: 4px; line-height: 1.5; }
+  .flow-arrow { align-self: center; color: var(--brand-line); font-size: 20px; font-weight: 700; }
+
+  /* ── 画像卡 ── */
+  .persona-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 14px 0; }
+  .persona { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+  .persona .name { font-weight: 800; font-size: 15px; }
+  .persona .tag { font-size: 12px; color: var(--brand); background: var(--brand-soft); border-radius: 999px; padding: 1px 10px; margin-left: 8px; }
+  .persona dl { margin-top: 10px; font-size: 13.5px; }
+  .persona dt { color: var(--ink-mute); font-size: 12px; margin-top: 8px; }
+  .persona dd { color: var(--ink-soft); }
+
+  /* ── 雷达图 ── */
+  .chart { width: 100%; height: 420px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; margin: 14px 0; }
+  .chart-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .chart-pair .chart { height: 400px; }
+  .chart-caption { font-size: 13px; color: var(--ink-mute); margin-top: -6px; }
+
+  footer { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 18px; font-size: 12.5px; color: var(--ink-mute); }
+  @media (max-width: 720px) {
+    .meta-grid, .persona-grid, .chart-pair { grid-template-columns: 1fr; }
+    nav.toc ol { columns: 1; }
+  }
+  @media print {
+    body { background: #fff; }
+    .page { padding: 0; max-width: none; }
+    section { page-break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ═══════════ 文档头 ═══════════ -->
+  <header class="doc-head">
+    <div class="doc-kicker">STUDYTRACE · 智学笔记 — 产品需求文档</div>
+    <h1>AI 错题诊断与举一反三</h1>
+    <div class="sub">AI Mistake Diagnosis &amp; Variant Practice — 让每道错题不止被「订正」，更被「讲透」</div>
+    <div class="meta-grid">
+      <div class="meta-item"><div class="k">版本</div><div class="v">v1.0（草案）</div></div>
+      <div class="meta-item"><div class="k">状态</div><div class="v"><span class="badge draft">待评审</span></div></div>
+      <div class="meta-item"><div class="k">作者</div><div class="v">产品通 × 楠</div></div>
+      <div class="meta-item"><div class="k">日期</div><div class="v">2026-09-06</div></div>
+    </div>
+  </header>
+
+  <nav class="toc">
+    <h2>目 录</h2>
+    <ol>
+      <li><a href="#s1"><span class="n">01</span>功能背景与目标</a></li>
+      <li><a href="#s2"><span class="n">02</span>目标用户与使用场景</a></li>
+      <li><a href="#s3"><span class="n">03</span>核心功能需求</a></li>
+      <li><a href="#s4"><span class="n">04</span>非功能需求</a></li>
+      <li><a href="#s5"><span class="n">05</span>成功衡量指标</a></li>
+      <li><a href="#s6"><span class="n">06</span>边界情况与风险</a></li>
+      <li><a href="#s7"><span class="n">07</span>假设与开放问题</a></li>
+      <li><a href="#s8"><span class="n">08</span>附录 · 评审雷达图</a></li>
+    </ol>
+  </nav>
+
+  <!-- ═══════════ 1. 背景与目标 ═══════════ -->
+  <section id="s1">
+    <h2 class="sec">01 功能背景与目标</h2>
+    <p class="sec-note">Why：解决什么问题、为什么是现在做、做成什么样算赢</p>
+
+    <h3>1.1 要解决的问题</h3>
+    <p>StudyTrace 现有错题本已经跑通了「录入 → 订正 → 复测 → 连续答对 3 次毕业」的完整生命周期（状态机 <code>draft → confirmed → corrected → reviewing → mastered / archived</code>），但流程管理<strong>只回答了「错题有没有被复习」，没有回答「这道题为什么错、下次换个考法还会不会做」</strong>。具体表现在三处：</p>
+    <ul class="plain">
+      <li><strong>错因不可见</strong>：学生订正时只抄一遍正确答案，分不清是概念不清、审题偏差、计算失误还是方法缺失——四种错因对应完全不同的改进动作，混在一起等于没有诊断。</li>
+      <li><strong>复习是「原题重做」</strong>：复测用的是同一道题，学生可能只是记住了答案，并没有举一反三的能力，造成「复测全对、考试照样错」。</li>
+      <li><strong>薄弱知识点定位粗糙</strong>：掌握度只来自对错次数，缺少「为什么错」的语义信息，复习队列无法把「概念型错题」排到更高优先级。</li>
+    </ul>
+    <p>不解决的成本：错题越攒越多但同类题反复错，学生对错题本的信任下降，核心闭环（复习 → 毕业）沦为打卡动作。</p>
+
+    <h3>1.2 市场 / 业务动因</h3>
+    <ul class="plain">
+      <li><strong>产品定位的自然延伸</strong>：StudyTrace 的定位是「知识整理与错题复习工具」，AI 能力（DeepSeek API 代理、多 Key 轮换、<code>aiPolicy</code> token 管控）已在错题识别、试卷生成、知识讲解中落地，加一层「错因诊断」是边际成本最低的能力增强。</li>
+      <li><strong>竞品格局</strong>：主流拍照解题类产品强在「给答案」，弱在「不认识用户自己的错题历史」；StudyTrace 持有本地化、结构化的错题全生命周期数据，做「基于个人错史的错因诊断 + 变式训练」是差异化机会。</li>
+      <li><strong>开源项目的说服力</strong>：功能上线后，「AI 诊断 + 举一反三闭环」是最能对外讲清楚产品价值的演示场景。</li>
+    </ul>
+
+    <h3>1.3 预期价值与目标</h3>
+    <div class="callout goal">
+      <strong>一句话目标：</strong>上线后 30 天内，让一半以上新订正的错题获得 AI 错因标签，其中 40% 以上完成「变式题重练且全部答对」的举一反三闭环。
+    </div>
+    <table>
+      <thead><tr><th style="width:46%">目标（可衡量）</th><th>类型</th><th>衡量方式</th></tr></thead>
+      <tbody>
+        <tr><td>新订正错题的 AI 诊断使用率 ≥ 50%（30 天）</td><td>用户目标</td><td>埋点：诊断触发数 / 订正完成数</td></tr>
+        <tr><td>「诊断 → 变式题全部答对」闭环率 ≥ 40%（30 天）</td><td>用户目标</td><td>错题状态 + 变式作答记录</td></tr>
+        <tr><td>错因 4 分类用户修正率 ≤ 20%（即 AI 判断准确率达 80%）</td><td>质量目标</td><td>用户手动改分类的比例</td></tr>
+        <tr><td>错题 7 日重练留存相对提升 15%</td><td>业务目标</td><td>上线前后 cohort 对比</td></tr>
+        <tr><td>单用户日均 AI 成本 ≤ ¥0.3</td><td>业务目标</td><td>token 用量 × 单价折算</td></tr>
+      </tbody>
+    </table>
+
+    <h3>1.4 非目标（Non-goals）</h3>
+    <div class="callout warn">
+      本版本<strong>明确不做</strong>以下内容，防止范围蔓延——每一条都曾出现在讨论中，均有意的排除：
+    </div>
+    <table>
+      <thead><tr><th style="width:34%">非目标</th><th>排除原因</th></tr></thead>
+      <tbody>
+        <tr><td>通用 AI 对话 / 自由提问助教</td><td>违背产品定位「不是通用 AI 聊天工具」；对话式助教是独立立项</td></tr>
+        <tr><td>主观题（解答题/作文）的自动判分</td><td>判定准确率与成本风险过高，v1 仅支持结构化题型（选择/填空）</td></tr>
+        <tr><td>拍照搜题 / 题库检索</td><td>与现有「错题识别（scan）」职责重叠，且涉及题库版权，不进本期</td></tr>
+        <tr><td>跨学科知识图谱重建</td><td>诊断结果只「写入」现有知识点体系，不动图谱结构</td></tr>
+        <tr><td>多语言 / 其他学段适配</td><td>目标用户锁定初高中，中文场景优先验证</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ═══════════ 2. 用户与场景 ═══════════ -->
+  <section id="s2">
+    <h2 class="sec">02 目标用户与使用场景</h2>
+    <p class="sec-note">Who：谁在用、什么场景下用、走什么流程</p>
+
+    <h3>2.1 用户画像</h3>
+    <div class="persona-grid">
+      <div class="persona">
+        <span class="name">小楠</span><span class="tag">核心画像 · 初中生</span>
+        <dl>
+          <dt>基本情况</dt><dd>七年级学生，数学/英语是主要失分科目，每天用 StudyTrace 做错题订正和今日复习。</dd>
+          <dt>痛点</dt><dd>订正就是把红笔答案抄上去，一周后同样的题换个数字又错；说不出自己「到底弱在哪」。</dd>
+          <dt>期望</dt><dd>「告诉我为什么错，再给我两道差不多的题练手，练对了才算真会。」</dd>
+        </dl>
+      </div>
+      <div class="persona">
+        <span class="name">阿哲</span><span class="tag">次要画像 · 高中生</span>
+        <dl>
+          <dt>基本情况</dt><dd>高二学生，错题量大（周均 20+ 道），时间紧，只愿意给错题本投入碎片时间。</dd>
+          <dt>痛点</dt><dd>不想每道题都看长篇讲解，只想快速确认错因归类，然后决定「这道值得重练还是放弃」。</dd>
+          <dt>期望</dt><dd>诊断结果一眼可扫，支持按错因筛选批量处理，AI 别太慢。</dd>
+        </dl>
+      </div>
+    </div>
+
+    <h3>2.2 核心使用流程</h3>
+    <p>新流程（蓝色环节为本功能新增）嵌入现有错题闭环，不改变已有状态机：</p>
+    <div class="flow">
+      <div class="flow-step"><span class="no">1</span><div class="t">订正错题</div><div class="d">填写 correctAnswer<br>状态进入 corrected</div></div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step" style="border-color:var(--brand); background:var(--brand-soft);"><span class="no">2</span><div class="t">AI 错因诊断</div><div class="d">输出四分类错因<br>+ 一句话解释</div></div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step" style="border-color:var(--brand); background:var(--brand-soft);"><span class="no">3</span><div class="t">生成变式题</div><div class="d">2–3 道同类变式<br>（选择/填空）</div></div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step"><span class="no">4</span><div class="t">重练作答</div><div class="d">作答后展示解析<br>结果回流掌握度</div></div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-step"><span class="no">5</span><div class="t">进入复习队列</div><div class="d">薄弱知识点提权<br>按遗忘曲线到期</div></div>
+    </div>
+
+    <h3>2.3 典型场景</h3>
+    <table>
+      <thead><tr><th style="width:22%">场景</th><th>描述</th></tr></thead>
+      <tbody>
+        <tr><td>订正后即时诊断</td><td>小楠晚自习订正完一道一元一次方程错题，点击「AI 诊断」，8 秒内看到错因「概念理解不清：移项未变号」与涉及的 2 个知识点，顺手生成 3 道变式题，2 对 1 错。</td></tr>
+        <tr><td>周末批量清理</td><td>阿哲周日在错题库按「错因 = 计算失误」筛选出 12 道题，逐题快速过一遍变式，把反复失手的 3 道标星加入今日复习。</td></tr>
+        <tr><td>考前薄弱冲刺</td><td>小楠在「学习进展」页看到错因分布饼图里「概念理解不清」占 55%，点进去看对应知识点列表，按列表定向复习两天后该占比降到 38%。</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ═══════════ 3. 核心功能需求 ═══════════ -->
+  <section id="s3">
+    <h2 class="sec">03 核心功能需求</h2>
+    <p class="sec-note">What：按 P0（没有就不能上线）/ P1（体验增强，快速跟进）/ P2（远期规划）三级排列</p>
+
+    <h3>3.1 需求总览</h3>
+    <table>
+      <thead><tr><th style="width:12%">优先级</th><th style="width:34%">需求</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill p0">P0</span></td><td>F1 · 单题 AI 错因诊断</td><td>对 corrected/reviewing 状态的错题，调用 DeepSeek 输出错因四分类 + 解释</td></tr>
+        <tr><td><span class="pill p0">P0</span></td><td>F2 · 错因字段落地与筛选</td><td>错因写入错题数据模型，错题库支持按错因筛选、可手动修改</td></tr>
+        <tr><td><span class="pill p0">P0</span></td><td>F3 · 变式题生成与重练</td><td>一键生成 2–3 道同类变式题（选择/填空），作答判定后回流掌握度</td></tr>
+        <tr><td><span class="pill p1">P1</span></td><td>F4 · 错因统计面板</td><td>学习进展页新增错因分布视图，支持下钻到错题列表</td></tr>
+        <tr><td><span class="pill p1">P1</span></td><td>F5 · 薄弱知识点联动</td><td>诊断出的薄弱知识点在今日复习队列中提高优先级</td></tr>
+        <tr><td><span class="pill p1">P1</span></td><td>F6 · 诊断失败兜底</td><td>失败原因明确展示 + 一键重试；不影响错题本任何既有功能</td></tr>
+        <tr><td><span class="pill p2">P2</span></td><td>F7 · 错因周报</td><td>本周总结中生成错因变化趋势与改进建议</td></tr>
+        <tr><td><span class="pill p2">P2</span></td><td>F8 · 变式难度自适应</td><td>依据历史作答动态调整生成题难度梯度</td></tr>
+      </tbody>
+    </table>
+
+    <h3>3.2 P0 需求详情</h3>
+
+    <div class="story">
+      <div class="story-id">F1 · US-1 单题诊断</div>
+      <div class="story-text">作为<em>完成订正的学生</em>，我希望<em>点击「AI 诊断」后看到这道题的错因分类和一句话解释</em>，以便<em>知道这道题到底败在哪里，而不是只把答案抄一遍</em>。</div>
+      <div class="ac-title">验收标准（Given / When / Then）</div>
+      <ul class="ac">
+        <li><b class="gwn">给定</b>一道状态为 <code>corrected</code> 且 <code>questionText</code>、<code>correctAnswer</code> 非空的错题，<b class="gwn">当</b>用户点击「AI 诊断」，<b class="gwn">那么</b> 500ms 内出现加载反馈，20s 内返回结果：错因分类（四选一）+ ≤ 80 字解释 + 关联知识点（0–3 个）。</li>
+        <li><b class="gwn">给定</b>状态为 <code>draft</code> 或 <code>confirmed</code>（未订正）的错题，<b class="gwn">当</b>用户查看详情页，<b class="gwn">那么</b>不出现「AI 诊断」入口；诊断接口收到此类请求时返回明确错误码，前端提示「请先完成订正」。</li>
+        <li><b class="gwn">给定</b>一道已有诊断结果的错题，<b class="gwn">当</b>用户再次点击诊断，<b class="gwn">那么</b>弹出确认（提示将覆盖旧结果），重新调用不产生重复记录。</li>
+        <li><b class="gwn">当</b>诊断请求失败（网络 / 后端未启动 / API 错误），<b class="gwn">那么</b>展示可读的失败原因（区分「网络异常 / 服务不可用 / AI 返回异常」三种），原错题数据无任何变更。</li>
+      </ul>
+    </div>
+
+    <div class="story">
+      <div class="story-id">F2 · US-2 错因落地与可修正</div>
+      <div class="story-text">作为<em>学生</em>，我希望<em>诊断结果自动写入这道错题的错因字段，而且我随时能手动改成我认为对的那一类</em>，以便<em>统计和筛选反映的是我认可的结果，不被 AI 的误判绑架</em>。</div>
+      <div class="ac-title">验收标准（Given / When / Then）</div>
+      <ul class="ac">
+        <li><b class="gwn">当</b>诊断成功返回，<b class="gwn">那么</b>错因、解释、AI 置信度、模型版本、诊断时间写入该错题记录（IndexedDB 本地），详情页即时可见，无需刷新。</li>
+        <li><b class="gwn">给定</b>任一已有错因的错题，<b class="gwn">当</b>用户通过下拉手动修改错因分类，<b class="gwn">那么</b>保存后字段来源标记为 <code>manual</code>，统计面板按修改后的分类计算。</li>
+        <li><b class="gwn">当</b>用户修改错因时，<b class="gwn">那么</b>该次「AI 分类 → 用户修正」作为质量样本被记录（仅本地），用于 1.3 节「分类修正率 ≤ 20%」指标的统计。</li>
+        <li><b class="gwn">给定</b>升级前已存在的旧错题（无错因字段），<b class="gwn">当</b>打开错题库，<b class="gwn">那么</b>错因列显示「未诊断」占位，既有筛选与复习流程不受任何影响（IndexedDB v12 → v13 迁移零破坏）。</li>
+      </ul>
+    </div>
+
+    <div class="story">
+      <div class="story-id">F3 · US-3 举一反三变式重练</div>
+      <div class="story-text">作为<em>学生</em>，我希望<em>诊断后一键生成 2–3 道同类变式题并直接作答</em>，以便<em>验证我是否真的掌握了这个考点，而不是背住了原题答案</em>。</div>
+      <div class="ac-title">验收标准（Given / When / Then）</div>
+      <ul class="ac">
+        <li><b class="gwn">给定</b>一道已完成诊断的错题，<b class="gwn">当</b>用户点击「生成变式题」，<b class="gwn">那么</b>生成 2–3 遘结构化题目（单选或多选/填空），每题含题干、选项或答案、≤ 100 字解析、难度标签；生成内容与原题共用同一知识点上下文。</li>
+        <li><b class="gwn">当</b>用户作答并提交，<b class="gwn">那么</b>即时判定对错并展示解析；<b class="gwn">作答前解析与答案默认不可见</b>（防抄答案的设计约束）。</li>
+        <li><b class="gwn">给定</b>某道错题的全部变式题均作答且全部答对，<b class="gwn">当</b>用户回到该错题详情，<b class="gwn">那么</b>标记「举一反三通过」，且该错题的 <code>consecutiveCorrect</code> 计入现有掌握逻辑（沿用连续答对 3 次毕业阈值，变式全对按 1 次计）。</li>
+        <li><b class="gwn">当</b>变式题生成失败或用户认为题目超纲/有误，<b class="gwn">那么</b>支持「重新生成」（每日上限 10 次）与「跳过」，跳过不留任何未完成状态。</li>
+        <li><b class="gwn">给定</b>原题为主观题或无法结构化的题型，<b class="gwn">当</b>用户点击生成，<b class="gwn">那么</b>前端提示「该题型暂不支持变式重练」，不发起请求。</li>
+      </ul>
+    </div>
+
+    <h3>3.3 P1 需求详情</h3>
+
+    <div class="story">
+      <div class="story-id">F4 · US-4 错因统计面板</div>
+      <div class="story-text">作为<em>学生</em>，我希望<em>在学习进展页看到我的错因分布和变化趋势</em>，以便<em>发现自己的坏习惯（比如总在计算上翻车）并针对性改进</em>。</div>
+      <div class="ac-title">验收标准</div>
+      <ul class="ac">
+        <li>学习进展页新增「错因分布」卡片：四分类占比（环形图）+ 近 4 周趋势；点击某分类下钻到按时间倒序的错题列表。</li>
+        <li>统计口径 = 已诊断错题；「未诊断」单独计数展示，避免样本偏差误导。</li>
+        <li>手动修改过的错因以修改后分类参与统计（与 F2 一致）。</li>
+      </ul>
+    </div>
+
+    <div class="story">
+      <div class="story-id">F5 · US-5 薄弱知识点联动复习</div>
+      <div class="story-text">作为<em>学生</em>，我希望<em>诊断发现的薄弱知识点在「今日学习」里被优先推荐</em>，以便<em>复习时间花在最可能再错的地方</em>。</div>
+      <div class="ac-title">验收标准</div>
+      <ul class="ac">
+        <li>当一道错题被诊断为「概念理解不清」或「解题方法缺失」，其关联知识点获得权重加成，在今日学习「薄弱知识点」区块排序前移。</li>
+        <li>加成只影响排序，不改变到期规则（<code>isWrongAnswerDue</code> 逻辑不动）；变式全部答对后加成自动解除。</li>
+      </ul>
+    </div>
+
+    <div class="story">
+      <div class="story-id">F6 · US-6 失败兜底</div>
+      <div class="story-text">作为<em>在弱网或后端未启动环境使用的学生</em>，我希望<em>AI 失败时有明确的提示和重试入口，其余功能完全不受影响</em>，以便<em>AI 故障不摧毁我对产品的信任</em>。</div>
+      <div class="ac-title">验收标准</div>
+      <ul class="ac">
+        <li>诊断/生成失败自动重试 1 次（复用后端多 Key 轮换），仍失败则展示分类原因 + 「重试」按钮。</li>
+        <li>AI 全链路不可用时，错题录入、订正、复习、毕业等既有流程 100% 可用（AI 为纯增量路径）。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ═══════════ 4. 非功能需求 ═══════════ -->
+  <section id="s4">
+    <h2 class="sec">04 非功能需求</h2>
+    <p class="sec-note">Constraints：性能、安全、稳定性、兼容性、成本、合规的具体门槛，全部可验证</p>
+    <table>
+      <thead><tr><th style="width:14%">维度</th><th style="width:48%">要求</th><th>验证方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>性能</strong></td>
+          <td>诊断接口 P50 ≤ 8s、P95 ≤ 20s（DeepSeek 流式返回）；请求发出 ≤ 500ms 内出现加载反馈；诊断期间错题列表/录入等本地 IndexedDB 操作零阻塞。</td>
+          <td>压测脚本 + 前端 Performance 面板抽查</td>
+        </tr>
+        <tr>
+          <td><strong>安全</strong></td>
+          <td>API Key 仅存于后端 <code>backend/.env</code>，前端零暴露（沿用现有代理架构）；发送至 DeepSeek 的内容仅限题目文本/答案/学科章节上下文，不含用户账号等身份信息。</td>
+          <td>代码审计（Key 不出现在前端 bundle）+ 请求抓包核对字段</td>
+        </tr>
+        <tr>
+          <td><strong>稳定性</strong></td>
+          <td>AI 失败自动重试 1 次；诊断链路失败率 ≥ 5% 时在日志中告警；AI 整体不可用时错题核心流程 100% 可用（可降级为无 AI 的手动模式）。</td>
+          <td>故障注入测试（断网/停后端/无效 Key 三场景）</td>
+        </tr>
+        <tr>
+          <td><strong>兼容性</strong></td>
+          <td>Chrome/Edge ≥ 100、Safari ≥ 15（桌面 + 移动端浏览器）；IndexedDB v12 → v13 平滑迁移，旧数据（无错因字段）显示「未诊断」且功能无损；弱网（≤ 1Mbps）超时延长至 30s 并明确提示。</td>
+          <td>三浏览器手动回归 + 迁移单测（复用现有 Vitest 迁移测试范式）</td>
+        </tr>
+        <tr>
+          <td><strong>成本</strong></td>
+          <td>单次诊断 / 变式生成的输入输出 token 上限接入现有 <code>aiPolicy</code> 截断；单用户单日诊断 ≤ 50 次、变式重新生成 ≤ 10 次（软上限，超限提示次日恢复）。</td>
+          <td>单元测试边界值 + token 用量日报表</td>
+        </tr>
+        <tr>
+          <td><strong>隐私合规</strong></td>
+          <td>产品面向未成年人：隐私声明更新，明示「错题文本将发送至 DeepSeek API 处理」；不开启任何训练数据授权；诊断原始记录仅存本地 IndexedDB，不上云（与现有数据策略一致）。</td>
+          <td>法务/合规评审（开放问题 Q2，见第 07 节）</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ═══════════ 5. 成功衡量指标 ═══════════ -->
+  <section id="s5">
+    <h2 class="sec">05 成功衡量指标</h2>
+    <p class="sec-note">Measure：北极星定方向，驱动指标查过程，健康指标保底线；上线后第 1/4/12 周各评估一次</p>
+
+    <h3>5.1 指标体系</h3>
+    <table>
+      <thead><tr><th style="width:15%">层级</th><th style="width:32%">指标</th><th style="width:26%">目标值</th><th>口径说明</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><span class="pill" style="background:#eef2ff;color:#4f46e5;border:1px solid #c7d2fe">北极星</span></td>
+          <td><strong>举一反三闭环率</strong></td>
+          <td>≥ 40%（上线 30 天）<br>挑战值 55%</td>
+          <td>完成诊断的错题中，「全部变式题作答且全部答对」的比例</td>
+        </tr>
+        <tr>
+          <td rowspan="3"><span class="pill p1">驱动</span></td>
+          <td>诊断使用率</td><td>≥ 50%（30 天）</td><td>触发诊断的新订正错题 / 全部新订正错题</td>
+        </tr>
+        <tr><td>变式题完成率</td><td>≥ 60%</td><td>已作答的变式题 / 已生成的变式题</td></tr>
+        <tr><td>错题 7 日重练留存提升</td><td>相对 +15%</td><td>上线前后同周期 cohort 对比</td></tr>
+        <tr>
+          <td rowspan="3"><span class="pill na">健康</span></td>
+          <td>AI 诊断成功率</td><td>≥ 95%</td><td>成功返回且用户未点「结果不准确」/ 全部请求</td></tr>
+          <td>P95 诊断耗时</td><td>≤ 20s</td><td>请求发出到结果完整渲染</td></tr>
+          <td>单用户日均 AI 成本</td><td>≤ ¥0.3</td><td>token 用量 × DeepSeek 单价折算</td></tr>
+      </tbody>
+    </table>
+
+    <h3>5.2 反向指标（防「指标好看、体验变差」）</h3>
+    <ul class="plain">
+      <li><strong>变式题首答正确率不应高于 85%</strong>——过高说明 AI 生成的题太简单，「举一反三」没有训练价值，需上调生成难度。</li>
+      <li><strong>错因手动修正率不应高于 20%</strong>——过高说明诊断质量不达标，触发模型/提示词迭代。</li>
+      <li><strong>诊断使用率上升但错题录入量下降 ≥ 10%</strong>——警惕用户因「怕麻烦」减少录入，违背核心闭环。</li>
+    </ul>
+  </section>
+
+  <!-- ═══════════ 6. 边界与风险 ═══════════ -->
+  <section id="s6">
+    <h2 class="sec">06 潜在边界情况与风险</h2>
+    <p class="sec-note">Risk：异常场景、外部依赖、应对策略与负责人</p>
+
+    <h3>6.1 异常与边界场景</h3>
+    <table>
+      <thead><tr><th style="width:26%">场景</th><th style="width:14%">影响</th><th>应对建议</th></tr></thead>
+      <tbody>
+        <tr><td>AI 错因诊断不准 / 幻觉（如编造不存在的知识点）</td><td>中</td><td>错因支持手动修正（F2）；知识点仅从用户已有知识点列表中匹配，禁止 AI 新造；「不准确」反馈按钮回收样本</td></tr>
+        <tr><td>变式题超纲、与原题考点无关或答案错误</td><td>高</td><td>生成时注入学科 + 章节 + 难度约束；支持跳过与重新生成（F3）；首期限数学单科灰度验证后再放开</td></tr>
+        <tr><td>学生用变式题「抄 AI 答案」刷完成率</td><td>中</td><td>作答前答案与解析强制隐藏；反向指标监控首答正确率（5.2 节）</td></tr>
+        <tr><td>错题处于 draft/confirmed 未订正状态就请求诊断</td><td>低</td><td>前端隐藏入口 + 后端状态校验双保险，返回明确错误码（US-1 验收标准第 2 条）</td></tr>
+        <tr><td>无网络 / 后端未启动 / DeepSeek 服务故障</td><td>高</td><td>三层降级：自动重试 1 次 → 可读错误分类提示 → 完全跳过 AI；核心流程零依赖 AI</td></tr>
+        <tr><td>旧数据迁移失败或 IndexedDB 空间不足</td><td>中</td><td>v13 迁移仅做「新增可选字段」，不重写既有记录；迁移前自动触发本地导出提醒（沿用现有备份提醒机制）</td></tr>
+        <tr><td>成本失控（脚本滥用 / 病毒式高频使用）</td><td>中</td><td>token 上限 + 单用户日限额（非功能·成本）+ 每日 token 用量报表监控</td></tr>
+      </tbody>
+    </table>
+
+    <h3>6.2 外部依赖项</h3>
+    <table>
+      <thead><tr><th style="width:26%">依赖</th><th style="width:40%">说明</th><th>风险与对策</th></tr></thead>
+      <tbody>
+        <tr><td>DeepSeek API</td><td>诊断与变式生成的唯一模型服务（现有代理：多 Key 轮换 + 去重）</td><td>SLA 无承诺，故障即功能不可用 → 降级设计 + 多 Key 冗余（已有）</td></tr>
+        <tr><td>模型能力上限</td><td><code>deepseek-v4-flash</code> 的错因分类与出题质量</td><td>上线前用 50 道人工标注错题做小样本评估，不达标则换档模型或收窄承诺</td></tr>
+        <tr><td>ECharts CDN（仅本文档）</td><td>第 08 节雷达图渲染</td><td>离线时图表区显示占位，不影响文档文本阅读</td></tr>
+        <tr><td>浏览器环境</td><td>IndexedDB、ES2020+ 支持</td><td>已在兼容性范围（第 04 节）内约束</td></tr>
+      </tbody>
+    </table>
+
+    <h3>6.3 主要风险登记</h3>
+    <table>
+      <thead><tr><th style="width:36%">风险</th><th style="width:12%">概率</th><th style="width:12%">影响</th><th>缓解动作</th></tr></thead>
+      <tbody>
+        <tr><td>AI 分类准确率达不到 80%，用户失去信任</td><td>中</td><td>高</td><td>上线前小样本评估（6.2）；提示词迭代预算预留 2 轮；手动修正通道常开</td></tr>
+        <tr><td>变式重练拉长订正耗时，学生流失</td><td>中</td><td>中</td><td>变式作答设计为可跳过；监控录入量反向指标（5.2）</td></tr>
+        <tr><td>未成年人数据合规瑕疵</td><td>低</td><td>高</td><td>Q2 阻塞项解决前不上线；隐私声明先行更新</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ═══════════ 7. 假设与开放问题 ═══════════ -->
+  <section id="s7">
+    <h2 class="sec">07 待确认的假设与开放问题</h2>
+    <p class="sec-note">评审会前请各位认领：标「阻塞」的问题未决前不进入开发</p>
+
+    <h3>7.1 关键假设（按影响排序）</h3>
+    <table>
+      <thead><tr><th style="width:10%">编号</th><th style="width:52%">假设</th><th>验证方式 / 失效预案</th></tr></thead>
+      <tbody>
+        <tr><td>A1</td><td>DeepSeek 对「错因四分类」的判断达到可用水平（用户修正率 ≤ 20%）</td><td>上线前 50 题人工标注评估；不达标则收窄为二分类（概念型 / 非概念型）</td></tr>
+        <tr><td>A2</td><td>学生愿意在订正后多花 30–60 秒完成 1–3 道变式题</td><td>灰度期变式完成率观察；低于 40% 则将变式改为「明日复习」异步入口</td></tr>
+        <tr><td>A3</td><td>四分类（概念不清 / 审题偏差 / 计算失误 / 方法缺失）可覆盖 ≥ 90% 场景</td><td>统计「其他/无法归类」占比，超 10% 触发分类体系修订</td></tr>
+        <tr><td>A4</td><td>变式题判定用结构化题型（选择/填空）即可支撑闭环价值</td><td>v1 上线后调研主观题需求强度，决定 v2 是否投入</td></tr>
+      </tbody>
+    </table>
+
+    <h3>7.2 开放问题</h3>
+    <table>
+      <thead><tr><th style="width:10%">编号</th><th style="width:44%">问题</th><th style="width:16%">建议责任人</th><th>是否阻塞</th></tr></thead>
+      <tbody>
+        <tr><td>Q1</td><td>诊断触发方式：订正完成自动触发，还是用户手动点击？（自动体验好但成本 ×N，建议默认手动 + 设置项可开自动）</td><td>产品</td><td><span class="pill p0">阻塞</span></td></tr>
+        <tr><td>Q2</td><td>DeepSeek API 处理未成年人学习内容的合规确认（API 条款、数据留存政策）</td><td>法务 / 产品</td><td><span class="pill p0">阻塞</span></td></tr>
+        <tr><td>Q3</td><td>变式题 v1 题型范围确认：仅单选？是否含多选与填空？</td><td>产品 + 设计</td><td><span class="pill p0">阻塞</span></td></tr>
+        <tr><td>Q4</td><td>变式题存储：独立新表，还是挂在错题记录 meta 下？（影响 v13 迁移方案，建议 meta 挂载）</td><td>工程</td><td>非阻塞</td></tr>
+        <tr><td>Q5</td><td>北极星指标埋点方案：本地 IndexedDB 数据不上云，闭环率统计基于本地聚合，如何兼顾离线场景？</td><td>工程 + 数据</td><td>非阻塞</td></tr>
+        <tr><td>Q6</td><td>错因是否需要「粗心」这一家长视角的分类标签？（家长反馈高频词，但与「计算失误」语义重叠）</td><td>产品</td><td>非阻塞</td></tr>
+        <tr><td>Q7</td><td>诊断入口视觉方案：详情页按钮 vs 订正流程内嵌步骤，需设计出两版对比稿</td><td>设计</td><td>非阻塞</td></tr>
+      </tbody>
+    </table>
+
+    <h3>7.3 评审建议关注点</h3>
+    <ul class="plain">
+      <li>产品：闭环率 40% 的目标是否激进？灰度范围（先数学单科）是否认可？</li>
+      <li>设计：变式作答的「防抄答案」交互（US-3 第 2 条）如何兼顾流畅感？</li>
+      <li>工程：v13 迁移与诊断触发时机（Q1/Q4）的技术方案排期；<code>aiPolicy</code> token 上限的取值校准。</li>
+    </ul>
+  </section>
+
+  <!-- ═══════════ 8. 附录 雷达图 ═══════════ -->
+  <section id="s8">
+    <h2 class="sec">08 附录 · 评审雷达图</h2>
+    <p class="sec-note">两张雷达图：功能立项综合评估 &amp; 非功能需求严格度基线（1–5 分制，评审时可现场调整打分）</p>
+
+    <div class="chart-pair">
+      <div id="radarA" class="chart"></div>
+      <div id="radarB" class="chart"></div>
+    </div>
+    <p class="chart-caption">左图：六维立项评估——本功能（实线）对比「一般新功能基线」（虚线），学习闭环贡献与数据就绪度是最大优势，差异化受限于竞品 AI 解题的成熟度。右图：六维非功能严格度——隐私合规与稳定性按最高标准（面向未成年人 + 纯增量路径设计），性能与兼容性取工程可验证的中高标准。</p>
+  </section>
+
+  <footer>
+    StudyTrace · AI 错题诊断与举一反三 — PRD v1.0 草案 · 2026-09-06 ·
+    文中代码引用（<code>wrongAnswerStatus</code> 状态机 / <code>aiPolicy</code> / IndexedDB v12）均来自仓库现状，供评审对照。评审通过后由产品更新状态徽章并归档至 docs/。
+  </footer>
+</div>
+
+<script>
+function renderRadar(id, option) {
+  var el = document.getElementById(id);
+  if (!el || typeof echarts === 'undefined') {
+    el.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#9ca3af;font-size:13px;">图表库加载失败（需联网加载 ECharts CDN），文本内容不受影响</div>';
+    return;
+  }
+  var c = echarts.init(el);
+  c.setOption(option);
+  window.addEventListener('resize', function () { c.resize(); });
+}
+
+var axisCommon = { axisLine: { lineStyle: { color: '#d1d5db' } }, axisLabel: { color: '#6b7280', fontSize: 12 }, splitArea: { areaStyle: { color: ['#ffffff', '#f8f9fb'] } }, splitLine: { lineStyle: { color: '#e5e7eb' } } };
+
+renderRadar('radarA', {
+  title: { text: '功能立项综合评估', left: 'center', top: 12, textStyle: { fontSize: 15, color: '#1f2937', fontWeight: 700 } },
+  tooltip: {},
+  legend: { bottom: 10, itemWidth: 14, textStyle: { color: '#4b5563', fontSize: 12 } },
+  radar: {
+    indicator: [
+      { name: '用户价值', max: 5 }, { name: '学习闭环贡献', max: 5 }, { name: '技术可行性', max: 5 },
+      { name: '数据就绪度', max: 5 }, { name: '差异化', max: 5 }, { name: '成本可控', max: 5 }
+    ],
+    radius: '62%', center: ['50%', '54%'], axisName: { color: '#374151', fontSize: 12 },
+    ...axisCommon
+  },
+  series: [{
+    type: 'radar',
+    data: [
+      { name: '本功能', value: [4.5, 5, 4, 4.5, 3.5, 4], areaStyle: { color: 'rgba(79,70,229,.18)' }, lineStyle: { color: '#4f46e5', width: 2.5 }, itemStyle: { color: '#4f46e5' }, symbolSize: 5 },
+      { name: '一般新功能基线', value: [3.5, 3, 3.5, 3, 3, 3.5], areaStyle: { color: 'rgba(148,163,184,.10)' }, lineStyle: { color: '#94a3b8', width: 1.6, type: 'dashed' }, itemStyle: { color: '#94a3b8' }, symbolSize: 4 }
+    ]
+  }]
+});
+
+renderRadar('radarB', {
+  title: { text: '非功能需求严格度基线', left: 'center', top: 12, textStyle: { fontSize: 15, color: '#1f2937', fontWeight: 700 } },
+  tooltip: {},
+  radar: {
+    indicator: [
+      { name: '性能', max: 5 }, { name: '安全', max: 5 }, { name: '稳定性', max: 5 },
+      { name: '兼容性', max: 5 }, { name: '成本控制', max: 5 }, { name: '隐私合规', max: 5 }
+    ],
+    radius: '62%', center: ['50%', '54%'], axisName: { color: '#374151', fontSize: 12 },
+    ...axisCommon
+  },
+  series: [{
+    type: 'radar',
+    data: [
+      { name: '目标严格度', value: [4, 5, 5, 4, 4, 5], areaStyle: { color: 'rgba(5,150,105,.16)' }, lineStyle: { color: '#059669', width: 2.5 }, itemStyle: { color: '#059669' }, symbolSize: 5 }
+    ],
+    label: { show: true, color: '#059669', formatter: function (p) { return p.value; } }
+  }]
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,145 @@
+name: verify
+
+# E-11 / G-09：CI 覆盖仓库单元测试、真实浏览器 E2E 和生产运行 smoke。
+# 与本地 `npm run verify` 等价，拆成独立步骤便于定位失败环节。
+# ST-AUD-015：追加「生产依赖审计」与「秘密模式检查」两步，只用 shell + 仓库已有能力，
+#             不引入新的第三方 action。
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+            backend/package-lock.json
+            e2e/package-lock.json
+
+      - name: 安装依赖（按锁文件）
+        run: |
+          npm ci
+          cd frontend && npm ci
+          cd ../backend && npm ci
+          cd ../e2e && npm ci
+
+      - name: 安装 Chromium（Playwright）
+        run: cd e2e && npx playwright install --with-deps chromium
+
+      - name: 前端测试（vitest run）
+        run: cd frontend && npx vitest run
+
+      - name: 前端生产构建
+        run: cd frontend && npm run build
+
+      - name: 前端真实浏览器 E2E
+        run: cd e2e && npm test
+
+      # ST-AUD-017：构建产物 smoke——确认构建真的产出了「可被后端托管的入口资源」，
+      # 与本地「轻量启动」的入口资源检查同源。纯静态检查：不启动服务、不依赖网络。
+      - name: 前端构建产物 smoke 检查
+        run: |
+          set -euo pipefail
+          test -f frontend/dist/index.html
+          entry=$(grep -oE 'src="[^"]*/assets/[^"]*\.js"' frontend/dist/index.html | head -n 1 | sed -E 's/^src="//; s/"$//')
+          test -n "$entry"
+          test -f "frontend/dist${entry}"
+          echo "OK：构建产物入口资源 ${entry} 存在"
+
+      # ST-AUD-017：运行时 smoke——真启动一次服务，验证「生产静态托管」这条用户路径
+      # 与认证接线在实际进程里成立（不是 jsdom、不是 stub）。
+      # 用非默认端口 3210，令牌文件指向临时目录（不碰仓库里的 backend/.auth-token），
+      # 断言：/ 返回 200 且含入口资源 → 该资源可被取到 → /api/ai/health 未带凭证返回 401。
+      - name: 运行时 smoke（启动服务 + 静态托管 + 认证接线）
+        run: |
+          set -euo pipefail
+          TMPD=$(mktemp -d)
+          PORT=3210 STUDYTRACE_TOKEN_FILE="$TMPD/token" node backend/src/index.js > "$TMPD/server.log" 2>&1 &
+          server_pid=$!
+          cleanup() { kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true; }
+          trap cleanup EXIT
+
+          ready=""
+          for _ in $(seq 1 40); do
+            if curl -sf --noproxy '*' -o /dev/null http://127.0.0.1:3210/ 2>/dev/null; then ready=1; break; fi
+            sleep 0.5
+          done
+          if [ -z "$ready" ]; then
+            echo "::error::服务在 20s 内未就绪"
+            tail -n 30 "$TMPD/server.log"
+            exit 1
+          fi
+
+          code=$(curl -s --noproxy '*' -o "$TMPD/index.html" -w '%{http_code}' http://127.0.0.1:3210/)
+          test "$code" = "200"
+          entry=$(grep -oE '/assets/[^"]*\.js' "$TMPD/index.html" | head -n 1)
+          test -n "$entry"
+          asset_code=$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' "http://127.0.0.1:3210${entry}")
+          test "$asset_code" = "200"
+          health_code=$(curl -s --noproxy '*' -o /dev/null -w '%{http_code}' http://127.0.0.1:3210/api/ai/health)
+          test "$health_code" = "401"
+          echo "OK：静态托管 index.html=200、入口资源 ${entry}=200、未认证 /api/ai/health=401"
+
+      - name: 后端测试（node --test）
+        run: cd backend && npm test
+
+      - name: 后端语法检查（node --check）
+        run: cd backend && find src -name '*.js' -exec node --check {} +
+
+      # ST-AUD-015：生产依赖审计（--omit=dev，只覆盖真正随服务运行的依赖）。
+      # 已收紧为**硬门禁**：ST-AUD-014 的可修项已全部升级（前后端各 0 个可修告警），
+      # 阈值取 --audit-level=high —— 剩余的是 2 条 moderate（react-router 需 7.x 大版本
+      # 才能修：一条是 SSR 水合、本项目纯 SPA 不适用；另一条是反斜杠开放重定向，
+      # 已在 Auth.jsx 用 safeReturnTo() 挡掉，见 src/utils/safeReturnTo.js）。
+      # 只要出现新的 high/critical，CI 立刻红。
+      - name: 生产依赖审计（npm audit --omit=dev --audit-level=high）
+        run: |
+          set -uo pipefail
+          failed=""
+          for dir in . frontend backend; do
+            echo "::group::npm audit --omit=dev --audit-level=high  ($dir)"
+            if ! (cd "$dir" && npm audit --omit=dev --audit-level=high); then
+              failed="$failed $dir"
+            fi
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::生产依赖出现 high/critical 告警的安装树:${failed}"
+            exit 1
+          fi
+          echo "三棵安装树的生产依赖均无 high/critical 告警"
+
+      # ST-AUD-015：秘密模式检查。只扫描「纳入版本管理」的文件（git ls-files），
+      # 因此 .gitignore 掉的 backend/.env、node_modules、dist、logs 天然不在范围内。
+      # 命中即失败（硬门禁）：密钥/私钥入库是不可接受的残留；已在本机对当前 232 个
+      # 受控文件试跑，零命中，不会造成恒红。
+      - name: 秘密模式检查（受控文件）
+        run: |
+          set -uo pipefail
+          files=$(git ls-files | grep -vE '(^|/)(node_modules|dist|logs)/|package-lock\.json$' || true)
+          if [ -z "$files" ]; then
+            echo "没有可扫描的受控文件"
+            exit 0
+          fi
+          tracked_env=$(git ls-files | grep -E '(^|/)\.env$' || true)
+          if [ -n "$tracked_env" ]; then
+            echo "::error::受控文件里出现 .env：$tracked_env"
+            exit 1
+          fi
+          patterns='sk-[A-Za-z0-9]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}'
+          hits=$(printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 grep -nIE "$patterns" 2>/dev/null || true)
+          if [ -n "$hits" ]; then
+            echo "::error::检测到疑似密钥/私钥模式："
+            printf '%s\n' "$hits"
+            exit 1
+          fi
+          echo "秘密模式检查通过（扫描 $(printf '%s\n' "$files" | wc -l | tr -d ' ') 个受控文件）"

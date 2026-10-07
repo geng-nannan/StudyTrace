@@ -85,22 +85,50 @@ export { useStore }
 
 ### 4. 测试实现 (T04)
 
-| 测试文件 | 测试数量 | 覆盖范围 |
-|----------|----------|----------|
-| `notesSlice.test.js` | 12 | addNote, updateNote, deleteNote, reorder, folders, search, sort |
-| `flashcardSlice.test.js` | 11 | addFlashcard, processReview, SM-2, starred, undoDelete |
-| `knowledgeSlice.test.js` | 18 | graph CRUD, undo/redo, snapshots, tabs, lock/hidden, UI params |
-| `aiSlice.test.js` | 6 | aiConfig CRUD, loadAiConfigFromDB |
-| `analyticsSlice.test.js` | 12 | heatmap, streak, goals, pomodoro, studyTime |
-| `learningSlice.test.js` | 23 | reflections, feynman, cycles, contentLinks, tags, exams, search |
-| `gamificationSlice.test.js` | 8 | checkAchievements, export/import count, getAllAchievements |
-| `appSlice.test.js` | 11 | theme, loadAllDataFromDB, import/export, clearAllCache |
-| `crossSlice.test.js` | 8 | 跨 slice 调用（checkAchievements, ensureTagsExist, clearAllCache） |
-| `migration.test.js` | 9 | 迁移标记, 数据迁移, 格式转换, 合入操作 |
+> 下表是 2026-09 切片层的历史快照，**不是当前总数**。当前状态的唯一入口是根目录 `npm run verify`。
 
-**总计：117 个测试，全部通过。**
+| 测试文件 | 覆盖范围（历史快照） |
+|----------|----------|
+| `notesSlice.test.js` | addNote, updateNote, deleteNote, reorder, folders, search, sort, IndexedDB updatedAt |
+| `flashcardSlice.test.js` | addFlashcard, processReview, SM-2, starred, undoDelete, 闪卡草稿字节预算与降级标识 |
+| `knowledgeSlice.test.js` | graph CRUD, undo/redo, snapshots, tabs, lock/hidden, UI params |
+| `aiSlice.test.js` | aiConfig CRUD, loadAiConfigFromDB |
+| `analyticsSlice.test.js` | heatmap, streak, goals, pomodoro, studyTime |
+| `learningSlice.test.js` | reflections, feynman, cycles, contentLinks, tags, exams, search |
+| `gamificationSlice.test.js` | checkAchievements, export/import count, getAllAchievements |
+| `appSlice.test.js` | theme, loadAllDataFromDB, import/export, clearAllCache |
+| `crossSlice.test.js` | 跨 slice 调用（checkAchievements, ensureTagsExist, clearAllCache） |
+| `migration.test.js` | 迁移标记, 数据迁移, 格式转换, 合入操作 |
 
-### 5. 清理 (T05)
+### 5. 当前测试面与验证方式
+
+**维护入口（唯一）：**
+
+```bash
+npm run verify    # 根目录：前端 vitest run → 前端 vite build → 后端 node --test → 后端 node --check
+```
+
+CI 使用同一组命令：`.github/workflows/verify.yml`（push 到 main 与 PR 时触发）。
+
+**最近一次验证（2026-09-26，本机 Node v24.18.0）：**
+
+| 阶段 | 命令 | 结果 |
+|------|------|------|
+| 前端测试 | `cd frontend && npx vitest run` | 57 个文件 / 751 个用例通过 |
+| 前端构建 | `cd frontend && npm run build` | 成功（2.69s） |
+| 后端测试 | `cd backend && npm test` | 167 个用例通过，0 失败 |
+| 后端语法检查 | `find src -name '*.js' -exec node --check {} +` | 通过 |
+| 汇总 | `npm run verify` | exit=0 |
+
+**测试层级：** 前端含 slices / services / components / pages / integration / migration / regression 七类；后端含认证、AI 限流与图片、模型统一、健康探测、路径安全、批改等。
+
+**明确未覆盖（不等于通过）：**
+
+- 无真实浏览器端到端（E2E）用例：图片上传→复核→入库、笔记自动保存失败、Supabase 登录、生产静态托管均未自动化验证
+- Obsidian 本地笔记模式：已有 12 个 **jsdom 页面组件测试**（`pages/NotesLocalMode.test.jsx`：进入/退出、保存成功时间一致、PUT 与 POST 失败后重试、删除失败不移除、生成复习卡用 vault 笔记内容、知识点写回 vault）。**这不是浏览器 E2E**：真实浏览器 + 真实后端 HTTP + 实际 vault 文件系统的「本地笔记切换」链路仍未验证
+- 上游 `servedModel` 未在真实部署环境实测（需凭据）；本机仅以 axios stub 验证探测与漂移判定逻辑
+
+### 6. 清理 (T05，历史记录)
 
 - 删除 3 个 D3KnowledgeGraph 备份文件
 - grep 扫描：前端无硬编码 localhost:3001 和 API key

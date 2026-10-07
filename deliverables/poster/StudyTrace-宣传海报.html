@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family:'Jura'; src:url('file:///tmp/st_poster/fonts/Jura-Light.ttf') format('truetype'); font-weight:300; }
+  @font-face { font-family:'Jura'; src:url('file:///tmp/st_poster/fonts/Jura-Medium.ttf') format('truetype'); font-weight:500; }
+  @font-face { font-family:'JBMono'; src:url('file:///tmp/st_poster/fonts/JetBrainsMono-Regular.ttf') format('truetype'); font-weight:400; }
+  @font-face { font-family:'JBMono'; src:url('file:///tmp/st_poster/fonts/JetBrainsMono-Bold.ttf') format('truetype'); font-weight:700; }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { background:#04060C; }
+
+  .poster {
+    position:relative; width:1400px; height:2100px; overflow:hidden;
+    background:#05070F;
+    font-family:'Jura','PingFang SC','Hiragino Sans GB','Heiti SC',sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* ── 极光网格渐变底 ───────────────────────────── */
+  .base-grad { position:absolute; inset:0;
+    background:linear-gradient(163deg,#05070F 0%,#0B1029 24%,#1A1146 50%,#0B2036 76%,#061620 100%); }
+  .aurora { position:absolute; inset:-12%; }
+  .aurora i { position:absolute; display:block; filter:blur(95px); mix-blend-mode:screen; }
+  .a1 { left:-8%;  top:-12%; width:80%; height:64%;
+        background:radial-gradient(circle at 50% 50%, rgba(112,78,255,.72) 0%, rgba(78,54,206,.30) 44%, rgba(0,0,0,0) 74%); }
+  .a2 { right:-16%; top:20%; width:86%; height:62%;
+        background:radial-gradient(circle at 50% 50%, rgba(26,206,232,.42) 0%, rgba(18,146,186,.17) 46%, rgba(0,0,0,0) 76%); }
+  .a3 { left:4%;   bottom:-16%; width:90%; height:66%;
+        background:radial-gradient(circle at 50% 50%, rgba(50,54,222,.52) 0%, rgba(34,38,152,.22) 46%, rgba(0,0,0,0) 76%); }
+  .a4 { left:22%;  top:34%; width:66%; height:46%;
+        background:radial-gradient(circle at 50% 50%, rgba(255,196,110,.14) 0%, rgba(255,180,90,.05) 44%, rgba(0,0,0,0) 72%); }
+  .a5 { right:-2%; bottom:0%; width:58%; height:46%;
+        background:radial-gradient(circle at 50% 50%, rgba(126,92,255,.38) 0%, rgba(0,0,0,0) 70%); }
+  .a6 { left:-6%;  bottom:8%; width:48%; height:40%;
+        background:radial-gradient(circle at 50% 50%, rgba(35,201,168,.20) 0%, rgba(0,0,0,0) 70%); }
+  .a7 { right:14%; top:52%; width:44%; height:34%;
+        background:radial-gradient(circle at 50% 50%, rgba(79,216,232,.16) 0%, rgba(0,0,0,0) 72%); }
+
+  .vignette { position:absolute; inset:0;
+    background:radial-gradient(ellipse 80% 64% at 50% 44%, rgba(0,0,0,0) 32%, rgba(2,3,10,.64) 100%); }
+  .grain { position:absolute; inset:0; opacity:.06; mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.86' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='240' height='240' filter='url(%23n)'/></svg>"); }
+  .scanlines { position:absolute; inset:0; opacity:.13;
+    background:repeating-linear-gradient(to bottom, rgba(255,255,255,.05) 0 1px, rgba(0,0,0,0) 1px 4px); }
+
+  /* 印刷套准角标 */
+  .crop { position:absolute; width:24px; height:24px; opacity:.30; }
+  .crop.tl { left:44px;  top:44px;    border-left:1px solid #9FB0E0; border-top:1px solid #9FB0E0; }
+  .crop.tr { right:44px; top:44px;    border-right:1px solid #9FB0E0; border-top:1px solid #9FB0E0; }
+  .crop.bl { left:44px;  bottom:44px; border-left:1px solid #9FB0E0; border-bottom:1px solid #9FB0E0; }
+  .crop.br { right:44px; bottom:44px; border-right:1px solid #9FB0E0; border-bottom:1px solid #9FB0E0; }
+
+  /* ── 内容层 ──────────────────────────────────── */
+  .frame { position:absolute; inset:0; padding:92px 100px; }
+
+  .head { display:flex; justify-content:space-between; align-items:baseline;
+          font-family:'JBMono',monospace; font-size:11.5px; letter-spacing:.26em;
+          color:#7E89B4; text-transform:uppercase; }
+  .head .mark { display:flex; align-items:center; gap:14px; color:#CBD3EE; letter-spacing:.34em; }
+  .head .sq { width:9px; height:9px; background:linear-gradient(135deg,#8B7BFF,#4FD8E8); }
+  .rule { height:1px; margin-top:22px;
+          background:linear-gradient(to right, rgba(255,255,255,.30), rgba(255,255,255,.06) 62%, rgba(255,255,255,0)); }
+
+  .hero { margin-top:110px; }
+  .eyebrow { font-family:'JBMono',monospace; font-size:11.5px; letter-spacing:.3em;
+             color:#93A0CB; text-transform:uppercase; }
+  h1 { font-family:'Jura',sans-serif; font-weight:300; font-size:176px; line-height:.94;
+       letter-spacing:.004em; color:#F2F5FF; margin-top:24px;
+       text-shadow:0 0 110px rgba(139,123,255,.38), 0 0 40px rgba(79,216,232,.14); }
+  h1 .tr { background:linear-gradient(96deg,#FFFFFF 3%,#DCD5FF 36%,#9FEAF4 70%,#FFDCA8 100%);
+           -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .zh { font-family:'Songti SC','STSong','Songti TC',serif; font-size:63px; font-weight:400;
+        letter-spacing:.44em; color:#EAEDFF; margin-top:38px; opacity:.95; }
+  .tag { margin-top:36px; font-size:26px; font-weight:300; line-height:1.92;
+         color:#AAB4DA; letter-spacing:.06em; max-width:790px; }
+  .tag em { font-style:normal; color:#E2E8FF; }
+
+  .field { position:absolute; left:0; top:806px; width:1400px; height:800px; }
+
+  .feats { position:absolute; left:100px; top:1666px; width:1200px;
+           display:grid; grid-template-columns:repeat(5,1fr); column-gap:34px; }
+  .f .bar { height:1px; background:linear-gradient(to right,rgba(255,255,255,.34),rgba(255,255,255,.05)); }
+  .f .no { font-family:'JBMono',monospace; font-size:10.5px; letter-spacing:.2em;
+           color:#7C87B2; margin-top:20px; }
+  .f .nm { font-size:23px; font-weight:300; color:#EAEEFF; margin-top:12px; letter-spacing:.1em; }
+  .f .en { font-family:'JBMono',monospace; font-size:9.5px; letter-spacing:.24em;
+           color:#6E799F; margin-top:11px; text-transform:uppercase; }
+
+  .foot-rule { position:absolute; left:100px; bottom:128px; width:1200px; height:1px;
+               background:linear-gradient(to right, rgba(255,255,255,.05), rgba(255,255,255,.20), rgba(255,255,255,.05)); }
+  .foot { position:absolute; left:100px; bottom:72px; width:1200px;
+          display:flex; justify-content:space-between; align-items:baseline;
+          font-family:'JBMono',monospace; font-size:10.5px; letter-spacing:.22em;
+          color:#7984AC; text-transform:uppercase; }
+  .foot .r { color:#A6B0D4; }
+</style>
+</head>
+<body>
+<div class="poster">
+  <div class="base-grad"></div>
+  <div class="aurora">
+    <i class="a1"></i><i class="a2"></i><i class="a3"></i><i class="a4"></i>
+    <i class="a5"></i><i class="a6"></i><i class="a7"></i>
+  </div>
+  <div class="vignette"></div>
+  <div class="grain"></div>
+  <div class="scanlines"></div>
+
+  <div class="crop tl"></div><div class="crop tr"></div>
+  <div class="crop bl"></div><div class="crop br"></div>
+
+  <div class="frame">
+    <div class="head">
+      <div class="mark"><span class="sq"></span>StudyTrace</div>
+      <div>Fig. 01 &nbsp;/&nbsp; Mastery Field</div>
+    </div>
+    <div class="rule"></div>
+
+    <div class="hero">
+      <div class="eyebrow">Knowledge Tracing · for Students</div>
+      <h1><span class="tr">StudyTrace</span></h1>
+      <div class="zh">智学笔记</div>
+      <div class="tag">
+        把笔记和错题整理到知识点，<em>自动安排每天该复习的内容</em>。<br>
+        让学习有迹可循，复习有的放矢。
+      </div>
+    </div>
+  </div>
+
+  <div class="field">
+    <svg id="fieldSvg" width="1400" height="800" viewBox="0 0 1400 800"
+         xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="curveGrad" x1="200" y1="0" x2="1200" y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0"    stop-color="#A796FF"/>
+          <stop offset="0.36" stop-color="#74ACFF"/>
+          <stop offset="0.70" stop-color="#54DEEE"/>
+          <stop offset="1"    stop-color="#FFD79C"/>
+        </linearGradient>
+        <linearGradient id="areaGrad" x1="0" y1="150" x2="0" y2="620" gradientUnits="userSpaceOnUse">
+          <stop offset="0"   stop-color="#7C7BFF" stop-opacity=".20"/>
+          <stop offset=".55" stop-color="#5FA8E0" stop-opacity=".075"/>
+          <stop offset="1"   stop-color="#4FD8E8" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="barGrad" x1="190" y1="0" x2="1210" y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0"    stop-color="#8B7BFF"/>
+          <stop offset="0.55" stop-color="#4FD8E8"/>
+          <stop offset="1"    stop-color="#FFCE8C"/>
+        </linearGradient>
+        <linearGradient id="cardGrad" x1="150" y1="30" x2="1250" y2="770" gradientUnits="userSpaceOnUse">
+          <stop offset="0"   stop-color="#9B8BFF" stop-opacity=".38"/>
+          <stop offset="0.5" stop-color="#5E7BD8" stop-opacity=".13"/>
+          <stop offset="1"   stop-color="#4FD8E8" stop-opacity=".28"/>
+        </linearGradient>
+        <radialGradient id="cardFill" cx="50%" cy="42%" r="74%">
+          <stop offset="0"   stop-color="#0D1236" stop-opacity=".62"/>
+          <stop offset="1"   stop-color="#05070F" stop-opacity="0"/>
+        </radialGradient>
+        <filter id="glow" x="-30%" y="-40%" width="160%" height="180%">
+          <feGaussianBlur stdDeviation="5.5" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <filter id="halo" x="-50%" y="-80%" width="200%" height="260%">
+          <feGaussianBlur stdDeviation="13" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <filter id="softglow" x="-60%" y="-90%" width="220%" height="280%">
+          <feGaussianBlur stdDeviation="17" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <mask id="fieldFade">
+          <rect x="0" y="0" width="1400" height="800" fill="black"/>
+          <rect x="150" y="30" width="1100" height="740" rx="26" fill="white"/>
+        </mask>
+      </defs>
+
+      <g id="latticeLayer" mask="url(#fieldFade)"></g>
+
+      <rect x="150" y="30" width="1100" height="740" rx="26" fill="url(#cardFill)"/>
+      <rect x="150.5" y="30.5" width="1099" height="739" rx="25.5"
+            fill="none" stroke="url(#cardGrad)" stroke-width="1"/>
+
+      <g id="areaLayer"></g>
+      <g id="curveLayer"></g>
+
+      <g id="axisLayer" font-family="JBMono, monospace" font-size="10"
+         fill="#6E799F" letter-spacing="1.6" text-anchor="middle"></g>
+
+      <line x1="190" y1="692" x2="1210" y2="692" stroke="rgba(255,255,255,.09)" stroke-width="1"/>
+      <line x1="190" y1="716" x2="1210" y2="716" stroke="rgba(255,255,255,.10)" stroke-width="3"
+            stroke-linecap="round"/>
+      <line x1="190" y1="716" x2="986" y2="716" stroke="url(#barGrad)" stroke-width="3"
+            stroke-linecap="round" filter="url(#glow)"/>
+      <circle cx="986" cy="716" r="7" fill="#FFCE8C" filter="url(#halo)" opacity=".9"/>
+      <circle cx="986" cy="716" r="2.6" fill="#FFF8EA"/>
+
+      <g font-family="JBMono, monospace" font-size="10.5" fill="#6E799F" letter-spacing="2.4">
+        <text x="190" y="752">Mastery Index</text>
+        <text x="1210" y="752" text-anchor="end" fill="#FFDCA8" font-weight="700">78.4 %</text>
+      </g>
+    </svg>
+  </div>
+
+  <div class="feats">
+    <div class="f"><div class="bar"></div><div class="no">01</div><div class="nm">笔记管理</div><div class="en">Notes</div></div>
+    <div class="f"><div class="bar"></div><div class="no">02</div><div class="nm">智能复习</div><div class="en">Review</div></div>
+    <div class="f"><div class="bar"></div><div class="no">03</div><div class="nm">知识图谱</div><div class="en">Graph</div></div>
+    <div class="f"><div class="bar"></div><div class="no">04</div><div class="nm">错题闭环</div><div class="en">Mistakes</div></div>
+    <div class="f"><div class="bar"></div><div class="no">05</div><div class="nm">AI 讲解</div><div class="en">AI Tutor</div></div>
+  </div>
+
+  <div class="foot-rule"></div>
+  <div class="foot">
+    <div>github.com/geng-nannan/StudyTrace</div>
+    <div class="r">MMXXVI &nbsp;·&nbsp; MIT License</div>
+    <div>Local-first &nbsp;/&nbsp; IndexedDB</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (n, a) => { const e = document.createElementNS(NS, n);
+    for (const k in a) e.setAttribute(k, a[k]); return e; };
+
+  /* ── 掌握度热力场：痕迹密度即知识密度 ── */
+  const lattice = document.getElementById('latticeLayer');
+  const HS = [
+    { x: 285,  y: 168, s: 168, a: 1.02 },
+    { x: 620,  y: 238, s: 150, a: .80 },
+    { x: 706,  y: 84,  s: 122, a: .70 },
+    { x: 1168, y: 214, s: 166, a: .84 },
+    { x: 508,  y: 470, s: 210, a: 1.00 },
+    { x: 958,  y: 520, s: 158, a: .78 },
+    { x: 1218, y: 548, s: 142, a: .64 },
+    { x: 828,  y: 342, s: 276, a: .32 }
+  ];
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const mix = (c1, c2, t) => 'rgb(' + Math.round(lerp(c1[0], c2[0], t)) + ','
+    + Math.round(lerp(c1[1], c2[1], t)) + ',' + Math.round(lerp(c1[2], c2[2], t)) + ')';
+  function ramp(t) {
+    const C0 = [62, 82, 142], C1 = [124, 122, 244], C2 = [86, 218, 240], C3 = [255, 208, 142];
+    if (t < .55) return mix(C0, C1, t / .55);
+    if (t < .85) return mix(C1, C2, (t - .55) / .30);
+    return mix(C2, C3, (t - .85) / .15);
+  }
+  const frag = document.createDocumentFragment();
+  for (let y = 62; y <= 604; y += 14) {
+    for (let x = 178; x <= 1222; x += 14) {
+      let v = 0;
+      for (const h of HS) {
+        const dx = x - h.x, dy = y - h.y;
+        v += h.a * Math.exp(-(dx * dx + dy * dy) / (2 * h.s * h.s));
+      }
+      v += .16 * ((x - 178) / 1044) * ((y - 62) / 542);
+      v = 1 - Math.exp(-v * 1.34);
+      if (v < .015) continue;
+      frag.appendChild(el('circle', {
+        cx: x.toFixed(1), cy: y.toFixed(1),
+        r: (0.95 + v * 1.95).toFixed(2),
+        fill: ramp(Math.min(1, v * 1.08)),
+        opacity: (.035 + v * .88).toFixed(3)
+      }));
+    }
+  }
+  lattice.appendChild(frag);
+
+  /* ── 复习节律：每一次重做都把记忆抬得更高（单一连续包络） ── */
+  const areaL = document.getElementById('areaLayer');
+  const curveL = document.getElementById('curveLayer');
+  const axisL = document.getElementById('axisLayer');
+  const Y = L => 620 - L * 430;
+  const P = [.55, .68, .79, .88, .96];
+  const V = [.34, .46, .58, .70, .84];
+  const CYC = 200, X0 = 200, N = 5;
+
+  let d = '', first = true, lastX = X0, lastY = Y(P[0]);
+  for (let i = 0; i < N; i++) {
+    const xa = X0 + CYC * i;
+    for (let k = 0; k <= 52; k++) {
+      const t = k / 52;
+      const L = V[i] + (P[i] - V[i]) * Math.exp(-2.55 * t);
+      const x = xa + CYC * t, y = Y(L);
+      d += (first ? 'M' : 'L') + x.toFixed(1) + ' ' + y.toFixed(1) + ' ';
+      first = false; lastX = x; lastY = y;
+    }
+    if (i < N - 1) {
+      d += 'L ' + (X0 + CYC * (i + 1)).toFixed(1) + ' ' + Y(P[i + 1]).toFixed(1) + ' ';
+    }
+  }
+
+  // 包络下方的体积感
+  areaL.appendChild(el('path', {
+    d: d + 'L ' + lastX.toFixed(1) + ' 620 L ' + X0 + ' 620 Z',
+    fill: 'url(#areaGrad)', stroke: 'none'
+  }));
+
+  // 外发光层 → 主线
+  curveL.appendChild(el('path', { d: d.trim(), fill: 'none', stroke: 'url(#curveGrad)',
+    'stroke-width': 5.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    opacity: .16, filter: 'url(#halo)' }));
+  curveL.appendChild(el('path', { d: d.trim(), fill: 'none', stroke: 'url(#curveGrad)',
+    'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    filter: 'url(#glow)' }));
+
+  // 每一次重做：临床式参考竖线 + 峰值节点 + 谷值空心点
+  for (let i = 0; i < N; i++) {
+    const xa = X0 + CYC * i, xb = xa + CYC;
+
+    curveL.appendChild(el('line', {
+      x1: xa, y1: Y(P[i]) + 10, x2: xa, y2: 608,
+      stroke: '#9BAAD8', 'stroke-width': .9,
+      'stroke-dasharray': '1.5 5', opacity: .42, 'stroke-linecap': 'round'
+    }));
+    curveL.appendChild(el('line', {
+      x1: xa, y1: 608, x2: xa, y2: 620,
+      stroke: '#9BAAD8', 'stroke-width': .9, opacity: .55
+    }));
+
+    curveL.appendChild(el('circle', { cx: xa, cy: Y(P[i]), r: 9,
+      fill: 'none', stroke: '#C3D0FF', 'stroke-width': .9, opacity: .48 }));
+    curveL.appendChild(el('circle', { cx: xa, cy: Y(P[i]), r: 3.2,
+      fill: '#F6F8FF', filter: 'url(#halo)' }));
+
+    if (i < N - 1) {
+      curveL.appendChild(el('circle', { cx: xb, cy: Y(V[i]), r: 2.4,
+        fill: 'none', stroke: '#96A2CC', 'stroke-width': 1, opacity: .62 }));
+    }
+
+    const t = el('text', { x: xa, y: 656 });
+    t.textContent = ['D + 1', 'D + 3', 'D + 7', 'D + 15', 'D + 30'][i];
+    axisL.appendChild(t);
+  }
+
+  // 末段衰减的收束点
+  curveL.appendChild(el('circle', { cx: 1200, cy: Y(V[4]), r: 2.2,
+    fill: '#7C87B2', opacity: .8 }));
+})();
+</script>
+</body>
+</html>
