@@ -9,6 +9,7 @@ import { createExamPaperSlice } from '../../store/slices/examPaperSlice.js'
 import { createWrongAnswerSlice } from '../../store/slices/wrongAnswerSlice.js'
 import { saveDataSync, STORAGE_KEYS } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
+import { toLocalDateKey } from '../../utils/date.js'
 
 // ==================== Mocks ====================
 
@@ -310,7 +311,7 @@ describe('createExamPaperSlice', () => {
       const futureDate = new Date()
       futureDate.setDate(futureDate.getDate() + 20)
       useStore.setState({
-        exams: [{ id: 'exam1', name: '期末考试', examDate: futureDate.toISOString().split('T')[0], subject: '数学' }],
+        exams: [{ id: 'exam1', name: '期末考试', examDate: toLocalDateKey(futureDate), subject: '数学' }],
       })
 
       const plan = useStore.getState().generateExamPlan('exam1')
@@ -325,7 +326,7 @@ describe('createExamPaperSlice', () => {
       const futureDate = new Date()
       futureDate.setDate(futureDate.getDate() + 10)
       useStore.setState({
-        exams: [{ id: 'exam1', name: '期末考试', examDate: futureDate.toISOString().split('T')[0], subject: '数学' }],
+        exams: [{ id: 'exam1', name: '期末考试', examDate: toLocalDateKey(futureDate), subject: '数学' }],
       })
 
       const plan = useStore.getState().generateExamPlan('exam1')
@@ -339,7 +340,7 @@ describe('createExamPaperSlice', () => {
       const futureDate = new Date()
       futureDate.setDate(futureDate.getDate() + 5)
       useStore.setState({
-        exams: [{ id: 'exam1', name: '期末考试', examDate: futureDate.toISOString().split('T')[0], subject: '数学' }],
+        exams: [{ id: 'exam1', name: '期末考试', examDate: toLocalDateKey(futureDate), subject: '数学' }],
       })
 
       const plan = useStore.getState().generateExamPlan('exam1')
@@ -353,7 +354,7 @@ describe('createExamPaperSlice', () => {
       const futureDate = new Date()
       futureDate.setDate(futureDate.getDate() + 2)
       useStore.setState({
-        exams: [{ id: 'exam1', name: '期末考试', examDate: futureDate.toISOString().split('T')[0], subject: '数学' }],
+        exams: [{ id: 'exam1', name: '期末考试', examDate: toLocalDateKey(futureDate), subject: '数学' }],
       })
 
       const plan = useStore.getState().generateExamPlan('exam1')
@@ -374,7 +375,7 @@ describe('createExamPaperSlice', () => {
       const futureDate = new Date()
       futureDate.setDate(futureDate.getDate() + 20)
       useStore.setState({
-        exams: [{ id: 'exam1', name: '期末考试', examDate: futureDate.toISOString().split('T')[0], subject: '数学' }],
+        exams: [{ id: 'exam1', name: '期末考试', examDate: toLocalDateKey(futureDate), subject: '数学' }],
       })
       // 先添加一份 basic 卷
       useStore.getState().addExamPaper({ examId: 'exam1', paperType: 'basic', subject: '数学' })
@@ -393,12 +394,12 @@ describe('createExamPaperSlice', () => {
     })
 
     it('达到5次后应禁止生成', () => {
-      useStore.setState({ dailyGenerateCount: 5, dailyGenerateDate: new Date().toISOString().split('T')[0] })
+      useStore.setState({ dailyGenerateCount: 5, dailyGenerateDate: toLocalDateKey() })
       expect(useStore.getState().checkDailyLimit()).toBe(false)
     })
 
     it('4次时仍应允许生成', () => {
-      useStore.setState({ dailyGenerateCount: 4, dailyGenerateDate: new Date().toISOString().split('T')[0] })
+      useStore.setState({ dailyGenerateCount: 4, dailyGenerateDate: toLocalDateKey() })
       expect(useStore.getState().checkDailyLimit()).toBe(true)
     })
 
@@ -407,12 +408,12 @@ describe('createExamPaperSlice', () => {
       yesterday.setDate(yesterday.getDate() - 1)
       useStore.setState({
         dailyGenerateCount: 5,
-        dailyGenerateDate: yesterday.toISOString().split('T')[0],
+        dailyGenerateDate: toLocalDateKey(yesterday),
       })
       // checkDailyLimit 内部调用 _resetDailyCountIfNeeded
       expect(useStore.getState().checkDailyLimit()).toBe(true)
       expect(useStore.getState().dailyGenerateCount).toBe(0)
-      expect(useStore.getState().dailyGenerateDate).toBe(new Date().toISOString().split('T')[0])
+      expect(useStore.getState().dailyGenerateDate).toBe(toLocalDateKey())
     })
   })
 
@@ -764,7 +765,7 @@ describe('createExamPaperSlice', () => {
       expect(updated.gradedResults[0].isReferenceScore).toBe(true)
     })
 
-    it('AI 评分失败时应给一半参考分（有答案时）', async () => {
+    it('AI 评分失败时应给一半参考分，但标记为未确认且状态为 grading_error（ST-AUD-020）', async () => {
       // Mock fetch 失败
       global.fetch = vi.fn(() => Promise.reject(new Error('Network error')))
 
@@ -775,9 +776,15 @@ describe('createExamPaperSlice', () => {
       await useStore.getState().gradeExamPaper(paper.id)
 
       const updated = useStore.getState().getExamPaperById(paper.id)
-      expect(updated.gradedResults[0].score).toBe(10) // 20 * 0.5 = 10
+      expect(updated.gradedResults[0].score).toBe(10) // 20 * 0.5 = 10（仅参考）
       expect(updated.gradedResults[0].isReferenceScore).toBe(true)
+      expect(updated.gradedResults[0].confirmed).toBe(false)
       expect(updated.gradedResults[0].aiFeedback).toContain('AI 评分暂时不可用')
+      // 未经确认的估分不得伪装成已批改，也不得推进学习状态
+      expect(updated.status).toBe('grading_error')
+      expect(updated.requiresReview).toBe(true)
+      expect(updated.score).toBe(0) // 没有已确认成绩
+      expect(useStore.getState().wrongAnswers.length).toBe(0)
     })
 
     it('AI 评分失败且未作答时应给0分', async () => {
@@ -791,6 +798,7 @@ describe('createExamPaperSlice', () => {
 
       const updated = useStore.getState().getExamPaperById(paper.id)
       expect(updated.gradedResults[0].score).toBe(0)
+      expect(updated.status).toBe('grading_error')
     })
   })
 

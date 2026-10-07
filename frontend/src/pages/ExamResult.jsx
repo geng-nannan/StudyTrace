@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import QuestionRenderer from '../components/exam/QuestionRenderer.jsx'
-import { formatTimeChinese } from '../utils/format.js'
+import { formatTime, formatTimeChinese } from '../utils/format.js'
 import CuteIcon from '../components/CuteIcon.jsx'
 
 export default function ExamResult() {
@@ -12,6 +12,7 @@ export default function ExamResult() {
   const getExamPaperById = useStore((s) => s.getExamPaperById)
   const loadExamPaperById = useStore((s) => s.loadExamPaperById)
   const updateExamPaper = useStore((s) => s.updateExamPaper)
+  const gradeExamPaper = useStore((s) => s.gradeExamPaper)
 
   // Async load from DB
   const [paper, setPaper] = useState(() => getExamPaperById(id))
@@ -48,6 +49,23 @@ export default function ExamResult() {
 
   // 解答题分数调整状态
   const [adjustedScores, setAdjustedScores] = useState({})
+
+  // 批改未完成（AI 评分不可用/结果不可信）时的重试状态（ST-AUD-020）
+  const [regrading, setRegrading] = useState(false)
+  const isGradingError = paper?.status === 'grading_error'
+  const gradingError = paper?.gradingError || null
+
+  const handleRetryGrade = async () => {
+    if (typeof gradeExamPaper !== 'function') return
+    setRegrading(true)
+    try {
+      await gradeExamPaper(id)
+      const next = getExamPaperById(id)
+      if (next) setPaper(next)
+    } finally {
+      setRegrading(false)
+    }
+  }
 
   const gradedResults = useMemo(() => {
     if (!paper || !paper.gradedResults) return []
@@ -128,7 +146,7 @@ export default function ExamResult() {
     )
   }
 
-  if (paper.status !== 'graded') {
+  if (paper.status !== 'graded' && paper.status !== 'grading_error') {
     return (
       <div className="flex items-center justify-center h-full">
         <div className="text-center">
@@ -166,11 +184,46 @@ export default function ExamResult() {
 
     // 重新计算总分
     const newTotal = updatedResults.reduce((sum, gr) => sum + (gr.score || 0), 0)
+    if (isGradingError) {
+      // ST-AUD-020：批改未完成时，手动调分只更新参考分，
+      // 不能把未确认的估分算进已确认成绩（paper.score）
+      const confirmedTotal = updatedResults
+        .filter(gr => gr.confirmed !== false)
+        .reduce((sum, gr) => sum + (gr.score || 0), 0)
+      updateExamPaper(id, { gradedResults: updatedResults, score: confirmedTotal, referenceScore: newTotal })
+      return
+    }
     updateExamPaper(id, { gradedResults: updatedResults, score: newTotal })
   }
 
   return (
     <div className="p-6 max-w-4xl mx-auto">
+      {/* 批改未完成 — 待人工复核（ST-AUD-020） */}
+      {isGradingError && (
+        <div className="mb-6 p-4 rounded-xl border border-amber-200 bg-amber-50">
+          <p className="text-sm font-medium text-amber-700 flex items-center gap-1.5">
+            <CuteIcon name="warning" size={16} />批改未完成，待人工复核
+          </p>
+          <p className="text-xs text-amber-600 mt-1">
+            {gradingError?.message || 'AI 评分暂时不可用'}
+          </p>
+          <p className="text-xs text-amber-600 mt-1">
+            客观题成绩已确认（{paper.score} 分）。解答题显示的是<b>未确认参考分</b>
+            {typeof paper.referenceScore === 'number' && paper.referenceScore !== paper.score
+              ? `（含参考分合计 ${paper.referenceScore} 分）`
+              : ''}
+            ，未计入错题本与掌握度；重试批改成功后才会计入。
+          </p>
+          <button
+            onClick={handleRetryGrade}
+            disabled={regrading}
+            className="mt-3 px-4 py-1.5 text-sm bg-amber-500 text-white rounded-lg hover:bg-amber-600 disabled:opacity-50"
+          >
+            {regrading ? '批改中...' : '重试批改'}
+          </button>
+        </div>
+      )}
+
       {/* 顶部大数字 */}
       <div className="bg-white rounded-xl p-6 border border-gray-100 mb-6">
         <div className="flex items-center justify-between mb-4">
@@ -270,8 +323,11 @@ export default function ExamResult() {
                   <span className={`text-sm font-medium ${gr?.isCorrect ? 'text-green-600' : 'text-red-500'}`}>
                     {gr?.score || 0}/{q.points}分
                   </span>
-                  {isWrong && (
+                  {isWrong && gr?.confirmed !== false && (
                     <span className="text-xs px-2 py-0.5 bg-red-50 text-red-500 rounded">已自动回写错题</span>
+                  )}
+                  {gr?.confirmed === false && (
+                    <span className="text-xs px-2 py-0.5 bg-amber-50 text-amber-600 rounded">未确认参考分</span>
                   )}
                 </summary>
                 <div className="p-4 pt-0">

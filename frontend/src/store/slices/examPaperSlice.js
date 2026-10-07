@@ -5,6 +5,7 @@
  */
 import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
+import { toLocalDateKey, parseLocalDate } from '../../utils/date.js'
 import { generateId } from '../../utils/id.js'
 
 /** 每日生成试卷上限 */
@@ -30,6 +31,94 @@ export const PAPER_STATUS_LABELS = {
   in_progress: '作答中',
   reviewing: '批改中',
   graded: '已批改',
+  grading_error: '批改未完成·待复核',
+}
+
+/**
+ * 批改失败原因码（ST-AUD-020）
+ * AI_UNAVAILABLE   — AI 评委不可用（超时/401/网络/后端报错）
+ * INVALID_AI_RESULT — AI 返回的评分结构不可信（缺题、多题、重复、越界、非数字）
+ * INTERNAL_ERROR    — 批改流程自身异常
+ */
+export const GRADING_ERROR_CODES = {
+  AI_UNAVAILABLE: 'AI_UNAVAILABLE',
+  INVALID_AI_RESULT: 'INVALID_AI_RESULT',
+  INTERNAL_ERROR: 'INTERNAL_ERROR',
+}
+
+export function validateGeneratedExamQuestions(questions, expectedCount) {
+  if (!Array.isArray(questions) || questions.length !== expectedCount) return false
+  const seen = new Set()
+  return questions.every((question, position) => {
+    if (!question || typeof question !== 'object' || Array.isArray(question)) return false
+    if (!Number.isInteger(question.index) || question.index !== position + 1 || seen.has(question.index)) return false
+    seen.add(question.index)
+    if (!['choice', 'fill', 'essay'].includes(question.questionType)) return false
+    if (typeof question.questionText !== 'string' || !question.questionText.trim()) return false
+    if (typeof question.correctAnswer !== 'string' || !question.correctAnswer.trim()) return false
+    if (typeof question.explanation !== 'string' || !Array.isArray(question.tags) || question.tags.some(tag => typeof tag !== 'string')) return false
+    if (!['easy', 'medium', 'hard'].includes(question.difficulty)) return false
+    if (!['original', 'variant', 'new', 'comprehensive'].includes(question.sourceType)) return false
+    if (typeof question.points !== 'number' || !Number.isFinite(question.points) || question.points <= 0 || question.points > 100) return false
+    if (question.questionType === 'choice' && (!Array.isArray(question.options) || question.options.length < 2 ||
+      question.options.some(option => typeof option !== 'string' || !option.trim()))) return false
+    return true
+  })
+}
+
+/**
+ * 判分结果是否已确认（ST-AUD-020）
+ *
+ * 只有「已确认」的判分结果才允许进入派生学习状态（错题回写、掌握度、成就）。
+ * 未确认 = 依赖不可靠的 AI 估分（失败兜底的一半分、越界被拒的分数等），
+ * 这类结果只能作为参考分展示，且来源标记必须一路保留。
+ * 历史数据没有 confirmed 字段，视为已确认（保持向后兼容）。
+ */
+export function isConfirmedGradingResult(gr) {
+  if (!gr) return false
+  if (gr.confirmed === false) return false
+  if (gr.needsReview === true) return false
+  return true
+}
+
+/**
+ * 校验 AI 评分结果（ST-AUD-020）
+ * 题号必须在试卷内、不能重复、不能漏题，分数必须是 0..maxScore 的有限数。
+ * @returns {{ok: true} | {ok: false, code: string, message: string}}
+ */
+function validateAiGradedResults(gradedResults, essayQuestions) {
+  const invalid = (message) => ({ ok: false, code: GRADING_ERROR_CODES.INVALID_AI_RESULT, message })
+  if (!Array.isArray(gradedResults)) return invalid('AI 未返回 gradedResults 数组')
+
+  const questionByIndex = new Map(essayQuestions.map(q => [q.index, q]))
+  const seen = new Set()
+  for (const gr of gradedResults) {
+    if (!gr || typeof gr !== 'object') return invalid('AI 返回了无效的评分项')
+    const idx = gr.questionIndex
+    const question = questionByIndex.get(idx)
+    if (!question) return invalid(`AI 返回了试卷中不存在的题号 ${String(idx)}`)
+    if (seen.has(idx)) return invalid(`AI 对第 ${idx} 题重复评分`)
+    seen.add(idx)
+    const maxScore = question.points || 10
+    if (typeof gr.score !== 'number' || !Number.isFinite(gr.score)) {
+      return invalid(`AI 对第 ${idx} 题的分数不是有效数字`)
+    }
+    if (gr.score < 0 || gr.score > maxScore) {
+      return invalid(`AI 对第 ${idx} 题的分数 ${gr.score} 超出 0~${maxScore} 范围`)
+    }
+  }
+  if (seen.size !== essayQuestions.length) {
+    return invalid(`AI 漏评：解答题 ${essayQuestions.length} 题，实际返回 ${seen.size} 题`)
+  }
+  return { ok: true }
+}
+
+/** 判分结果指纹 — 用于掌握度等派生写入的幂等判断 */
+function gradingFingerprint(results) {
+  return results
+    .map(gr => `${gr.questionIndex}|${gr.isCorrect ? 1 : 0}|${gr.score}|${gr.studentAnswer ?? ''}`)
+    .sort()
+    .join(';')
 }
 
 /**
@@ -150,7 +239,7 @@ export const createExamPaperSlice = (set, get) => ({
 
   /** 跨天重置每日计数 */
   _resetDailyCountIfNeeded: () => {
-    const today = new Date().toISOString().split('T')[0]
+    const today = toLocalDateKey()
     if (get().dailyGenerateDate !== today) {
       set({ dailyGenerateCount: 0, dailyGenerateDate: today })
       saveDataSync('smartstudy_daily_generate_count', 0)
@@ -208,6 +297,10 @@ export const createExamPaperSlice = (set, get) => ({
 
       if (!result.success || !result.data || !result.data.questions) {
         throw new Error(result.error || 'AI 生成试卷失败')
+      }
+      const expectedCount = Math.min(Math.max(Number(questionCount) || 10, 5), 30)
+      if (!validateGeneratedExamQuestions(result.data.questions, expectedCount)) {
+        throw new Error('AI 返回的试卷结构无效，未保存试卷，请重试')
       }
 
       // 计算总分
@@ -289,7 +382,11 @@ export const createExamPaperSlice = (set, get) => ({
 
   /**
    * 批改试卷 — 客观题前端判分 + 解答题后端 AI 评分
-   * 编排：前端判分 → AI评分 → writeBackWrongAnswers → updateMasteryFromExam → checkAchievements
+   * 编排：前端判分 → AI评分（含结果校验）→ writeBackWrongAnswers → updateMasteryFromExam → checkAchievements
+   *
+   * ST-AUD-020：AI 失败或返回不可信结果时，试卷进入 grading_error（待人工复核），
+   * 绝不伪装成 graded，也不写回错题/更新掌握度/触发成就；
+   * 已经确定的客观题成绩保留，解答题只留「未确认参考分」供展示。
    */
   gradeExamPaper: async (id) => {
     set({ examPaperGrading: true })
@@ -300,30 +397,36 @@ export const createExamPaperSlice = (set, get) => ({
         return
       }
 
-      const { questions, answers } = paper
-      const gradedResults = []
+      const questions = paper.questions || []
+      const answers = paper.answers || {}
 
-      // 1. 客观题前端判分（choice / fill）
+      // 1. 客观题前端判分（choice / fill）——结果确定，无条件保留
+      const objectiveResults = []
       const essayQuestions = []
       questions.forEach(q => {
         const studentAnswer = answers[q.index] || ''
         if (q.questionType === 'choice' || q.questionType === 'fill') {
           const isCorrect = gradeObjectiveQuestion(q.questionType, q.correctAnswer, studentAnswer)
-          gradedResults.push({
+          objectiveResults.push({
             questionIndex: q.index,
             questionType: q.questionType,
             isCorrect,
             score: isCorrect ? (q.points || 10) : 0,
+            maxScore: q.points || 10,
             studentAnswer,
             correctAnswer: q.correctAnswer,
             aiFeedback: '',
+            source: 'objective',
+            confirmed: true,
           })
         } else if (q.questionType === 'essay') {
           essayQuestions.push(q)
         }
       })
 
-      // 2. 解答题后端 AI 评分
+      // 2. 解答题后端 AI 评分（失败/结果不可信 → failure，不静默接受）
+      let failure = null
+      const essayResults = []
       if (essayQuestions.length > 0) {
         try {
           const { default: aiClient } = await import('../../services/aiClient.js')
@@ -340,41 +443,100 @@ export const createExamPaperSlice = (set, get) => ({
             }, {}),
           })
 
-          if (result.success && result.data && result.data.gradedResults) {
-            result.data.gradedResults.forEach(gr => {
-              gradedResults.push({
-                questionIndex: gr.questionIndex,
-                questionType: 'essay',
-                isCorrect: gr.isCorrect,
-                score: gr.score || 0,
-                studentAnswer: answers[gr.questionIndex] || '',
-                correctAnswer: essayQuestions.find(q => q.index === gr.questionIndex)?.correctAnswer || '',
-                aiFeedback: gr.aiFeedback || '',
-                isReferenceScore: true,
+          if (!result || !result.success || !result.data) {
+            failure = {
+              code: GRADING_ERROR_CODES.AI_UNAVAILABLE,
+              message: (result && result.error) || 'AI 评分失败',
+            }
+          } else {
+            const check = validateAiGradedResults(result.data.gradedResults, essayQuestions)
+            if (!check.ok) {
+              failure = { code: check.code, message: check.message }
+            } else {
+              result.data.gradedResults.forEach(gr => {
+                const question = essayQuestions.find(q => q.index === gr.questionIndex)
+                essayResults.push({
+                  questionIndex: gr.questionIndex,
+                  questionType: 'essay',
+                  isCorrect: gr.isCorrect === true,
+                  score: gr.score,
+                  maxScore: question?.points || 10,
+                  studentAnswer: answers[gr.questionIndex] || '',
+                  correctAnswer: question?.correctAnswer || '',
+                  aiFeedback: gr.aiFeedback || '',
+                  isReferenceScore: true,
+                  confirmed: true,
+                  source: 'ai',
+                })
               })
-            })
+            }
           }
         } catch (err) {
           console.error('[ExamPaper] AI 评分失败:', err)
-          // AI 评分失败时，解答题默认给一半分
-          essayQuestions.forEach(q => {
-            const studentAnswer = answers[q.index] || ''
-            const hasAnswer = studentAnswer.trim().length > 0
-            gradedResults.push({
-              questionIndex: q.index,
-              questionType: 'essay',
-              isCorrect: false,
-              score: hasAnswer ? Math.round((q.points || 10) * 0.5) : 0,
-              studentAnswer,
-              correctAnswer: q.correctAnswer,
-              aiFeedback: 'AI 评分暂时不可用，默认给一半参考分',
-              isReferenceScore: true,
-            })
-          })
+          failure = {
+            code: GRADING_ERROR_CODES.AI_UNAVAILABLE,
+            message: err?.message || 'AI 评分请求失败',
+          }
         }
       }
 
-      // 3. 计算总分
+      // 3a. AI 不可用 / 结果不可信 → grading_error，且不产生任何派生学习状态
+      if (failure) {
+        const referenceResults = essayQuestions.map(q => {
+          const studentAnswer = answers[q.index] || ''
+          const hasAnswer = studentAnswer.trim().length > 0
+          const isUnavailable = failure.code === GRADING_ERROR_CODES.AI_UNAVAILABLE
+          return {
+            questionIndex: q.index,
+            questionType: 'essay',
+            isCorrect: false,
+            // 非空作答给一半分仅作展示用参考分，未确认、不计入成绩与学习记录
+            score: hasAnswer ? Math.round((q.points || 10) * 0.5) : 0,
+            maxScore: q.points || 10,
+            studentAnswer,
+            correctAnswer: q.correctAnswer,
+            aiFeedback: isUnavailable
+              ? 'AI 评分暂时不可用，默认给一半参考分（未确认，不计入学习记录）'
+              : `AI 评分结果无效：${failure.message}（未确认参考分，待人工复核）`,
+            isReferenceScore: true,
+            confirmed: false,
+            needsReview: true,
+            source: isUnavailable ? 'ai_unavailable_estimate' : 'invalid_ai_result',
+          }
+        })
+
+        const gradedResults = [...objectiveResults, ...referenceResults]
+        const objectiveScore = objectiveResults.reduce((sum, gr) => sum + (gr.score || 0), 0)
+        const referenceScore = gradedResults.reduce((sum, gr) => sum + (gr.score || 0), 0)
+        const gradingError = { ...failure, at: new Date().toISOString() }
+
+        get().updateExamPaper(id, {
+          status: 'grading_error',
+          requiresReview: true,
+          gradingError,
+          score: objectiveScore,          // 只计已确认的客观题成绩
+          referenceScore,                 // 含未确认估分，仅供展示
+          gradedResults,
+          gradedAt: null,
+        })
+
+        if (get().triggerDebouncedSync) get().triggerDebouncedSync()
+
+        return {
+          success: false,
+          status: 'grading_error',
+          gradingError,
+          totalScore: objectiveScore,
+          objectiveScore,
+          referenceScore,
+          correctCount: objectiveResults.filter(gr => gr.isCorrect).length,
+          wrongCount: objectiveResults.filter(gr => !gr.isCorrect).length,
+          gradedResults,
+        }
+      }
+
+      // 3b. 全部确认 → 正常的已批改链路
+      const gradedResults = [...objectiveResults, ...essayResults]
       const totalScore = gradedResults.reduce((sum, gr) => sum + (gr.score || 0), 0)
       const correctCount = gradedResults.filter(gr => gr.isCorrect).length
       const wrongCount = gradedResults.length - correctCount
@@ -383,6 +545,9 @@ export const createExamPaperSlice = (set, get) => ({
       get().updateExamPaper(id, {
         status: 'graded',
         score: totalScore,
+        referenceScore: null,
+        requiresReview: false,
+        gradingError: null,
         gradedResults,
         gradedAt: new Date().toISOString(),
       })
@@ -399,11 +564,21 @@ export const createExamPaperSlice = (set, get) => ({
       // 8. 触发云同步
       if (get().triggerDebouncedSync) get().triggerDebouncedSync()
 
-      return { totalScore, correctCount, wrongCount, gradedResults }
+      return { success: true, status: 'graded', totalScore, correctCount, wrongCount, gradedResults }
     } catch (err) {
       console.error('[ExamPaper] gradeExamPaper 失败:', err)
-      // 批改失败也设为 graded，避免卡在 reviewing
-      get().updateExamPaper(id, { status: 'graded', gradedAt: new Date().toISOString() })
+      // ST-AUD-020：批改流程自身异常时也不能伪装成 graded，
+      // 置为待人工复核且同样不产生派生学习状态
+      get().updateExamPaper(id, {
+        status: 'grading_error',
+        requiresReview: true,
+        gradingError: {
+          code: GRADING_ERROR_CODES.INTERNAL_ERROR,
+          message: err?.message || '批改过程异常',
+          at: new Date().toISOString(),
+        },
+        gradedAt: null,
+      })
     } finally {
       set({ examPaperGrading: false })
     }
@@ -411,33 +586,48 @@ export const createExamPaperSlice = (set, get) => ({
 
   /**
    * 错题回写 — 遍历做错题目，调用 addWrongAnswer
+   *
+   * ST-AUD-020：
+   *  - 只有「已确认」的判分结果才进入错题库，未确认的 AI 估分一律跳过
+   *    （否则未经确认的参考分会冒充 confidence=1.0/reviewed=true 推进复习计划）
+   *  - 幂等：同一份试卷的同一道题已回写过就不再重复写入
    * @param {string} paperId - 试卷ID
    */
   writeBackWrongAnswers: (paperId) => {
     const paper = get().getExamPaperById(paperId)
     if (!paper || !paper.gradedResults) return
 
-    paper.gradedResults.forEach(gr => {
-      if (!gr.isCorrect) {
-        const question = paper.questions.find(q => q.index === gr.questionIndex)
-        if (!question) return
+    const confirmedResults = paper.gradedResults.filter(isConfirmedGradingResult)
+    if (confirmedResults.length === 0) return
 
-        get().addWrongAnswer({
-          subject: paper.subject,
-          questionType: question.questionType,
-          questionText: question.questionText,
-          options: question.options || [],
-          studentAnswer: gr.studentAnswer || '',
-          correctAnswer: question.correctAnswer || gr.correctAnswer || '',
-          isCorrect: false,
-          explanation: question.explanation || '',
-          tags: question.tags || [],
-          confidence: 1.0,
-          reviewed: true,
-          sourceType: 'exam_paper',
-          sourcePaperId: paperId,
-        })
-      }
+    const questions = paper.questions || []
+    const writtenInThisPass = new Set()
+
+    confirmedResults.forEach(gr => {
+      if (gr.isCorrect) return
+      const question = questions.find(q => q.index === gr.questionIndex)
+      if (!question) return
+      // 幂等：同一道题（同试卷 + 同题干）只回写一次
+      const alreadyWritten = writtenInThisPass.has(question.questionText)
+        || get().wrongAnswers.some(w => w.sourcePaperId === paperId && w.questionText === question.questionText)
+      if (alreadyWritten) return
+      writtenInThisPass.add(question.questionText)
+
+      get().addWrongAnswer({
+        subject: paper.subject,
+        questionType: question.questionType,
+        questionText: question.questionText,
+        options: question.options || [],
+        studentAnswer: gr.studentAnswer || '',
+        correctAnswer: question.correctAnswer || gr.correctAnswer || '',
+        isCorrect: false,
+        explanation: question.explanation || '',
+        tags: question.tags || [],
+        confidence: 1.0,
+        reviewed: true,
+        sourceType: 'exam_paper',
+        sourcePaperId: paperId,
+      })
     })
   },
 
@@ -445,16 +635,27 @@ export const createExamPaperSlice = (set, get) => ({
    * 掌握度更新 — 遍历批改结果，正确+5%/错误-10%/首次答对未学习设40%
    * 通过更新关联闪卡的 correctCount 和 intervalLevel 来间接影响掌握度
    * （掌握度 = correctRatio*0.4 + levelRatio*0.6，其中 ratio = value/5）
+   *
+   * ST-AUD-020：
+   *  - 只有「已确认」的判分结果参与统计（未确认估分不推进掌握度）
+   *  - 幂等：同一份判分结果只应用一次增量（重试不叠加）
    * @param {string} paperId - 试卷ID
    */
   updateMasteryFromExam: (paperId) => {
     const paper = get().getExamPaperById(paperId)
     if (!paper || !paper.gradedResults) return
 
+    const confirmedResults = paper.gradedResults.filter(isConfirmedGradingResult)
+    if (confirmedResults.length === 0) return
+
+    const fingerprint = gradingFingerprint(confirmedResults)
+    if (paper.masterySyncKey === fingerprint) return
+
+    const questions = paper.questions || []
     // 按 tag 统计正确率
     const tagStats = {}
-    paper.gradedResults.forEach(gr => {
-      const question = paper.questions.find(q => q.index === gr.questionIndex)
+    confirmedResults.forEach(gr => {
+      const question = questions.find(q => q.index === gr.questionIndex)
       if (!question) return
       ;(question.tags || []).forEach(tag => {
         if (!tagStats[tag]) tagStats[tag] = { correct: 0, total: 0 }
@@ -492,6 +693,12 @@ export const createExamPaperSlice = (set, get) => ({
         }
       })
     })
+
+    // 记录已应用增量，保证同一份判分结果重复批改时不叠加（幂等）
+    get().updateExamPaper(paperId, {
+      masterySyncKey: fingerprint,
+      masterySyncAt: new Date().toISOString(),
+    })
   },
 
   // ==================== 考试计划 ====================
@@ -508,7 +715,7 @@ export const createExamPaperSlice = (set, get) => ({
 
     const now = new Date()
     now.setHours(0, 0, 0, 0)
-    const examDate = new Date(exam.examDate)
+    const examDate = parseLocalDate(exam.examDate)
     examDate.setHours(0, 0, 0, 0)
     const daysLeft = Math.round((examDate - now) / 86400000)
 
@@ -518,7 +725,7 @@ export const createExamPaperSlice = (set, get) => ({
     if (daysLeft > 14) {
       plan.push({
         paperType: 'basic',
-        suggestedDate: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
+        suggestedDate: toLocalDateKey(new Date(Date.now() + 14 * 86400000)),
         daysLeft,
         hasExistingPaper: existingPapers.some(p => p.paperType === 'basic'),
       })
@@ -526,7 +733,7 @@ export const createExamPaperSlice = (set, get) => ({
     if (daysLeft > 7 && daysLeft <= 14) {
       plan.push({
         paperType: 'reinforce',
-        suggestedDate: new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0],
+        suggestedDate: toLocalDateKey(new Date(Date.now() + 7 * 86400000)),
         daysLeft,
         hasExistingPaper: existingPapers.some(p => p.paperType === 'reinforce'),
       })
@@ -534,7 +741,7 @@ export const createExamPaperSlice = (set, get) => ({
     if (daysLeft > 3 && daysLeft <= 7) {
       plan.push({
         paperType: 'sprint',
-        suggestedDate: new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0],
+        suggestedDate: toLocalDateKey(new Date(Date.now() + 3 * 86400000)),
         daysLeft,
         hasExistingPaper: existingPapers.some(p => p.paperType === 'sprint'),
       })
