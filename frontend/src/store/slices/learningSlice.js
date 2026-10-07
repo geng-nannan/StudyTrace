@@ -8,6 +8,7 @@ import { db } from '../../db/db.js'
 import { getDailyPrompts } from '../../data/reflectionPrompts.js'
 import feynmanTemplatesData from '../../data/feynmanTemplates.js'
 import { generateId } from '../../utils/id.js'
+import { toLocalDateKey, parseLocalDate } from '../../utils/date.js'
 
 const TAG_COLORS = ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6']
 
@@ -72,7 +73,7 @@ export const createLearningSlice = (set, get) => ({
     set({ reflections }); saveDataSync('smartstudy_reflections', reflections)
   },
   getTodayPrompts: () => {
-    const today = new Date().toISOString().split('T')[0]
+    const today = toLocalDateKey()
     const cached = get().reflectionPrompts
     if (cached && cached.date === today) return cached.prompts
     const prompts = getDailyPrompts()
@@ -224,8 +225,8 @@ export const createLearningSlice = (set, get) => ({
     return get().learningCycleLogs.filter(c => c.status === 'in_progress').sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
   },
   getDailyCycleStats: () => {
-    const today = new Date().toISOString().split('T')[0]
-    const todayCycles = get().learningCycleLogs.filter(c => { const d = new Date(c.createdAt).toISOString().split('T')[0]; return d === today })
+    const today = toLocalDateKey()
+    const todayCycles = get().learningCycleLogs.filter(c => toLocalDateKey(new Date(c.createdAt)) === today)
     return { total: todayCycles.length, completed: todayCycles.filter(c => c.status === 'completed').length, partial: todayCycles.filter(c => c.status === 'partial').length, inProgress: todayCycles.filter(c => c.status === 'in_progress').length }
   },
   getNoteCycleProgress: (noteId) => {
@@ -442,27 +443,46 @@ export const createLearningSlice = (set, get) => ({
     return newExam
   },
   updateExam: (id, updates) => {
-    const updated = get().exams.map(e => e.id === id ? { ...e, ...updates, updatedAt: new Date().toISOString() } : e)
-    set({ exams: updated }); saveDataSync(STORAGE_KEYS.EXAMS, updated)
+    const current = get().exams.find(e => e.id === id)
+    if (!current) return Promise.resolve(false)
+    const updatedExam = { ...current, ...updates, updatedAt: new Date().toISOString() }
+    return db.exams.put(updatedExam).then(() => {
+      const updated = get().exams.map(e => e.id === id ? updatedExam : e)
+      set({ exams: updated })
+      saveDataSync(STORAGE_KEYS.EXAMS, updated)
+      get().invalidateDashboardSummary?.()
+      return true
+    }).catch((error) => {
+      console.warn('[DB] exams.update 失败:', error)
+      return false
+    })
   },
   deleteExam: (id) => {
-    const updated = get().exams.filter(e => e.id !== id)
-    set({ exams: updated }); saveDataSync(STORAGE_KEYS.EXAMS, updated)
+    return db.exams.delete(id).then(() => {
+      const updated = get().exams.filter(e => e.id !== id)
+      set({ exams: updated })
+      saveDataSync(STORAGE_KEYS.EXAMS, updated)
+      get().invalidateDashboardSummary?.()
+      return true
+    }).catch((error) => {
+      console.warn('[DB] exams.delete 失败:', error)
+      return false
+    })
   },
   getExamDaysLeft: (examId) => {
     const exam = get().exams.find(e => e.id === examId); if (!exam) return null
     const now = new Date(); now.setHours(0, 0, 0, 0)
-    const target = new Date(exam.examDate); target.setHours(0, 0, 0, 0)
+    const target = parseLocalDate(exam.examDate); target.setHours(0, 0, 0, 0)
     return Math.round((target - now) / 86400000)
   },
   getUpcomingExams: (limit = 10) => {
     const now = new Date(); now.setHours(0, 0, 0, 0)
-    return [...get().exams].filter(e => new Date(e.examDate) >= now).sort((a, b) => new Date(a.examDate) - new Date(b.examDate)).slice(0, limit)
+    return [...get().exams].filter(e => parseLocalDate(e.examDate) >= now).sort((a, b) => parseLocalDate(a.examDate) - parseLocalDate(b.examDate)).slice(0, limit)
   },
   getUrgentExams: (days = 7) => {
     const now = new Date(); now.setHours(0, 0, 0, 0)
     const threshold = new Date(now); threshold.setDate(threshold.getDate() + days)
-    return [...get().exams].filter(e => { const d = new Date(e.examDate); d.setHours(0, 0, 0, 0); return d >= now && d <= threshold }).sort((a, b) => new Date(a.examDate) - new Date(b.examDate))
+    return [...get().exams].filter(e => { const d = parseLocalDate(e.examDate); d.setHours(0, 0, 0, 0); return d >= now && d <= threshold }).sort((a, b) => parseLocalDate(a.examDate) - parseLocalDate(b.examDate))
   },
 
   // ==================== Search ====================
@@ -486,13 +506,17 @@ export const createLearningSlice = (set, get) => ({
   },
   globalSearch: (query) => {
     const q = query.toLowerCase().trim()
-    if (!q) return { notes: [], flashcards: [], nodes: [], reflections: [], feynmanSessions: [] }
-    const notes = get().notes.filter(n => n.title.toLowerCase().includes(q) || (n.content || '').toLowerCase().includes(q) || (n.tags || []).some(t => t.toLowerCase().includes(q))).slice(0, 8)
-    const flashcards = get().flashcards.filter(c => c.front.toLowerCase().includes(q) || c.back.toLowerCase().includes(q)).slice(0, 8)
-    const nodes = get().graphNodes.filter(n => n.label.toLowerCase().includes(q) || (n.content || '').toLowerCase().includes(q)).slice(0, 8)
-    const reflections = (get().reflections || []).filter(r => (r.title || '').toLowerCase().includes(q) || (r.content || '').toLowerCase().includes(q)).slice(0, 5)
-    const feynmanSessions = (get().feynmanSessions || []).filter(s => (s.concept || '').toLowerCase().includes(q) || (s.explanation || '').toLowerCase().includes(q)).slice(0, 5)
-    return { notes, flashcards, nodes, reflections, feynmanSessions }
+    const empty = { notes: [], flashcards: [], nodes: [], wrongAnswers: [], reflections: [], feynmanSessions: [] }
+    if (!q) return empty
+    const matches = (...values) => values.some(value => typeof value === 'string' && value.toLowerCase().includes(q))
+    const notes = (get().notes || []).filter(n => matches(n.title, n.content) || (Array.isArray(n.tags) && n.tags.some(tag => matches(tag)))).slice(0, 8)
+    const flashcards = (get().flashcards || []).filter(c => matches(c.front, c.back)).slice(0, 8)
+    const nodes = (get().graphNodes || []).filter(n => matches(n.label, n.content)).slice(0, 8)
+    const wrongAnswers = (get().wrongAnswers || []).filter(w => matches(w.questionText, w.correctAnswer, w.subject, w.errorType) ||
+      (Array.isArray(w.tags) && w.tags.some(tag => matches(tag)))).slice(0, 8)
+    const reflections = (get().reflections || []).filter(r => matches(r.title, r.content)).slice(0, 5)
+    const feynmanSessions = (get().feynmanSessions || []).filter(s => matches(s.concept, s.explanation)).slice(0, 5)
+    return { notes, flashcards, nodes, wrongAnswers, reflections, feynmanSessions }
   },
 
   // ==================== Migration V2（async，直接从 Dexie 读取）====================

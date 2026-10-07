@@ -10,6 +10,7 @@
  */
 
 import { canEnterWrongAnswerReview } from '../domain/wrongAnswerStatus.js'
+import { parseLocalDate, toLocalDateKey } from '../utils/date.js'
 
 // ─── Priority Constants ─────────────────────────────────────
 
@@ -43,26 +44,23 @@ function _dayStart() {
   return d
 }
 
-function _dayEnd() {
-  const d = new Date()
-  d.setHours(23, 59, 59, 999)
-  return d
-}
-
 function _isPast(dateStr) {
   if (!dateStr) return false
-  return new Date(dateStr) < _dayStart()
+  const date = parseLocalDate(dateStr)
+  date.setHours(0, 0, 0, 0)
+  return date < _dayStart()
 }
 
 function _isToday(dateStr) {
   if (!dateStr) return false
-  const d = new Date(dateStr)
-  return d >= _dayStart() && d <= _dayEnd()
+  return toLocalDateKey(parseLocalDate(dateStr)) === toLocalDateKey()
 }
 
 function _overdueDays(dateStr) {
   if (!dateStr) return 0
-  const diff = _dayStart() - new Date(dateStr)
+  const date = parseLocalDate(dateStr)
+  date.setHours(0, 0, 0, 0)
+  const diff = _dayStart() - date
   return diff > 0 ? Math.ceil(diff / 86400000) : 0
 }
 
@@ -194,7 +192,7 @@ function _buildWeakKnowledgeItems(bktParams, graphNodes) {
  * Today's planner tasks (pending or in-progress).
  */
 function _buildPlannerTaskItems(plannerTasks) {
-  const today = new Date().toISOString().split('T')[0]
+  const today = toLocalDateKey()
   const priorityMap = { high: HIGH, medium: MEDIUM, low: LOW }
 
   return (plannerTasks || [])

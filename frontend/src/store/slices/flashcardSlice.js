@@ -7,6 +7,7 @@ import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js
 import { db } from '../../db/db.js'
 import { fsrsSchedule, RATING_MAP } from '../../utils/fsrs.js'
 import { generateId } from '../../utils/id.js'
+import { parseLocalDate } from '../../utils/date.js'
 
 /** 简单哈希，用于确定性 ID 生成 */
 function hashStr(str) {
@@ -21,6 +22,27 @@ function hashStr(str) {
 
 /** 模块级 inflight 防并发确认 */
 const inFlightConfirmations = new Map()
+
+/** 笔记正文发送上限，须与后端 aiLimits.flashcardNoteBytes 保持一致（256KB 字节） */
+const NOTE_CONTENT_MAX_BYTES = 256 * 1024
+
+/**
+ * 按 UTF-8 字节上限截断文本，不切碎多字节字符。
+ * 后端按字节（而不是字符）计量，单纯按字符截断会让长中文笔记被 413 拒绝。
+ */
+function truncateUtf8(text, maxBytes) {
+  const encoder = new TextEncoder()
+  if (encoder.encode(text).length <= maxBytes) return { text, truncated: false }
+  let bytes = 0
+  let end = 0
+  for (const ch of text) {
+    const size = encoder.encode(ch).length
+    if (bytes + size > maxBytes) break
+    bytes += size
+    end += ch.length
+  }
+  return { text: text.slice(0, end), truncated: true }
+}
 
 export const createFlashcardSlice = (set, get) => ({
   // ==================== State ====================
@@ -336,14 +358,20 @@ export const createFlashcardSlice = (set, get) => ({
     return false
   },
 
-  /** 预生成闪卡草稿（不持久化） */
-  previewFlashcardsFromNote: async (noteId) => {
-    const note = get().notes.find(n => n.id === noteId)
-    if (!note || !note.content) return []
+  /**
+   * 按显式标题/正文预生成闪卡草稿（本地 vault 笔记用）
+   *
+   * vault 笔记不在浏览器 notes 表里，无法靠 noteId 反查内容，必须由调用方传入
+   * 当前编辑中的标题与正文。截断、来源标识、失败降级三处行为与浏览器笔记一致。
+   */
+  previewFlashcardsFromContent: async ({ noteId, title, content }) => {
+    if (!content) return []
+    const noteTitle = title || '无标题'
     const batchId = 'draft-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
+    const { text: noteContent, truncated } = truncateUtf8(content, NOTE_CONTENT_MAX_BYTES)
     try {
       const { default: aiClient } = await import('../../services/aiClient.js')
-      const result = await aiClient.flashcards({ noteContent: note.content.substring(0, 50000), noteTitle: note.title || '无标题' })
+      const result = await aiClient.flashcards({ noteContent, noteTitle })
       if (result.error) throw new Error(result.error)
       return (result.cards || []).map((fc, idx) => {
         const draftId = batchId + '-' + idx
@@ -354,11 +382,13 @@ export const createFlashcardSlice = (set, get) => ({
           noteId,
           front: fc.front,
           back: fc.back,
+          _source: 'ai',
+          _noteTruncated: truncated,
         }
       })
     } catch (err) {
-      console.error('AI 生成闪卡失败:', err)
-      const lines = note.content.split('\n').filter(l => l.trim().length > 5)
+      console.error('AI 生成闪卡失败，改用本地简易草稿:', err)
+      const lines = content.split('\n').filter(l => l.trim().length > 5)
       return lines.slice(0, 3).map((line, idx) => {
         const draftId = batchId + '-' + idx
         const q = line.length > 30 ? line.slice(0, 30) + '...' : line
@@ -367,11 +397,24 @@ export const createFlashcardSlice = (set, get) => ({
           _draftId: draftId,
           _persistedCardId: 'pc-' + hashStr(draftId),
           noteId,
-          front: '笔记"' + note.title + '"中的内容：' + q + ' 是什么意思？',
+          front: '笔记"' + noteTitle + '"中的内容：' + q + ' 是什么意思？',
           back: line,
+          _source: 'local-fallback',
+          _noteTruncated: truncated,
         }
       })
     }
+  },
+
+  /** 预生成闪卡草稿（浏览器笔记）：按 noteId 取当前内容后委托给按内容的入口 */
+  previewFlashcardsFromNote: async (noteId) => {
+    const note = get().notes.find(n => n.id === noteId)
+    if (!note || !note.content) return []
+    return get().previewFlashcardsFromContent({
+      noteId,
+      title: note.title,
+      content: note.content,
+    })
   },
 
   /** 确认保存一批闪卡草稿（异步 + 事务 + 幂等） */
@@ -486,13 +529,16 @@ export const createFlashcardSlice = (set, get) => ({
   getReviewSchedule: () => {
     const exams = get().exams || []
     const now = new Date()
-    const urgentExams = exams.filter(e => new Date(e.examDate) >= now).sort((a, b) => new Date(a.examDate) - new Date(b.examDate))
+    now.setHours(0, 0, 0, 0)
+    const urgentExams = exams.filter(e => parseLocalDate(e.examDate) >= now).sort((a, b) => parseLocalDate(a.examDate) - parseLocalDate(b.examDate))
     if (urgentExams.length === 0) {
       set({ reviewSchedule: { scheduleMode: 'standard', activeExamId: null, daysLeft: null } })
       return { mode: 'standard', activeExamId: null, daysLeft: null }
     }
     const nearestExam = urgentExams[0]
-    const daysLeft = Math.round((new Date(nearestExam.examDate) - now) / 86400000)
+    const examDate = parseLocalDate(nearestExam.examDate)
+    examDate.setHours(0, 0, 0, 0)
+    const daysLeft = Math.round((examDate - now) / 86400000)
     let mode = 'standard'
     if (daysLeft <= 7) mode = 'sprint'
     else if (daysLeft <= 14) mode = 'accelerated'
@@ -558,27 +604,49 @@ export const createFlashcardSlice = (set, get) => ({
   setReviewMode: (mode) => set({ reviewMode: mode }),
   setReviewSchedule: (schedule) => set({ reviewSchedule: schedule }),
 
-  deleteWithUndo: (type, item) => {
-    if (type === 'note') {
-      const updatedNotes = get().notes.filter(n => n.id !== item.id)
-      set({ notes: updatedNotes }); saveDataSync(STORAGE_KEYS.NOTES, updatedNotes)
-    } else if (type === 'flashcard') {
-      const updatedCards = get().flashcards.filter(c => c.id !== item.id)
-      set({ flashcards: updatedCards }); saveDataSync(STORAGE_KEYS.FLASHCARDS, updatedCards)
+  /**
+   * 删除（可撤销）。内存、localStorage 与 IndexedDB 必须同时落地：
+   * 只改内存会让记录在刷新后从数据库复活（ST-AUD-018）。
+   * 数据库删除失败时恢复内存并返回 { ok: false }，不谎报删除成功。
+   */
+  deleteWithUndo: async (type, item) => {
+    const listKey = type === 'note' ? 'notes' : 'flashcards'
+    const storageKey = type === 'note' ? STORAGE_KEYS.NOTES : STORAGE_KEYS.FLASHCARDS
+    const table = type === 'note' ? db.notes : db.flashcards
+    const snapshot = get()[listKey]
+    const updated = snapshot.filter(x => x.id !== item.id)
+
+    set({ [listKey]: updated })
+    saveDataSync(storageKey, updated)
+    try {
+      await table.delete(item.id)
+    } catch (err) {
+      console.warn('[DB] 删除失败，已恢复记录:', err)
+      set({ [listKey]: snapshot })
+      saveDataSync(storageKey, snapshot)
+      return { ok: false, error: err.message }
     }
     set({ recentlyDeleted: { type, item } })
+    return { ok: true }
   },
-  undoDelete: () => {
-    const deleted = get().recentlyDeleted; if (!deleted) return
-    if (deleted.type === 'note') {
-      const updatedNotes = [...get().notes, deleted.item]
-      set({ notes: updatedNotes, recentlyDeleted: null })
-      saveDataSync(STORAGE_KEYS.NOTES, updatedNotes)
-    } else if (deleted.type === 'flashcard') {
-      const updatedCards = [...get().flashcards, deleted.item]
-      set({ flashcards: updatedCards, recentlyDeleted: null })
-      saveDataSync(STORAGE_KEYS.FLASHCARDS, updatedCards)
+  /** 撤销删除：内存与 IndexedDB 一起恢复，失败时不改内存并报告 */
+  undoDelete: async () => {
+    const deleted = get().recentlyDeleted
+    if (!deleted) return { ok: true }
+    const listKey = deleted.type === 'note' ? 'notes' : 'flashcards'
+    const storageKey = deleted.type === 'note' ? STORAGE_KEYS.NOTES : STORAGE_KEYS.FLASHCARDS
+    const table = deleted.type === 'note' ? db.notes : db.flashcards
+    const restored = [...get()[listKey], deleted.item]
+
+    try {
+      await table.put(deleted.item)
+    } catch (err) {
+      console.warn('[DB] 撤销删除失败:', err)
+      return { ok: false, error: err.message }
     }
+    set({ [listKey]: restored, recentlyDeleted: null })
+    saveDataSync(storageKey, restored)
+    return { ok: true }
   },
   dismissUndo: () => set({ recentlyDeleted: null }),
 

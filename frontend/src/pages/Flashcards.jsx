@@ -124,9 +124,16 @@ export default function Flashcards() {
       title: '删除闪卡',
       message: `确定要删除这张闪卡吗？\n\n"${front.slice(0, 30)}"\n\n（删除后可在5秒内撤销）`,
       danger: true,
-      onConfirm: () => {
+      onConfirm: async () => {
         const card = flashcards.find(c => c.id === id)
-        if (card) deleteWithUndo('flashcard', card)
+        if (card) {
+          // 必须等待真实删除结果：只改内存会让闪卡在刷新后从 IndexedDB 复活（ST-AUD-018）
+          const res = await deleteWithUndo('flashcard', card)
+          if (!res?.ok) {
+            toast.error('删除失败：' + (res?.error || '记录已保留，请重试'))
+            return
+          }
+        }
         if (editingCard?.id === id) handleCloseEditor()
       },
     })
@@ -298,6 +305,16 @@ export default function Flashcards() {
                 {/* 草稿预览：显示已生成但未确认的闪卡 */}
                 {generatedDrafts.length > 0 && !genResult?.success && (
                   <div className="bg-white rounded-lg border border-amber-200 p-3 space-y-3">
+                    {generatedDrafts.some(c => c?._source === 'local-fallback') && (
+                      <p className="text-xs px-2 py-1.5 rounded bg-amber-100 text-amber-800 leading-relaxed">
+                        ⚠️ AI 生成失败，下面是按笔记前几行拼出的<b>本地草稿</b>，<b>不是 AI</b> 结果。
+                      </p>
+                    )}
+                    {generatedDrafts.some(c => c?._noteTruncated === true) && (
+                      <p className="text-xs text-amber-700">
+                        笔记较长，发送给 AI 的内容<b>已截断</b>（仅前 256KB）。
+                      </p>
+                    )}
                     <p className="text-xs font-semibold text-amber-700">
                       草稿 ({generatedDrafts.length} 张) — 确认后加入复习
                     </p>

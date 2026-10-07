@@ -6,7 +6,7 @@ import { useApplePress } from '../utils/applePress.js'
 import { CalendarDays, Sparkles, CheckCircle2, Circle, Clock, AlertTriangle, ChevronLeft, ChevronRight, Trash2, Plus, Loader2 } from 'lucide-react'
 import CuteIcon from '../components/CuteIcon.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
-import { getMonday, getMondayDate } from '../utils/date.js'
+import { getMonday, getMondayDate, toLocalDateKey, parseLocalDate } from '../utils/date.js'
 import { formatDateShort } from '../utils/format.js'
 
 const DAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
@@ -17,7 +17,7 @@ const PRIORITY_CONFIG = {
 }
 
 function isToday(dateStr) {
-  return dateStr === new Date().toISOString().split('T')[0]
+  return dateStr === toLocalDateKey()
 }
 
 // Exam constants
@@ -40,7 +40,7 @@ const EXAM_PRIORITY_CONFIG = {
 
 function daysLeft(examDate) {
   const now = new Date(); now.setHours(0, 0, 0, 0)
-  const target = new Date(examDate); target.setHours(0, 0, 0, 0)
+  const target = parseLocalDate(examDate); target.setHours(0, 0, 0, 0)
   return Math.round((target - now) / 86400000)
 }
 
@@ -56,7 +56,7 @@ function countdownText(days) {
 const emptyExamForm = () => ({
   name: '',
   subject: '',
-  examDate: new Date().toISOString().split('T')[0],
+  examDate: toLocalDateKey(),
   location: '',
   totalScore: '',
   notes: '',
@@ -112,7 +112,7 @@ export default function Planner() {
     for (let i = 0; i < 7; i++) {
       const d = new Date(currentMonday)
       d.setDate(d.getDate() + i)
-      dates.push(d.toISOString().split('T')[0])
+      dates.push(toLocalDateKey(d))
     }
     return dates
   }, [currentMonday])
@@ -122,13 +122,13 @@ export default function Planner() {
   const goPrevWeek = useCallback(() => {
     const d = new Date(currentMonday)
     d.setDate(d.getDate() - 7)
-    setPlannerWeekStart(d.toISOString().split('T')[0])
+    setPlannerWeekStart(toLocalDateKey(d))
   }, [currentMonday, setPlannerWeekStart])
 
   const goNextWeek = useCallback(() => {
     const d = new Date(currentMonday)
     d.setDate(d.getDate() + 7)
-    setPlannerWeekStart(d.toISOString().split('T')[0])
+    setPlannerWeekStart(toLocalDateKey(d))
   }, [currentMonday, setPlannerWeekStart])
 
   const goCurrentWeek = useCallback(() => {
@@ -151,7 +151,7 @@ export default function Planner() {
   const [newTask, setNewTask] = useState({
     title: '',
     description: '',
-    date: new Date().toISOString().split('T')[0],
+    date: toLocalDateKey(),
     priority: 'medium',
     estimatedMinutes: 30,
     tags: '',
@@ -176,7 +176,7 @@ export default function Planner() {
     setNewTask({
       title: '',
       description: '',
-      date: new Date().toISOString().split('T')[0],
+      date: toLocalDateKey(),
       priority: 'medium',
       estimatedMinutes: 30,
       tags: '',
@@ -184,7 +184,7 @@ export default function Planner() {
   }, [newTask, addStudyTask, toast])
 
   // Today's focus section
-  const today = new Date().toISOString().split('T')[0]
+  const today = toLocalDateKey()
   const todayTasks = useMemo(() => getTasksByDate(today), [studyTasks, today, getTasksByDate])
   const todayPending = todayTasks.filter(t => t.status === 'pending' || t.status === 'in-progress')
 
@@ -197,11 +197,12 @@ export default function Planner() {
   const [examConfirmDeleteId, setExamConfirmDeleteId] = useState(null)
 
   const { upcoming, past } = useMemo(() => {
-    const now = new Date(); now.setHours(0, 0, 0, 0)
-    const sorted = [...exams].sort((a, b) => new Date(a.examDate) - new Date(b.examDate))
+    const sorted = [...exams].sort((a, b) => parseLocalDate(a.examDate) - parseLocalDate(b.examDate))
+    const todayStart = new Date()
+    todayStart.setHours(0, 0, 0, 0)
     return {
-      upcoming: sorted.filter(e => new Date(e.examDate) >= now),
-      past: sorted.filter(e => new Date(e.examDate) < now).reverse(),
+      upcoming: sorted.filter(e => parseLocalDate(e.examDate) >= todayStart),
+      past: sorted.filter(e => parseLocalDate(e.examDate) < todayStart).reverse(),
     }
   }, [exams])
 
@@ -209,14 +210,14 @@ export default function Planner() {
     : examFilter === 'past' ? past
     : [...upcoming, ...past]
 
-  const handleExamSubmit = useCallback((e) => {
+  const handleExamSubmit = useCallback(async (e) => {
     e.preventDefault()
     if (!examForm.name.trim()) { setExamFormError('考试名称不能为空'); return }
     if (!examForm.examDate) { setExamFormError('请选择考试日期'); return }
     const payload = {
       name: examForm.name.trim(),
       subject: examForm.subject.trim(),
-      examDate: new Date(examForm.examDate).toISOString(),
+      examDate: parseLocalDate(examForm.examDate).toISOString(),
       location: examForm.location.trim(),
       totalScore: examForm.totalScore ? Number(examForm.totalScore) : null,
       notes: examForm.notes.trim(),
@@ -224,18 +225,20 @@ export default function Planner() {
       priority: examForm.priority,
     }
     if (examEditId) {
-      updateExam(examEditId, payload)
+      const saved = await updateExam(examEditId, payload)
+      if (!saved) { toast.error('考试保存失败，原记录已保留'); return }
     } else {
       addExam(payload)
     }
     setShowExamForm(false)
     setExamEditId(null)
-  }, [examForm, examEditId, addExam, updateExam])
+  }, [examForm, examEditId, addExam, updateExam, toast])
 
-  const handleExamDelete = useCallback(() => {
-    deleteExam(examConfirmDeleteId)
+  const handleExamDelete = useCallback(async () => {
+    const deleted = await deleteExam(examConfirmDeleteId)
+    if (!deleted) { toast.error('考试删除失败，原记录已保留'); return }
     setExamConfirmDeleteId(null)
-  }, [examConfirmDeleteId, deleteExam])
+  }, [examConfirmDeleteId, deleteExam, toast])
 
   const openExamAdd = useCallback(() => {
     setExamEditId(null)
@@ -919,7 +922,7 @@ function ExamCard({ exam, onEdit, onDelete }) {
           </div>
 
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
-            <span className="inline-flex items-center gap-1"><CuteIcon name="calendar" size={13} />{new Date(exam.examDate).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })}</span>
+            <span className="inline-flex items-center gap-1"><CuteIcon name="calendar" size={13} />{parseLocalDate(exam.examDate).toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })}</span>
             {exam.location && <span className="inline-flex items-center gap-1"><CuteIcon name="map" size={13} />{exam.location}</span>}
             {exam.totalScore != null && <span className="inline-flex items-center gap-1"><CuteIcon name="analytics" size={13} />满分 {exam.totalScore} 分</span>}
           </div>

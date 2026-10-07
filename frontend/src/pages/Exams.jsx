@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useStore } from '../store/useStore.js'
+import { toLocalDateKey } from '../utils/date.js'
 import { useNavigate } from 'react-router-dom'
 import { useApplePress } from '../utils/applePress.js'
 
@@ -42,7 +43,7 @@ function countdownText(days) {
 const emptyForm = () => ({
   name: '',
   subject: '',
-  examDate: new Date().toISOString().split('T')[0],
+  examDate: toLocalDateKey(),
   location: '',
   totalScore: '',
   notes: '',

@@ -4,6 +4,7 @@
  * 只使用现有本地数据，不增加后端数据库。
  * 所有指标在数据不足时返回 null，禁止伪造 0%。
  */
+import { toLocalDateKey } from '../utils/date.js'
 /**
  * 今日完成率。
  * @param {number} completedToday - 今日已完成数量
@@ -37,14 +38,15 @@ export function weeklyReviewCount(reviewLogs = []) {
 export function weeklyTrend(reviewLogs = []) {
   const days = []
   for (let i = 6; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 86400000)
-    const dateStr = d.toISOString().split('T')[0]
+    const d = new Date()
+    d.setDate(d.getDate() - i)
+    const dateStr = toLocalDateKey(d)
     days.push({ date: dateStr, count: 0 })
   }
   reviewLogs.forEach(r => {
     const t = new Date(r.reviewedAt || r.attemptedAt || 0).getTime()
     if (isNaN(t)) return
-    const logDate = new Date(t).toISOString().split('T')[0]
+    const logDate = toLocalDateKey(new Date(t))
     const day = days.find(d => d.date === logDate)
     if (day) day.count++
   })

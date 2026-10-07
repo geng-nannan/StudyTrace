@@ -2,6 +2,7 @@
  * Flow Scorer — 9-dimensional flow score calculation
  * Based on Csikszentmihalyi's flow theory
  */
+import { toLocalDateKey } from './date.js'
 
 /** Default weights for 9 flow dimensions */
 export const FLOW_DEFAULT_WEIGHTS = [0.15, 0.12, 0.18, 0.12, 0.10, 0.08, 0.05, 0.10, 0.10]
@@ -94,10 +95,10 @@ export function estimateEnergyLevel(time = new Date(), recentSessions = []) {
   else baseEnergy = 2
 
   // Adjust based on recent sessions
-  const todayStr = time.toISOString().split('T')[0]
+  const todayStr = toLocalDateKey(time)
   const todaySessions = recentSessions.filter(s => {
     if (!s.startedAt) return false
-    return s.startedAt.startsWith(todayStr)
+    return toLocalDateKey(new Date(s.startedAt)) === todayStr
   })
 
   if (todaySessions.length >= 3) {

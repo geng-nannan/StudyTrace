@@ -18,8 +18,13 @@ vi.mock('../../utils/storage.js', () => ({
 
 vi.mock('../../db/db.js', () => ({
   db: {
+    transaction: vi.fn(async (...args) => args.at(-1)()),
     pathRecommendations: { put: vi.fn(() => Promise.resolve()) },
-    graphLinks: { bulkPut: vi.fn(() => Promise.resolve()), put: vi.fn(() => Promise.resolve()) },
+    graphNodes: { clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()) },
+    graphLinks: { clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()), put: vi.fn(() => Promise.resolve()) },
+    graphSnapshots: { clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()) },
+    graphTabs: { clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()) },
+    nodeComments: { clear: vi.fn(() => Promise.resolve()), bulkPut: vi.fn(() => Promise.resolve()) },
   },
 }))
 
