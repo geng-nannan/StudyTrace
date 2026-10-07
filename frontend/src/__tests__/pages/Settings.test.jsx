@@ -5,6 +5,7 @@
  * - 首次进入显示外观设置
  * - 四个标签逐一点击不白屏
  * - 通知页不出现"番茄钟""复习算法""BKT"
+ * - 学习提醒开关向回调传递布尔值
  */
 import React from 'react'
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
@@ -121,6 +122,41 @@ describe('Settings 页面', () => {
     expect(screen.queryByText(/番茄钟/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/复习算法/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/BKT|贝叶斯|知识点掌握追踪/i)).not.toBeInTheDocument()
+  })
+
+  it('学习提醒开关将布尔值传给状态更新器，而不是点击事件', () => {
+    renderSettings()
+    fireEvent.click(screen.getByText('通知'))
+
+    const toggle = screen.getByRole('button', { name: '学习提醒' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(toggle)
+
+    expect(mockData.setShowNotifications).toHaveBeenCalledWith(true)
+  })
+
+  // 回归：旋钮溢出轨道右外侧（截图里"蓝色药丸 + 旁边一个小白圆"）
+  // button 默认 text-align:center，absolute 元素省略 left-* 时会以居中静态位置(24px)为基准，
+  // 再叠加 translate-x-6 就把旋钮整个推出轨道；修复为显式 left-1 + 20px 行程。
+  it('关闭状态：旋钮锚定 left-1、位移为 0', () => {
+    mockData.showNotifications = false
+    renderSettings()
+    fireEvent.click(screen.getByText('通知'))
+
+    const knob = screen.getByRole('button', { name: '学习提醒' }).querySelector('span')
+    expect(knob.className).toMatch(/\bleft-1\b/)
+    expect(knob.className).toMatch(/\btranslate-x-0\b/)
+  })
+
+  it('开启状态：旋钮保持锚定 left-1、位移 20px（48-20-4），仍留在轨道内', () => {
+    mockData.showNotifications = true
+    renderSettings()
+    fireEvent.click(screen.getByText('通知'))
+
+    const knob = screen.getByRole('button', { name: '学习提醒' }).querySelector('span')
+    expect(knob.className).toMatch(/\bleft-1\b/)
+    expect(knob.className).toMatch(/\btranslate-x-5\b/)
+    expect(knob.className).not.toMatch(/\btranslate-x-6\b/)
   })
 
   it('数据备份页不含每日番茄钟次数和复习算法', () => {

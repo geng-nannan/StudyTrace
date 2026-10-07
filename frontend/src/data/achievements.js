@@ -2,6 +2,7 @@
  * 学习成就系统 - 成就定义
  * 基于自我效能感理论（班杜拉）和内在动机理论
  */
+import { toLocalDateKey } from '../utils/date.js'
 
 const ACHIEVEMENTS = [
   // ==================== 笔记成就 ====================
@@ -74,9 +75,9 @@ const ACHIEVEMENTS = [
       const last7Days = Array.from({ length: 7 }, (_, i) => {
         const d = new Date()
         d.setDate(d.getDate() - i)
-        return d.toISOString().split('T')[0]
+        return toLocalDateKey(d)
       })
-      const reviewDates = new Set(state.reviewLog.map(l => new Date(l.timestamp).toISOString().split('T')[0]))
+      const reviewDates = new Set(state.reviewLog.map(l => toLocalDateKey(new Date(l.timestamp))))
       return last7Days.every(day => reviewDates.has(day))
     },
     reward: '解锁火焰动画特效',
@@ -223,7 +224,7 @@ const ACHIEVEMENTS = [
     description: '单日学习超过 2 小时',
     icon: '💪',
     condition: (state) => {
-      const today = new Date().toISOString().split('T')[0]
+      const today = toLocalDateKey()
       return (state.studyTime[today] || 0) >= 120 // 2 小时 = 120 分钟
     },
     reward: '解锁效率爆发表情',
@@ -410,7 +411,7 @@ const ACHIEVEMENTS = [
       const today = new Date()
       const day = today.getDay()
       if (day !== 0 && day !== 6) return false // 不是周末
-      const todayStr = today.toISOString().split('T')[0]
+      const todayStr = toLocalDateKey(today)
       return (state.studyTime[todayStr] || 0) >= 240 // 4 小时 = 240 分钟
     },
     reward: '解锁周末挑战模式',

@@ -37,6 +37,9 @@ export default function Layout() {
   const getTodayGoalProgress = useStore((s) => s.getTodayGoalProgress)
   const getTodayStudyMinutes = useStore((s) => s.getTodayStudyMinutes)
   const loadAllDataFromDB = useStore((s) => s.loadAllDataFromDB)
+  const loadGraphFromDB = useStore((s) => s.loadGraphFromDB)
+  const graphLoadStatus = useStore((s) => s.graphLoadStatus)
+  const graphLoadWarning = useStore((s) => s.graphLoadWarning)
   const dataLoaded = useStore((s) => s.dataLoaded)
 
   // 应用启动：加载 IndexedDB 数据（仅当状态为 idle 时执行一次）
@@ -99,6 +102,33 @@ export default function Layout() {
   const [searchResults, setSearchResults] = useState(null)
   const searchRef = useRef(null)
   const [confirmState, setConfirmState] = useState(null)
+  const [searchLoading, setSearchLoading] = useState(false)
+  const [searchLoadError, setSearchLoadError] = useState('')
+  const [searchDataReady, setSearchDataReady] = useState(false)
+
+  const openSearch = async () => {
+    setSearchOpen(true)
+    setSearchResults(null)
+    setSearchLoadError('')
+    setSearchLoading(true)
+    try {
+      const loaderNames = [
+        'loadNotesFromDB', 'loadFlashcardsFromDB', 'loadWrongAnswersFromDB',
+        'loadGraphFromDB', 'loadLearningFromDB',
+      ]
+      const results = await Promise.all(loaderNames.map(name => {
+        const loader = useStore.getState()[name]
+        return typeof loader === 'function' ? loader() : { success: false, error: `缺少 ${name}` }
+      }))
+      const failed = results.find(result => result?.success !== true)
+      if (failed) throw new Error(failed.error || '部分本地内容未能加载')
+      setSearchDataReady(true)
+    } catch (error) {
+      setSearchLoadError(error.message || '本地内容加载失败，请重试')
+    } finally {
+      setSearchLoading(false)
+    }
+  }
 
   // 搜索防抖
   useEffect(() => {
@@ -111,13 +141,13 @@ export default function Layout() {
 
   // 防抖后执行搜索
   useEffect(() => {
-    if (debouncedQuery.trim().length >= 1) {
+    if (debouncedQuery.trim().length >= 1 && searchDataReady) {
       const results = globalSearch(debouncedQuery)
       setSearchResults(results)
     } else {
       setSearchResults(null)
     }
-  }, [debouncedQuery, globalSearch])
+  }, [debouncedQuery, globalSearch, searchDataReady])
 
   // ESC 关闭 / Ctrl+K 打开搜索
   useEffect(() => {
@@ -125,7 +155,7 @@ export default function Layout() {
       if (e.key === 'Escape') setSearchOpen(false)
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault()
-        setSearchOpen(true)
+        openSearch()
       }
     }
     window.addEventListener('keydown', handleKey)
@@ -140,6 +170,9 @@ export default function Layout() {
     if (type === 'note') navigate(`/notes/${item.id}`)
     else if (type === 'flashcard') navigate('/flashcards')
     else if (type === 'node') navigate('/adaptive-path')
+    else if (type === 'wrongAnswer') navigate(`/wrong-answers/${item.id}`)
+    else if (type === 'reflection') navigate('/analytics')
+    else if (type === 'feynman') navigate('/notes')
   }
 
   const isActive = (path) => location.pathname === path
@@ -155,7 +188,7 @@ export default function Layout() {
           </div>
           {/* 全局搜索小图标 */}
           <button
-            onClick={() => setSearchOpen(true)}
+            onClick={openSearch}
             className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
             title="全局搜索 (Ctrl+K)"
           >
@@ -208,7 +241,10 @@ export default function Layout() {
               「{recentlyDeleted.item.title || recentlyDeleted.item.front || ''}」
             </span>
             <div className="flex items-center gap-2 shrink-0">
-              <button onClick={undoDelete} className="px-3 py-1 text-sm bg-amber-500 text-white rounded-lg hover:bg-amber-600 font-medium inline-flex items-center gap-1.5">
+              <button onClick={async () => {
+                const res = await undoDelete()
+                if (res && res.ok === false) toast.error('撤销失败：' + (res.error || '请重试'))
+              }} className="px-3 py-1 text-sm bg-amber-500 text-white rounded-lg hover:bg-amber-600 font-medium inline-flex items-center gap-1.5">
                 <CuteIcon name="refresh" size={14} />
                 撤销
               </button>
@@ -216,6 +252,21 @@ export default function Layout() {
                 ✕
               </button>
             </div>
+          </div>
+        )}
+        {graphLoadStatus === 'fallback' && (
+          <div role="status" className="flex items-center justify-between gap-3 bg-amber-50 border-b border-amber-200 px-4 py-2 text-sm text-amber-900">
+            <span>{graphLoadWarning || '图谱正在使用浏览器缓存，可能不是最新数据。'}</span>
+            <button
+              onClick={async () => {
+                const result = await loadGraphFromDB()
+                if (result?.success && result.source !== 'fallback') toast.success('图谱已从 IndexedDB 重新加载')
+                else toast.warning('仍在使用本地缓存，请检查浏览器存储状态')
+              }}
+              className="shrink-0 rounded-md border border-amber-300 px-2.5 py-1 text-xs font-medium hover:bg-amber-100"
+            >
+              重试读取
+            </button>
           </div>
         )}
         <Outlet />
@@ -301,15 +352,53 @@ export default function Layout() {
                       ))}
                     </div>
                   )}
-                  {searchResults.notes.length === 0 && searchResults.flashcards.length === 0 && searchResults.nodes.length === 0 && (
+                  {searchResults.wrongAnswers.length > 0 && (
+                    <div className="p-2 border-t border-gray-100">
+                      <p className="text-xs font-semibold text-gray-400 uppercase px-2 py-1">错题</p>
+                      {searchResults.wrongAnswers.map(item => (
+                        <button key={item.id} onClick={() => handleSearchClick('wrongAnswer', item)}
+                          className="w-full text-left px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors">
+                          <p className="text-sm font-medium text-gray-800 truncate">{item.questionText || '未命名错题'}</p>
+                          <p className="text-xs text-gray-400 truncate">{item.subject || '未分类'} · {(item.correctAnswer || '').slice(0, 60)}</p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {searchResults.reflections.length > 0 && (
+                    <div className="p-2 border-t border-gray-100">
+                      <p className="text-xs font-semibold text-gray-400 uppercase px-2 py-1">反思</p>
+                      {searchResults.reflections.map(item => (
+                        <button key={item.id} onClick={() => handleSearchClick('reflection', item)}
+                          className="w-full text-left px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors">
+                          <p className="text-sm font-medium text-gray-800 truncate">{item.title || '学习反思'}</p>
+                          <p className="text-xs text-gray-400 truncate">{(item.content || '').slice(0, 60)}</p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {searchResults.feynmanSessions.length > 0 && (
+                    <div className="p-2 border-t border-gray-100">
+                      <p className="text-xs font-semibold text-gray-400 uppercase px-2 py-1">费曼学习</p>
+                      {searchResults.feynmanSessions.map(item => (
+                        <button key={item.id} onClick={() => handleSearchClick('feynman', item)}
+                          className="w-full text-left px-3 py-2 hover:bg-gray-50 rounded-lg transition-colors">
+                          <p className="text-sm font-medium text-gray-800 truncate">{item.concept || '费曼学习记录'}</p>
+                          <p className="text-xs text-gray-400 truncate">{(item.explanation || '').slice(0, 60)}</p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {Object.values(searchResults).every(items => items.length === 0) && (
                     <p className="text-center text-gray-400 py-8 text-sm">没有找到匹配的结果</p>
                   )}
                 </>
               )}
               {!searchResults && (
                 <div className="p-6 text-center text-gray-400 text-sm">
-                  <p className="mb-2">输入关键词开始搜索</p>
-                  <p>可以搜索笔记标题、错题内容、知识点名称</p>
+                  {searchLoading ? <p>正在加载本地内容…</p> : searchLoadError ? <p className="text-red-500">{searchLoadError}</p> : <>
+                    <p className="mb-2">输入关键词开始搜索</p>
+                    <p>可以搜索笔记、闪卡、错题、知识点与学习记录</p>
+                  </>}
                 </div>
               )}
             </div>

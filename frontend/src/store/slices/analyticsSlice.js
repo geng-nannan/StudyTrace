@@ -5,7 +5,15 @@
  */
 import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
-import { getMonday } from '../../utils/date.js'
+import { getMonday, toLocalDateKey } from '../../utils/date.js'
+
+async function updateStudyDay(date, update) {
+  return db.transaction('rw', db.studyDays, async () => {
+    const previous = await db.studyDays.get(date)
+    const next = update(previous || {})
+    await db.studyDays.put({ ...previous, ...next, date, updatedAt: new Date().toISOString() })
+  })
+}
 
 export const createAnalyticsSlice = (set, get) => ({
   // ==================== State ====================
@@ -30,13 +38,21 @@ export const createAnalyticsSlice = (set, get) => ({
     newCardsTarget: 5,
   },
   studyTime: loadDataSync(STORAGE_KEYS.STUDY_TIME) || {},
-  pomodoroSessions: [],
+  // ⚠️ 遗留代码（NCL-42）：番茄钟不是产品功能（docs/PRODUCT.md:57「无独立专注模式页面」），
+  // 没有产品入口，路由 /focus 与 /focus-center 已重定向。这里只保留内部统计所需的会话列表，
+  // 任何新功能都不应再依赖它。持久化按设计走 localStorage（没有 pomodoroSessions 表），
+  // 所以初始化必须真的读回来，否则刷新即归零、下次完成番茄再用内存里的空列表覆盖磁盘副本。
+  pomodoroSessions: (() => {
+    const raw = loadDataSync(STORAGE_KEYS.POMODORO_LOG)
+    return Array.isArray(raw) ? raw : []
+  })(),
   activePomodoro: null,
 
   // ==================== Actions ====================
   _recordStudyActivity: () => {
-    const today = new Date().toISOString().split('T')[0]
+    const today = toLocalDateKey()
     const heatmap = { ...get().studyHeatmap }
+    const previousCount = Number(heatmap[today]) || 0
     heatmap[today] = (heatmap[today] || 0) + 1
     set({ studyHeatmap: heatmap })
     saveDataSync(STORAGE_KEYS.STUDY_HEATMAP, heatmap)
@@ -44,14 +60,26 @@ export const createAnalyticsSlice = (set, get) => ({
     setTimeout(() => get().checkAchievements(), 500)
     // 触发云同步
     if (get().triggerDebouncedSync) get().triggerDebouncedSync()
+    return updateStudyDay(today, previous => ({
+      cardCount: Math.max(Number(previous.cardCount) || 0, previousCount) + 1,
+      noteCount: Number(previous.noteCount) || 0,
+      totalMinutes: Number(previous.totalMinutes) || 0,
+    })).then(() => ({ success: true })).catch(error => {
+      console.warn('[DB] studyDays.put 失败:', error)
+      return { success: false, error }
+    })
   },
   getHeatmapData: () => get().studyHeatmap,
 
   _updateStreak: () => {
     const streak = { ...get().streak }
-    const today = new Date().toISOString().split('T')[0]
-    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0]
-    const twoDaysAgo = new Date(Date.now() - 2 * 86400000).toISOString().split('T')[0]
+    const today = toLocalDateKey()
+    const yesterdayDate = new Date()
+    yesterdayDate.setDate(yesterdayDate.getDate() - 1)
+    const twoDaysAgoDate = new Date()
+    twoDaysAgoDate.setDate(twoDaysAgoDate.getDate() - 2)
+    const yesterday = toLocalDateKey(yesterdayDate)
+    const twoDaysAgo = toLocalDateKey(twoDaysAgoDate)
     if (streak.lastDate === today) return
     if (streak.recoveryStatus === 'recovering') {
       streak.recoveryDaysLeft -= 1
@@ -102,11 +130,18 @@ export const createAnalyticsSlice = (set, get) => ({
     setTimeout(() => get().checkAchievements(), 300)
   },
 
-  setDailyGoals: (goals) => {
+  setDailyGoals: async (goals) => {
     const updated = { ...get().dailyGoals, ...goals }
     set({ dailyGoals: updated })
     saveDataSync(STORAGE_KEYS.DAILY_GOALS, updated)
     if (get().triggerDebouncedSync) get().triggerDebouncedSync()
+    try {
+      await db.goals.put({ id: 'daily-goals', type: 'daily', ...updated, updatedAt: new Date().toISOString() })
+      return { success: true }
+    } catch (error) {
+      console.warn('[DB] goals.put 失败:', error)
+      return { success: false, error }
+    }
   },
   getTodayGoalProgress: () => {
     const goals = get().dailyGoals
@@ -124,15 +159,21 @@ export const createAnalyticsSlice = (set, get) => ({
   },
 
   _addStudyTime: (minutes) => {
-    const today = new Date().toISOString().split('T')[0]
+    const today = toLocalDateKey()
     const studyTime = { ...get().studyTime }
+    const previousMinutes = Number(studyTime[today]) || 0
     studyTime[today] = (studyTime[today] || 0) + minutes
     set({ studyTime })
     saveDataSync(STORAGE_KEYS.STUDY_TIME, studyTime)
     if (get().triggerDebouncedSync) get().triggerDebouncedSync()
+    updateStudyDay(today, previous => ({
+      cardCount: Number(previous.cardCount) || 0,
+      noteCount: Number(previous.noteCount) || 0,
+      totalMinutes: Math.max(Number(previous.totalMinutes) || 0, previousMinutes) + minutes,
+    })).catch(error => console.warn('[DB] studyDays.totalMinutes 保存失败:', error))
   },
   getTodayStudyMinutes: () => {
-    const today = new Date().toISOString().split('T')[0]
+    const today = toLocalDateKey()
     return get().studyTime[today] || 0
   },
   getWeeklyStudyMinutes: () => {
@@ -140,12 +181,13 @@ export const createAnalyticsSlice = (set, get) => ({
     const now = new Date()
     for (let i = 0; i < 7; i++) {
       const d = new Date(now); d.setDate(d.getDate() - (6 - i))
-      const key = d.toISOString().split('T')[0]
+      const key = toLocalDateKey(d)
       result[i] = get().studyTime[key] || 0
     }
     return result
   },
 
+  /** @legacy 番茄钟入口（非产品功能，见 docs/PRODUCT.md:57；仅为内部统计保留） */
   startPomodoro: (noteId = null) => {
     const session = { id: Date.now().toString(36) + Math.random().toString(36).slice(2), startTime: new Date().toISOString(), noteId, type: 'focus', duration: 25 }
     set({ activePomodoro: session })
@@ -187,13 +229,32 @@ export const createAnalyticsSlice = (set, get) => ({
   loadAnalyticsFromDB: async () => {
     try {
       const heatmapFromDB = {}
-      await db.studyDays.each(record => { heatmapFromDB[record.date] = record.count })
+      const studyTimeFromDB = {}
+      await db.studyDays.each(record => {
+        heatmapFromDB[record.date] = record.cardCount ?? record.count ?? 0
+        studyTimeFromDB[record.date] = record.totalMinutes ?? 0
+      })
       const goals = await db.goals.toArray()
-      const sessions = await db.pomodoroSessions ? db.pomodoroSessions.toArray() : []
+      // 番茄钟会话没有 Dexie 表（遗留设计），只存在 localStorage；用空数组回写状态就是数据丢失
+      const storedPomodoroSessions = loadDataSync(STORAGE_KEYS.POMODORO_LOG)
+      const sessions = Array.isArray(storedPomodoroSessions) ? storedPomodoroSessions : []
+      const heatmapFromStorage = loadDataSync(STORAGE_KEYS.STUDY_HEATMAP) || {}
+      const mergedHeatmap = { ...heatmapFromDB }
+      const mergedStudyTime = { ...studyTimeFromDB }
+      for (const [date, count] of Object.entries(heatmapFromStorage)) {
+        mergedHeatmap[date] = Math.max(Number(mergedHeatmap[date]) || 0, Number(count) || 0)
+      }
+      const studyTimeFromStorage = loadDataSync(STORAGE_KEYS.STUDY_TIME) || {}
+      for (const [date, minutes] of Object.entries(studyTimeFromStorage)) {
+        mergedStudyTime[date] = Math.max(Number(mergedStudyTime[date]) || 0, Number(minutes) || 0)
+      }
+      const savedGoals = loadDataSync(STORAGE_KEYS.DAILY_GOALS)
+      const storedDailyGoals = goals.find(goal => goal.id === 'daily-goals') || goals.find(goal => goal.type === 'daily') || goals[0]
       set({
-        studyHeatmap: Object.keys(heatmapFromDB).length > 0 ? heatmapFromDB : (loadDataSync(STORAGE_KEYS.STUDY_HEATMAP) || {}),
-        dailyGoals: goals.length > 0 ? goals[0] : (loadDataSync(STORAGE_KEYS.DAILY_GOALS) || { reviewTarget: 20, pomodoroTarget: 4, noteTarget: 1, newCardsTarget: 5 }),
-        pomodoroSessions: sessions.length > 0 ? sessions : [],
+        studyHeatmap: mergedHeatmap,
+        studyTime: mergedStudyTime,
+        dailyGoals: savedGoals || storedDailyGoals || { reviewTarget: 20, pomodoroTarget: 4, noteTarget: 1, newCardsTarget: 5 },
+        pomodoroSessions: sessions.length > 0 ? sessions : get().pomodoroSessions,
       })
       return { success: true, source: Object.keys(heatmapFromDB).length > 0 ? 'indexedDB' : 'fallback' }
     } catch (err) {
@@ -244,7 +305,7 @@ export const createAnalyticsSlice = (set, get) => ({
   },
 
   setDailyNode: (nodeId) => {
-    const entry = { id: 'today', nodeId, date: new Date().toISOString().split('T')[0] }
+    const entry = { id: 'today', nodeId, date: toLocalDateKey() }
     set({ selectedDailyNode: entry })
     db.selectedDailyNode.put(entry).catch(err => console.warn('[DB] selectedDailyNode.put 失败:', err))
   },

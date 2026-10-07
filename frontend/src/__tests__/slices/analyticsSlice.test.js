@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { create } from 'zustand'
 import { createAnalyticsSlice } from '../../store/slices/analyticsSlice.js'
+import { toLocalDateKey } from '../../utils/date.js'
 
 vi.mock('../../utils/storage.js', () => ({
   loadDataSync: vi.fn((key) => null),
@@ -17,8 +18,9 @@ vi.mock('../../utils/storage.js', () => ({
 
 vi.mock('../../db/db.js', () => ({
   db: {
-    studyDays: { toArray: vi.fn(() => Promise.resolve([])) },
-    goals: { toArray: vi.fn(() => Promise.resolve([])) },
+    transaction: vi.fn(async (...args) => args.at(-1)()),
+    studyDays: { toArray: vi.fn(() => Promise.resolve([])), get: vi.fn(() => Promise.resolve(null)), put: vi.fn(() => Promise.resolve()) },
+    goals: { toArray: vi.fn(() => Promise.resolve([])), put: vi.fn(() => Promise.resolve()) },
   },
 }))
 
@@ -50,7 +52,7 @@ describe('createAnalyticsSlice', () => {
 
   it('should record study activity and update heatmap', () => {
     useStore.getState()._recordStudyActivity()
-    const today = new Date().toISOString().split('T')[0]
+    const today = toLocalDateKey()
     expect(useStore.getState().studyHeatmap[today]).toBeGreaterThanOrEqual(1)
   })
 
@@ -61,7 +63,9 @@ describe('createAnalyticsSlice', () => {
   })
 
   it('should increment streak on consecutive days', () => {
-    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0]
+    const yesterdayDate = new Date()
+    yesterdayDate.setDate(yesterdayDate.getDate() - 1)
+    const yesterday = toLocalDateKey(yesterdayDate)
     useStore.setState({ streak: { ...useStore.getState().streak, lastDate: yesterday, current: 1, longest: 1 } })
     useStore.getState()._recordStudyActivity()
     expect(useStore.getState().streak.current).toBe(2)
@@ -83,7 +87,7 @@ describe('createAnalyticsSlice', () => {
 
   it('should add study time', () => {
     useStore.getState()._addStudyTime(25)
-    const today = new Date().toISOString().split('T')[0]
+    const today = toLocalDateKey()
     expect(useStore.getState().studyTime[today]).toBe(25)
   })
 
@@ -126,7 +130,7 @@ describe('createAnalyticsSlice', () => {
   })
 
   it('should recover streak', () => {
-    useStore.setState({ streak: { current: 5, longest: 5, lastDate: new Date().toISOString().split('T')[0], recoveryStatus: 'recovering', recoveryDaysLeft: 1, protectedDays: 1, brokenDate: '2024-01-01', milestones: [] } })
+    useStore.setState({ streak: { current: 5, longest: 5, lastDate: toLocalDateKey(), recoveryStatus: 'recovering', recoveryDaysLeft: 1, protectedDays: 1, brokenDate: '2024-01-01', milestones: [] } })
     useStore.getState().recoverStreak()
     expect(useStore.getState().streak.recoveryStatus).toBeNull()
     expect(useStore.getState().streak.milestones.some(m => m.level === 'recovered')).toBe(true)

@@ -284,6 +284,18 @@ body { overflow-x: clip; }
   border-color: #1e40af;
 }
 
+.toast-warning-item {
+  background: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.dark .toast-warning-item {
+  background: #78350f;
+  color: #fde68a;
+  border-color: #b45309;
+}
+
 @keyframes toastIn {
   from {
     opacity: 0;

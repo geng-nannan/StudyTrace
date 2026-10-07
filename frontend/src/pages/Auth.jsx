@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useApplePress } from '../utils/applePress.js'
+import { safeReturnTo } from '../utils/safeReturnTo.js'
 import LoadingSpinner from '../components/LoadingSpinner.jsx'
 
 export default function AuthPage() {
@@ -32,7 +33,8 @@ export default function AuthPage() {
   // 登录成功后跳转
   useEffect(() => {
     if (supabaseUser) {
-      const returnTo = searchParams.get('returnTo') || '/dashboard'
+      // 只允许站内相对路径：挡住 /auth?returnTo=//evil.com 这类开放重定向（ST-AUD-014）
+      const returnTo = safeReturnTo(searchParams.get('returnTo'))
       navigate(returnTo, { replace: true })
     }
   }, [supabaseUser, navigate, searchParams])

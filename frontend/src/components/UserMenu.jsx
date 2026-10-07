@@ -38,7 +38,7 @@ export default function UserMenu() {
   const handleExport = async () => {
     try {
       await prepareDataExport()
-      const data = exportAllData()
+      const data = await exportAllData()
       const blob = new Blob([data], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -57,8 +57,9 @@ export default function UserMenu() {
     const file = e.target.files[0]
     if (!file) return
     const reader = new FileReader()
-    reader.onload = (ev) => {
-      const result = importAllData(ev.target.result)
+    reader.onload = async (ev) => {
+      // 必须 await：导入要先真的写进 IndexedDB 才算成功（ST-AUD-002）
+      const result = await importAllData(ev.target.result)
       if (result.success) {
         toast.success('数据导入成功！页面将刷新。')
         setTimeout(() => window.location.reload(), 800)

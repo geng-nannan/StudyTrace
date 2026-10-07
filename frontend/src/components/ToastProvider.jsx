@@ -31,21 +31,24 @@ export function ToastProvider({ children }) {
   const success = useCallback((msg) => toast('success', msg), [toast])
   const error = useCallback((msg) => toast('error', msg), [toast])
   const info = useCallback((msg) => toast('info', msg), [toast])
+  const warning = useCallback((msg) => toast('warning', msg), [toast])
 
   const typeClass = {
     success: 'toast-success-item',
     error: 'toast-error-item',
     info: 'toast-info-item',
+    warning: 'toast-warning-item',
   }
 
   const typeIcon = {
     success: 'checkCircle',
     error: 'warning',
     info: 'insight',
+    warning: 'bell',
   }
 
   return (
-    <ToastContext.Provider value={{ success, error, info, dismiss }}>
+    <ToastContext.Provider value={{ success, error, info, warning, dismiss }}>
       {children}
       <div className="toast-container">
         {toasts.map(t => (

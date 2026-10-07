@@ -67,7 +67,18 @@ const PAGE_LOADERS = Object.freeze({
 
 // 懒加载所有页面（性能优化：按需加载）
 function RoutedPage({ loaders = EMPTY_LOADERS, children, withoutErrorBoundary = false }) {
-  useEnsureSliceLoaded(loaders)
+  const loadState = useEnsureSliceLoaded(loaders)
+  if (loadState.status === 'loading') return <LoadingSpinner />
+  if (loadState.status === 'error') {
+    return (
+      <div role="alert" className="mx-auto mt-12 max-w-lg rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center">
+        <p className="text-sm text-amber-900">页面数据加载失败：{loadState.error}</p>
+        <button onClick={loadState.retry} className="mt-4 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700">
+          重试加载
+        </button>
+      </div>
+    )
+  }
   const content = withoutErrorBoundary ? children : <ErrorBoundary>{children}</ErrorBoundary>
   return (
     <Suspense fallback={<LoadingSpinner />}>

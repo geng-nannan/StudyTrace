@@ -143,7 +143,7 @@ function NotificationSettings() {
   return (
     <div className="space-y-6">
       <SettingCard icon="bell" title="学习提醒" desc="在侧边栏显示关键学习提醒">
-        <Toggle checked={showNotifications} onChange={handleToggle} />
+        <Toggle label="学习提醒" checked={showNotifications} onChange={handleToggle} />
       </SettingCard>
 
       <SettingCard title="通知权限" desc="浏览器通知权限状态">
@@ -471,10 +471,10 @@ function AppearanceSettings() {
       {/* 开关类设置 */}
       <div className="space-y-3">
         <SettingCard title="画布网格" desc="在知识图谱背景显示网格">
-          <Toggle checked={showGrid} onChange={() => { toggleGrid(); toast?.success(showGrid ? '画布网格已关闭' : '画布网格已开启') }} />
+          <Toggle label="画布网格" checked={showGrid} onChange={() => { toggleGrid(); toast?.success(showGrid ? '画布网格已关闭' : '画布网格已开启') }} />
         </SettingCard>
         <SettingCard title="卡片模式" desc="节点以卡片样式显示">
-          <Toggle checked={cardMode} onChange={() => { toggleCardMode(); toast?.success(cardMode ? '卡片模式已关闭' : '卡片模式已开启') }} />
+          <Toggle label="卡片模式" checked={cardMode} onChange={() => { toggleCardMode(); toast?.success(cardMode ? '卡片模式已关闭' : '卡片模式已开启') }} />
         </SettingCard>
       </div>
     </div>
@@ -504,7 +504,7 @@ function DataSettings() {
   const handleExport = useCallback(async () => {
     try {
       await prepareDataExport()
-      const data = exportAllData()
+      const data = await exportAllData()
       const blob = new Blob([data], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -523,8 +523,9 @@ function DataSettings() {
     const file = e.target.files[0]
     if (!file) return
     const reader = new FileReader()
-    reader.onload = (ev) => {
-      const result = importAllData(ev.target.result)
+    reader.onload = async (ev) => {
+      // 必须 await：导入要先真的写进 IndexedDB 才算成功（ST-AUD-002）
+      const result = await importAllData(ev.target.result)
       if (result.success) {
         setImportStatus({ type: 'success', msg: '✅ 数据导入成功！请刷新页面查看。' })
         toast?.success('数据导入成功！')
@@ -536,9 +537,15 @@ function DataSettings() {
     reader.readAsText(file)
   }, [importAllData, toast])
 
-  const handleReset = useCallback(() => {
-    clearAllCache()
+  const handleReset = useCallback(async () => {
     setShowResetConfirm(false)
+    // 必须等待清理完成：失败时不能显示"已清除"（ST-AUD-005）
+    const res = await clearAllCache()
+    if (!res?.ok) {
+      setImportStatus({ type: 'error', msg: `❌ 清除失败：${res?.error || '请重试'}` })
+      toast?.error('清除失败，数据未被删除')
+      return
+    }
     setImportStatus({ type: 'success', msg: '✅ 所有数据已清除，请刷新页面查看。' })
     toast?.success('所有数据已清除')
   }, [clearAllCache, toast])
@@ -725,14 +732,18 @@ function AdvancedSettings() {
   const handleTestAi = async () => {
     setTesting(true)
     try {
-      const { default: aiClient } = await import('../services/aiClient.js')
-      const data = await aiClient.health()
-      if (data?.status === 'ok') {
-        toast?.success('✅ 服务端连接成功！')
-      } else {
-        toast?.error(`❌ 后端异常：${data?.message || '请检查后端服务是否已启动'}`)
+      const { default: aiClient, healthVerdict: verdictOf } = await import('../services/aiClient.js')
+      try {
+        const data = await aiClient.health({ probe: true })
+        const verdict = verdictOf(data)
+        toast?.[verdict.kind]?.(verdict.text)
+      } catch (e) {
+        // 漂移（model_mismatch）与未核验（model_unverified）会以 503 抛出，
+        // 由 healthVerdict 分别给出原因，不再笼统显示为「连接失败」
+        const verdict = verdictOf(null, e)
+        toast?.[verdict.kind]?.(verdict.text)
       }
-    } catch (e) {
+    } catch (_importErr) {
       toast?.error('❌ 无法连接后端，请确保服务已启动')
     } finally {
       setTesting(false)
@@ -760,7 +771,11 @@ function AdvancedSettings() {
               <span className="text-lg">{item.icon}</span>
               <span className="text-sm text-gray-600 w-28">{item.label}</span>
               <input type="range" min={item.min} max={item.max} value={goals[item.key] || 0}
-                onChange={e => { setDailyGoals({ [item.key]: Number(e.target.value) }); toast?.success(`${item.label}已更新`) }}
+                onChange={async e => {
+                  const result = await setDailyGoals({ [item.key]: Number(e.target.value) })
+                  if (result?.success === false) toast?.error(`${item.label}已保存在浏览器存储，但数据库写入失败`)
+                  else toast?.success(`${item.label}已更新`)
+                }}
                 className="flex-1 accent-primary" />
               <span className="text-sm font-medium text-gray-700 w-12 text-right">{goals[item.key] || 0}</span>
             </div>
@@ -796,7 +811,7 @@ function AdvancedSettings() {
               </select>
               <div className="flex items-center justify-between mt-3">
                 <span className="text-sm text-gray-600">交错复习</span>
-                <Toggle checked={interleaved} onChange={() => setInterleaved(!interleaved)} />
+                <Toggle label="交错复习" checked={interleaved} onChange={() => setInterleaved(!interleaved)} />
               </div>
             </div>
 
@@ -975,11 +990,12 @@ function SettingCard({ title, desc, icon, children }) {
   )
 }
 
-function Toggle({ checked, onChange }) {
+function Toggle({ label, checked, onChange }) {
   return (
-    <button onClick={onChange}
+    <button type="button" aria-label={label} aria-pressed={checked} onClick={() => onChange(!checked)}
       className={`relative w-12 h-7 rounded-full transition-colors ${checked ? 'bg-primary' : 'bg-gray-300'}`}>
-      <span className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-6' : 'translate-x-1'}`} />
+      {/* left-1 必须显式写：button 默认 text-align:center，absolute 不锚定 left 时旋钮会用居中静态位置，开启后被推出轨道外 */}
+      <span className={`absolute left-1 top-1 w-5 h-5 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-5' : 'translate-x-0'}`} />
     </button>
   )
 }

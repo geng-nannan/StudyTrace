@@ -49,20 +49,23 @@ describe('ClickEffects', () => {
     expect(() => render(<Bad />)).toThrow('useClickEffects 必须在 ClickEffectsProvider 内使用')
   })
 
-  it('triggerClick 记录效果并渲染动画节点，节流窗口内连点只记一次', async () => {
+  it('triggerClick 记录效果并渲染动画节点，节流窗口内连点只记一次', () => {
     const s = setup()
+    // 窗口须显著大于调用间隔：并行跑全量用例时线程被抢占，两次 triggerClick 的真实
+    // 间隔可能超过默认 50ms，会让"第二次被忽略"的断言随机失败（故不用真实等待）
+    act(() => { s.fx.updateConfig({ throttle: 10000 }) })
     act(() => { s.fx.triggerClick(10, 20, s.fx.ANIMATION_TYPES.PARTICLE) })
     expect(s.fx.effects).toHaveLength(1)
     expect(s.fx.effects[0].animationType).toBe('particle')
     expect(s.fx.activeCount).toBe(1)
     expect(s.fx.stats.total).toBe(1)
 
-    // 节流窗口（默认 50ms）内的第二次触发应被忽略
+    // 节流窗口内的第二次触发应被忽略
     act(() => { s.fx.triggerClick(30, 40, s.fx.ANIMATION_TYPES.RIPPLE) })
     expect(s.fx.effects).toHaveLength(1)
 
-    // 越过节流窗口后可再次触发
-    await act(async () => { await sleep(60) })
+    // 越过节流窗口后可再次触发：把窗口调为 0 表达"已越过"，不依赖真实等待
+    act(() => { s.fx.updateConfig({ throttle: 0 }) })
     act(() => { s.fx.triggerClick(30, 40, s.fx.ANIMATION_TYPES.RIPPLE) })
     expect(s.fx.effects).toHaveLength(2)
   })
