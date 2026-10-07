@@ -30,3 +30,12 @@ deliverables/project-audit-*/*.json
 deliverables/project-audit-*/*.txt
 deliverables/project-audit-*/*.js
 deliverables/project-audit-*/*.mjs
+
+# 一次性 AI 调试/迁移验证产物：只有过程文件（原始图片、上游响应、探针脚本），无结论文档
+deliverables/ai-ocr-debug-*/
+deliverables/ai-migration-*/
+deliverables/project-audit-*/*.test.js
+
+# Python 字节码缓存
+__pycache__/
+*.pyc
