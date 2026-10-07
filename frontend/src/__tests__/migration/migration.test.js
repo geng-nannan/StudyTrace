@@ -2,7 +2,7 @@
  * Migration 测试
  * 验证 localStorage → IndexedDB 迁移流程：标记检测、数据读写、特殊格式转换
  */
-import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { migrateAllData, checkMigrationFlag, getMigrationStatus } from '../../db/migration.js'
 import { db } from '../../db/db.js'
 
@@ -69,6 +69,40 @@ describe('Migration', () => {
 
     // Verify migration flag is set
     expect(checkMigrationFlag()).toBe(true)
+  })
+
+  it('does not mark malformed legacy JSON as migrated and can retry after repair', async () => {
+    localStorage.setItem('smartstudy_notes_v2', '{broken json')
+
+    const failed = await migrateAllData()
+
+    expect(failed.success).toBe(false)
+    expect(failed.errors.some(error => error.key === 'smartstudy_notes_v2')).toBe(true)
+    expect(checkMigrationFlag()).toBe(false)
+
+    localStorage.setItem('smartstudy_notes_v2', JSON.stringify([{ id: 'retry-note', title: '修复后重试' }]))
+    const retried = await migrateAllData()
+
+    expect(retried.success).toBe(true)
+    expect(checkMigrationFlag()).toBe(true)
+    expect((await db.notes.get('retry-note')).title).toBe('修复后重试')
+  })
+
+  it('rolls back all table writes when one table fails', async () => {
+    await db.notes.put({ id: 'existing-note', title: '保留笔记' })
+    await db.flashcards.put({ id: 'existing-card', front: '保留卡片', back: '答案' })
+    localStorage.setItem('smartstudy_notes_v2', JSON.stringify([{ id: 'new-note', title: '新笔记' }]))
+    // IndexedDB rejects object-valued primary keys. This fails after the notes
+    // table has been written inside the same transaction, so the test checks
+    // that the earlier write is rolled back as well.
+    localStorage.setItem('smartstudy_flashcards_v3', JSON.stringify([{ id: { invalid: true }, front: '新卡片', back: '答案' }]))
+
+    const result = await migrateAllData()
+
+    expect(result.success).toBe(false)
+    expect(checkMigrationFlag()).toBe(false)
+    expect((await db.notes.toArray()).map(note => note.id)).toEqual(['existing-note'])
+    expect((await db.flashcards.toArray()).map(card => card.id)).toEqual(['existing-card'])
   })
 
   it('migrateAllData should convert studyHeatmap object to studyDays array', async () => {

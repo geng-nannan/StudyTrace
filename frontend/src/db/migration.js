@@ -1,10 +1,11 @@
 /**
  * localStorage → IndexedDB 数据迁移服务
- * 检测迁移标记，逐一读取所有 STORAGE_KEYS + 硬编码 graph key，
- * 解析 JSON，写入对应 Dexie 表，设置迁移标记防止重复迁移
+ * 检测迁移标记，按 utils/storage.js 的 STORAGE_KEY_ROUTING（唯一来源）逐 key 读取，
+ * 解析 JSON，写入对应 Dexie 表，设置迁移标记防止重复迁移。
+ * 未登记 / 不迁移 / 缺主键的 key 一律写进结果，不再静默跳过（R4-N01）。
  */
 import { db } from './db.js'
-import { STORAGE_KEYS } from '../utils/storage.js'
+import { STORAGE_KEYS, MIGRATION_TABLE_TARGETS, MIGRATION_SKIP_REASONS } from '../utils/storage.js'
 import { generateId } from '../utils/id.js'
 import { deriveWrongAnswerStatus, VALID_STATUSES } from '../domain/wrongAnswerStatus.js'
 
@@ -14,142 +15,16 @@ const MIGRATION_DATE_KEY = 'studytrace_migration_date'
 const MIGRATION_VERSION_KEY = 'studytrace_migration_version'
 
 /**
- * localStorage key → Dexie table name 映射表
- * 配置类数据（theme, fontSize, aiConfig 等）保留在 localStorage，不迁移
+ * localStorage key → 目标表 的映射不再在本文件维护（R4-N01）。
+ * 唯一来源：utils/storage.js 的 STORAGE_KEY_ROUTING，
+ * 本文件通过 MIGRATION_TABLE_TARGETS / MIGRATION_SKIP_REASONS 消费它。
+ * 历史事故：这里的副本漏掉 14 个 STORAGE_KEYS，通用循环静默 continue 且迁移照报成功。
  */
-const KEY_TO_TABLE_MAP = {
-  'smartstudy_notes_v2':                  'notes',
-  'smartstudy_notes':                     'notes',
-  'smartstudy_flashcards_v3':             'flashcards',
-  'smartstudy_flashcards':                'flashcards',
-  'smartstudy_folders':                   'folders',
-  'smartstudy_graph_nodes_v3':            'graphNodes',
-  'smartstudy_graph_nodes':               'graphNodes',
-  'smartstudy_graph_links_v3':            'graphLinks',
-  'smartstudy_graph_links':               'graphLinks',
-  'smartstudy_review_logs':               'reviewLogs',
-  'smartstudy_review_log':                'reviewLogs',
-  'smartstudy_achievements_v2':           'achievements',
-  'smartstudy_achievements':              'achievements',
-  'smartstudy_cycle_logs_v2':             'cycleLogs',
-  'smartstudy_cycle_logs':                'cycleLogs',
-  'smartstudy_feynman_sessions_v2':       'feynmanSessions',
-  'smartstudy_feynman_sessions':          'feynmanSessions',
-  'smartstudy_reflections':               'reflections',
-  'smartstudy_exams':                     'exams',
-  'smartstudy_tags_v2':                   'tags',
-  'smartstudy_global_tags_v2':            'tags',
-  'smartstudy_global_tags':               'tags',
-  'smartstudy_content_links_v2':          'contentLinks',
-  'smartstudy_content_links':             'contentLinks',
-  'smartstudy_daily_goals':               'goals',
-  'smartstudy_study_heatmap':             'studyDays',
-  'smartstudy_locked_nodes':              '__skip', // 字符串ID数组，由特殊处理块独立迁移
-  'smartstudy_hidden_nodes':              '__skip', // 字符串ID数组，由特殊处理块独立迁移
-  'smartstudy_graph_snapshots_v3':        'graphSnapshots',
-  'smartstudy_snapshots':                 'graphSnapshots',
-  'smartstudy_graph_tabs':                'graphTabs',
-  'smartstudy_node_comments':             'nodeComments',
-  'smartstudy_mastery_milestones_v2':     'masteryMilestones',
-  'smartstudy_mastery_milestones':        'masteryMilestones',
-  'smartstudy_graph_counter_v3':          '__skip', // 计数器合入 graphNodes
-  'smartstudy_connection_style':          '__skip', // UI偏好保留localStorage
-  'smartstudy_card_mode':                 '__skip',
-  'smartstudy_show_grid':                 '__skip',
-  'smartstudy_active_tab':                '__skip',
-  'smartstudy_graph_history':             '__skip',
-  'smartstudy_annotations':               '__skip', // annotation合入nodes
-  'smartstudy_undo_stack':                '__skip', // undo/redo 不迁移
-  'smartstudy_redo_stack':                '__skip',
-  'smartstudy_collapsed_groups':          '__skip',
-  'smartstudy_node_shape':                '__skip',
-  'smartstudy_label_pos':                 '__skip',
-  'smartstudy_edge_color':                '__skip',
-  'smartstudy_edge_width':                '__skip',
-  'smartstudy_force_params':              '__skip',
-  'smartstudy_theme':                     '__skip', // 配置保留localStorage
-  'smartstudy_theme_follow':              '__skip',
-  'smartstudy_font_size':                 '__skip',
-  'smartstudy_user_profile':              '__skip',
-  'smartstudy_user_profile_v2':           '__skip',
-  'smartstudy_ai_config':                 '__skip',
-  'smartstudy_ai_config_v2':              '__skip',
-  'smartstudy_pomodoro_state':            '__skip',
-  'smartstudy_pomodoro_log':              '__skip', // 番茄钟日志特殊处理
-  'smartstudy_settings':                  '__skip',
-  'smartstudy_notifications':             '__skip',
-  'smartstudy_auto_save':                 '__skip',
-  'smartstudy_export_count':              '__skip',
-  'smartstudy_import_count':              '__skip',
-  'smartstudy_unlocked_list':             '__skip', // 合入achievements
-  'smartstudy_streak_v2':                 '__skip', // streak合入analytics
-  'smartstudy_streak':                    '__skip',
-  'smartstudy_study_time_v2':             '__skip', // studyTime合入analytics
-  'smartstudy_study_time':                '__skip',
-  'smartstudy_card_tags':                 '__skip', // 合入tags
-  'smartstudy_starred_cards':             '__skip', // 合入flashcards
-  'smartstudy_migration_v2':              '__skip', // 迁移标记不迁移
-  'smartstudy_ai_assistant_enabled':      '__skip', // 配置保留localStorage
-  'smartstudy_reflection_prompts':        '__skip', // 缓存不迁移
-}
 
-/** 需要从 localStorage 全量扫描的额外 key（不在 STORAGE_KEYS 中） */
-const EXTRA_LS_KEYS = [
-  'smartstudy_graph_nodes_v3',
-  'smartstudy_graph_links_v3',
-  'smartstudy_graph_counter_v3',
-  'smartstudy_locked_nodes',
-  'smartstudy_hidden_nodes',
-  'smartstudy_node_comments',
-  'smartstudy_connection_style',
-  'smartstudy_card_mode',
-  'smartstudy_show_grid',
-  'smartstudy_graph_tabs',
-  'smartstudy_active_tab',
-  'smartstudy_graph_history',
-  'smartstudy_annotations',
-  'smartstudy_undo_stack',
-  'smartstudy_redo_stack',
-  'smartstudy_snapshots',
-  'smartstudy_collapsed_groups',
-  'smartstudy_theme',
-  'smartstudy_theme_follow',
-  'smartstudy_node_shape',
-  'smartstudy_label_pos',
-  'smartstudy_edge_color',
-  'smartstudy_edge_width',
-  'smartstudy_force_params',
-  'smartstudy_achievements_v2',
-  'smartstudy_cycle_logs_v2',
-  'smartstudy_feynman_sessions_v2',
-  'smartstudy_tags_v2',
-  'smartstudy_global_tags_v2',
-  'smartstudy_content_links_v2',
-  'smartstudy_mastery_milestones_v2',
-  'smartstudy_notes_v2',
-  'smartstudy_flashcards_v3',
-  'smartstudy_review_logs',
-  'smartstudy_reflections',
-  'smartstudy_exams',
-  'smartstudy_daily_goals',
-  'smartstudy_study_heatmap',
-  'smartstudy_starred_cards',
-  'smartstudy_card_tags',
-  'smartstudy_pomodoro_log',
-  'smartstudy_user_profile_v2',
-  'smartstudy_ai_config_v2',
-  'smartstudy_font_size',
-  'smartstudy_notifications',
-  'smartstudy_auto_save',
-  'smartstudy_export_count',
-  'smartstudy_import_count',
-  'smartstudy_unlocked_list',
-  'smartstudy_streak_v2',
-  'smartstudy_study_time_v2',
-  'smartstudy_migration_v2',
-  'smartstudy_ai_assistant_enabled',
-  'smartstudy_reflection_prompts',
-]
+/**
+ * 额外扫描的 key 列表已删除：可迁移键取自 MIGRATION_TABLE_TARGETS，
+ * 加上 localStorage 里实际存在的 smartstudy_ 前缀键（未登记的会被记账上报，不再静默跳过）。
+ */
 
 /**
  * 检查是否已完成迁移
@@ -160,29 +35,107 @@ export function checkMigrationFlag() {
 }
 
 /**
+ * 把 localStorage 里的 JSON 值转成目标表可写入的记录数组（R4-N01）
+ * - spec.mapKey：{ 主键值: 记录 } → [{ [mapKey]: 主键值, ...记录 }]
+ * - studyDays：{ 日期: 计数 } → StudyDay 行
+ * - nodeComments：{ 节点ID: 评论[] } → NodeComment 行
+ * - 其余：数组透传；单个对象作为一条记录
+ * 缺主键的记录只丢该条并记入 skippedItems，不让一条坏记录炸掉整批（NCL-43 的教训）
+ */
+function toTableRecords(data, spec, lsKey, result) {
+  const tableName = spec.table
+  const keyPath = db.table(tableName).schema.primKey.keyPath
+  const pkField = typeof keyPath === 'string' && keyPath ? keyPath : 'id'
+  const rows = []
+
+  if (spec.mapKey) {
+    if (Array.isArray(data)) {
+      rows.push(...data)
+    } else if (data && typeof data === 'object') {
+      for (const [key, value] of Object.entries(data)) {
+        if (value && typeof value === 'object' && !Array.isArray(value)) {
+          rows.push({ [spec.mapKey]: key, ...value })
+        } else {
+          rows.push({ [spec.mapKey]: key, value })
+        }
+      }
+    }
+  } else if (tableName === 'studyDays' && data && typeof data === 'object' && !Array.isArray(data)) {
+    for (const [date, count] of Object.entries(data)) {
+      rows.push({ date, totalMinutes: 0, cardCount: typeof count === 'number' ? count : 0, noteCount: 0 })
+    }
+  } else if (tableName === 'nodeComments' && data && typeof data === 'object' && !Array.isArray(data)) {
+    for (const [nodeId, comments] of Object.entries(data)) {
+      if (!Array.isArray(comments)) continue
+      for (const comment of comments) {
+        rows.push({
+          id: comment.id || generateId(),
+          nodeId,
+          text: comment.text || '',
+          createdAt: comment.createdAt || new Date().toISOString(),
+        })
+      }
+    }
+  } else if (Array.isArray(data)) {
+    rows.push(...data)
+  } else if (data && typeof data === 'object') {
+    rows.push(data)
+  }
+
+  const accepted = []
+  for (const row of rows) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) {
+      result.skippedItems.push({ key: lsKey, reason: '不是对象记录' })
+      continue
+    }
+    const record = { ...row }
+    if (pkField === 'id' && (record.id === undefined || record.id === null || record.id === '')) {
+      record.id = generateId()
+    }
+    if (record[pkField] === undefined || record[pkField] === null || record[pkField] === '') {
+      result.skippedItems.push({ key: lsKey, reason: `缺少主键 ${pkField}` })
+      continue
+    }
+    accepted.push(record)
+  }
+  return accepted
+}
+
+/**
  * 执行 localStorage → IndexedDB 全量数据迁移
- * 逐一读取所有 key，解析 JSON，写入对应 Dexie 表
+ * 逐一读取所有已登记 key，解析 JSON，写入对应 Dexie 表
  * 迁移后设置标记，失败时保留 localStorage 数据不删除
- * @returns {Object} 迁移结果 { success, tablesMigrated, errors }
+ * @returns {Object} 迁移结果
+ *   { success, tablesMigrated, errors, error?,
+ *     unregisteredKeys,   // 有数据但没登记归属的 key（已保留，需人工确认）
+ *     leftInLocalStorage, // 按规格明确不迁移、原样留在 localStorage 的 key
+ *     skippedItems }      // 因缺主键被丢弃的单条记录（只丢该条，不炸整批）
  */
 export async function migrateAllData() {
   if (checkMigrationFlag()) {
-    return { success: true, tablesMigrated: 0, errors: [], message: 'Already migrated' }
+    return {
+      success: true, tablesMigrated: 0, errors: [],
+      unregisteredKeys: [], leftInLocalStorage: [], skippedItems: [],
+      message: 'Already migrated',
+    }
   }
 
-  const result = { success: true, tablesMigrated: 0, errors: [] }
+  const result = {
+    success: true,
+    tablesMigrated: 0,
+    errors: [],
+    unregisteredKeys: [],   // 有数据但没登记归属的 key
+    leftInLocalStorage: [], // 已登记为「不迁移」、原样留在 localStorage 的 key
+    skippedItems: [],       // 缺主键等只丢单条记录的情况
+  }
   const tableWrites = {} // tableName → items[]
 
-  // 收集所有需要迁移的 localStorage key
+  // 收集所有需要迁移的 localStorage key：注册表 ∪ STORAGE_KEYS ∪ 实际存在的 smartstudy_ 键
   const allKeys = new Set()
 
-  // 从 STORAGE_KEYS 常量收集
+  Object.keys(MIGRATION_TABLE_TARGETS).forEach(key => allKeys.add(key))
   Object.values(STORAGE_KEYS).forEach(key => allKeys.add(key))
 
-  // 从额外硬编码 key 收集
-  EXTRA_LS_KEYS.forEach(key => allKeys.add(key))
-
-  // 扫描 localStorage 中所有 smartstudy_ 开头的 key
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i)
     if (key && key.startsWith('smartstudy_')) {
@@ -192,63 +145,43 @@ export async function migrateAllData() {
 
   // 逐一读取并归类
   for (const lsKey of allKeys) {
-    const tableName = KEY_TO_TABLE_MAP[lsKey]
-    if (!tableName || tableName === '__skip') continue
+    const spec = MIGRATION_TABLE_TARGETS[lsKey]
+
+    // 先读原始值：只有真的有数据、又没被处理的 key 才需要记账（禁止静默跳过）
+    let raw = null
+    try {
+      raw = localStorage.getItem(lsKey)
+    } catch (err) {
+      result.errors.push({ key: lsKey, error: err.message })
+      result.success = false
+      continue
+    }
+    if (!raw) continue
+
+    if (!spec) {
+      if (MIGRATION_SKIP_REASONS[lsKey]) {
+        // 已登记为不迁移：保留在 localStorage，仅记录以便诊断
+        result.leftInLocalStorage.push(lsKey)
+      } else {
+        // 未登记：旧实现的静默丢失点，现在必须出现在结果里
+        result.unregisteredKeys.push({ key: lsKey, bytes: raw.length })
+        console.warn(`[Migration] 未登记的 localStorage key，保留未迁移：${lsKey}`)
+      }
+      continue
+    }
 
     try {
-      const raw = localStorage.getItem(lsKey)
-      if (!raw) continue
-
       const data = JSON.parse(raw)
       if (!data) continue
 
-      // 不同数据类型需要不同的处理
-      if (tableName === 'studyDays' && typeof data === 'object' && !Array.isArray(data)) {
-        // studyHeatmap 是 { "date": count } 格式，需转换为 StudyDay 数组
-        const items = Object.entries(data).map(([date, count]) => ({
-          date,
-          totalMinutes: 0,
-          cardCount: typeof count === 'number' ? count : 0,
-          noteCount: 0,
-        }))
-        if (!tableWrites[tableName]) tableWrites[tableName] = []
-        tableWrites[tableName].push(...items)
-      } else if (Array.isArray(data)) {
-        // 确保每个元素有 id（Dexie 要求主键）
-        const items = data.map(item => {
-          if (!item.id) item.id = generateId()
-          return item
-        })
-        if (!tableWrites[tableName]) tableWrites[tableName] = []
-        tableWrites[tableName].push(...items)
-      } else if (typeof data === 'object') {
-        // 单个对象（如 folders 单项、nodeComments 对象等）
-        if (lsKey === 'smartstudy_node_comments' || lsKey === 'smartstudy_node_comments') {
-          // nodeComments 是 { nodeId: comment[] } 格式，需转换为 NodeComment 数组
-          const items = []
-          Object.entries(data).forEach(([nodeId, comments]) => {
-            if (Array.isArray(comments)) {
-              comments.forEach(comment => {
-                items.push({
-                  id: comment.id || generateId(),
-                  nodeId,
-                  text: comment.text || '',
-                  createdAt: comment.createdAt || new Date().toISOString(),
-                })
-              })
-            }
-          })
-          if (!tableWrites[tableName]) tableWrites[tableName] = []
-          tableWrites[tableName].push(...items)
-        } else {
-          // 单个对象直接作为一条记录
-          if (!data.id) data.id = generateId()
-          if (!tableWrites[tableName]) tableWrites[tableName] = []
-          tableWrites[tableName].push(data)
-        }
+      const items = toTableRecords(data, spec, lsKey, result)
+      if (items.length > 0) {
+        if (!tableWrites[spec.table]) tableWrites[spec.table] = []
+        tableWrites[spec.table].push(...items)
       }
     } catch (err) {
       result.errors.push({ key: lsKey, error: err.message })
+      result.success = false
       console.warn(`[Migration] 读取 ${lsKey} 失败:`, err.message)
     }
   }
@@ -272,6 +205,7 @@ export async function migrateAllData() {
     }
   } catch (err) {
     result.errors.push({ key: 'locked/hidden merge', error: err.message })
+    result.success = false
   }
 
   // 特殊处理：starredCards 合入 flashcards 的 starred 属性
@@ -288,24 +222,24 @@ export async function migrateAllData() {
     }
   } catch (err) {
     result.errors.push({ key: 'starred merge', error: err.message })
+    result.success = false
   }
 
-  // 批量写入 Dexie 表
-  for (const [tableName, items] of Object.entries(tableWrites)) {
-    if (items.length === 0) continue
+  // 单个跨表事务写入：其中任何一张表失败都整体回滚，迁移标记保持未完成。
+  const writes = Object.entries(tableWrites).filter(([, items]) => items.length > 0)
+  if (result.success && writes.length > 0) {
+    const tables = writes.map(([tableName]) => db.table(tableName))
     try {
-      await db.table(tableName).bulkAdd(items, { allKeys: true })
-      result.tablesMigrated++
+      await db.transaction('rw', tables, async () => {
+        for (const [tableName, items] of writes) {
+          await db.table(tableName).bulkPut(items)
+        }
+      })
+      result.tablesMigrated = writes.length
     } catch (err) {
-      // bulkAdd 可能因 key 冲突失败，使用 bulkPut 替代
-      try {
-        await db.table(tableName).bulkPut(items)
-        result.tablesMigrated++
-      } catch (err2) {
-        result.errors.push({ table: tableName, error: err2.message })
-        result.success = false
-        console.warn(`[Migration] 写入 ${tableName} 失败:`, err2.message)
-      }
+      result.errors.push({ table: 'transaction', error: err.message })
+      result.success = false
+      console.warn('[Migration] 跨表事务写入失败:', err.message)
     }
   }
 
@@ -317,6 +251,13 @@ export async function migrateAllData() {
     console.log(`[Migration] 迁移完成：${result.tablesMigrated} 个表，${result.errors.length} 个错误`)
   } else {
     console.warn('[Migration] 迁移部分失败，localStorage 数据保留不删除')
+  }
+
+  if (!result.success) {
+    const first = result.errors[0]
+    result.error = first
+      ? `${first.key || first.table || first.source || '迁移'}: ${first.error}`
+      : '迁移未完成'
   }
 
   return result
