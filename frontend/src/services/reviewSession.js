@@ -83,8 +83,11 @@ const SUPPORTED_SESSION_TYPES = new Set(['flashcard', 'wrongAnswer'])
  * @returns {ReviewSession}
  */
 function createSession(rawItems) {
-  const items = limitReviewItems(rawItems)
-    .filter(item => SUPPORTED_SESSION_TYPES.has(item.sourceType))
+  // 先按类型过滤，再按上限裁剪：反过来的话，10 项配额会被不支持的项占掉，
+  // 过滤后可能剩 0 项，用户明明有待复习内容却看到「今天的复习已经完成」
+  const items = limitReviewItems(
+    (rawItems || []).filter(item => SUPPORTED_SESSION_TYPES.has(item.sourceType))
+  )
     .map((item, idx) => ({
     id: buildItemId(item, idx),
     sourceType: item.sourceType,

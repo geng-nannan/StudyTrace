@@ -105,6 +105,7 @@ export default function WrongAnswers() {
     subject: '',
     questionType: 'choice',
     questionText: '',
+    passageText: '',
     options: '',
     studentAnswer: '',
     correctAnswer: '',
@@ -202,11 +203,12 @@ export default function WrongAnswers() {
     setScanResult(result)
   }, [])
 
+  // 面板只在 saveScanBatch 返回 ok === true 时才回调 onSave，
+  // 成功提示由面板自己给出（它知道存了几道、存的是草稿还是错题），这里不再重复 toast
   const handleReviewSave = useCallback(() => {
     setScanResult(null)
     setScanModalOpen(false)
-    toast.success('错题已保存！')
-  }, [toast])
+  }, [])
 
   const handleReviewClose = useCallback(() => {
     setScanResult(null)
@@ -217,6 +219,7 @@ export default function WrongAnswers() {
       subject: '',
       questionType: 'choice',
       questionText: '',
+      passageText: '',
       options: '',
       studentAnswer: '',
       correctAnswer: '',
@@ -252,6 +255,8 @@ export default function WrongAnswers() {
       sourceName: sourceName.trim(),
       errorType: errorType || null,
       knowledgePointIds,
+      // 材料原文：语文/英语阅读题的必备信息，缺了复习时做不了
+      passageText: (manualForm.passageText || '').trim(),
     }
 
     // 降级路径：跳过 AI 核验直接录入
@@ -284,6 +289,7 @@ export default function WrongAnswers() {
         subject,
         questionType,
         questionText: trimmedQuestion,
+        passageText: (manualForm.passageText || '').trim(),
         options,
         studentAnswer: trimmedStudent,
         correctAnswer: trimmedCorrect,
@@ -300,6 +306,7 @@ export default function WrongAnswers() {
           questions: [{
             questionType,
             questionText: trimmedQuestion,
+            passageText: (manualForm.passageText || '').trim(),
             options,
             studentAnswer: trimmedStudent,
             correctAnswer: trimmedCorrect,
@@ -732,6 +739,17 @@ export default function WrongAnswers() {
                 <textarea value={manualForm.questionText} onChange={e => updateManualField('questionText', e.target.value)}
                   rows={3} placeholder="输入题目内容"
                   className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm resize-none" />
+              </div>
+
+              {/* Passage（阅读材料原文） */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  材料原文（语文/英语阅读题必填）
+                </label>
+                <textarea value={manualForm.passageText} onChange={e => updateManualField('passageText', e.target.value)}
+                  rows={5} placeholder="阅读题的短文、文言文原文贴这里。没有材料的题留空即可。"
+                  className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm resize-y" />
+                <p className="text-xs text-gray-500 mt-1">只存原文，不要混进题干和选项——复习时会单独展示在题目上方。</p>
               </div>
 
               {/* Options */}

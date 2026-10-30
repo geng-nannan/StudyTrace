@@ -48,6 +48,11 @@ export default function WrongAnswerDetail() {
   const [dbLoading, setDbLoading] = useState(!storeWA)
   const [dbError, setDbError] = useState(null)
 
+  // 材料原文（语文/英语阅读题）：缺失时就地补录，已有则可修正
+  const [passageEditing, setPassageEditing] = useState(false)
+  const [passageDraft, setPassageDraft] = useState('')
+  const [passageCollapsed, setPassageCollapsed] = useState(false)
+
   // Fallback: load from Dexie when not in limited store array
   useEffect(() => {
     let cancelled = false
@@ -187,6 +192,17 @@ export default function WrongAnswerDetail() {
     setStage('join')
   }
 
+  /** 保存材料原文：语文/英语阅读题没有材料，复习时根本没法作答 */
+  const handleSavePassage = () => {
+    if (!wrongAnswer) return
+    const text = passageDraft.trim()
+    if (!text) { toast.info('材料不能为空'); return }
+    updateWrongAnswer(wrongAnswer.id, { passageText: text })
+    setPassageEditing(false)
+    setPassageDraft('')
+    toast.success('材料原文已保存')
+  }
+
   // ── 手动覆盖 AI 评分（AI 评分约 ±1 分波动，用户可据老师判分修正）──
   const handleScoreOverride = (newScore) => {
     if (!wrongAnswer || !wrongAnswer.maxScore) return
@@ -213,6 +229,7 @@ export default function WrongAnswerDetail() {
       const resp = await aiClient.regrade({
         subject: wrongAnswer.subject,
         questionText: wrongAnswer.questionText,
+        passageText: wrongAnswer.passageText || '',
         studentAnswer: wrongAnswer.studentAnswer,
         correctAnswer: wrongAnswer.correctAnswer,
         scorePoints: wrongAnswer.scorePoints,
@@ -335,6 +352,55 @@ export default function WrongAnswerDetail() {
             <h2 className="text-base font-semibold text-gray-800">录入题目</h2>
             {stage !== 'confirm' && <span className="text-xs text-green-600">✓ 已确认</span>}
           </div>
+
+          {/* 材料原文：语文/英语阅读题必备，没有材料这题就复习不了 */}
+          {passageEditing ? (
+            <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50/50 p-3">
+              <p className="text-xs font-semibold text-amber-900 mb-1.5">材料原文</p>
+              <textarea value={passageDraft} onChange={e => setPassageDraft(e.target.value)} rows={7} autoFocus
+                placeholder="把这道题要读的短文/文言文原文贴在这里…"
+                className="w-full px-3 py-2 border border-amber-200 rounded-lg text-sm leading-6 bg-white focus:outline-none focus:ring-2 focus:ring-amber-300/50 resize-y" />
+              <div className="mt-2 flex items-center gap-2">
+                <button onClick={handleSavePassage}
+                  className="px-3 py-1.5 bg-amber-600 text-white rounded-lg text-xs font-medium hover:bg-amber-700 transition-colors">
+                  保存材料
+                </button>
+                <button onClick={() => { setPassageEditing(false); setPassageDraft('') }}
+                  className="px-3 py-1.5 bg-white text-gray-600 border border-gray-200 rounded-lg text-xs hover:bg-gray-50 transition-colors">
+                  取消
+                </button>
+              </div>
+            </div>
+          ) : wrongAnswer.passageText ? (
+            <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/60 overflow-hidden">
+              <button onClick={() => setPassageCollapsed(v => !v)}
+                className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-amber-100/50 transition-colors">
+                <span className="text-xs font-semibold text-amber-900">材料原文 · {wrongAnswer.passageText.length} 字</span>
+                <span className="text-[11px] text-amber-700">{passageCollapsed ? '展开 ▾' : '收起 ▴'}</span>
+              </button>
+              {!passageCollapsed && (
+                <>
+                  <p className="px-3 pb-2 text-sm text-amber-950 whitespace-pre-wrap leading-7 max-h-96 overflow-y-auto">
+                    {wrongAnswer.passageText}
+                  </p>
+                  <div className="px-3 pb-2 text-right">
+                    <button onClick={() => { setPassageDraft(wrongAnswer.passageText); setPassageEditing(true) }}
+                      className="text-[11px] text-amber-700 hover:underline">修正材料</button>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : /语文|英语/.test(wrongAnswer.subject || '') ? (
+            <div className="mb-4 rounded-xl border border-dashed border-amber-300 bg-amber-50/40 p-3">
+              <p className="text-xs text-amber-900 mb-1.5">
+                这题没存材料原文。语文/英语阅读题缺了原文，复习时只有题目就没法做。
+              </p>
+              <button onClick={() => { setPassageDraft(''); setPassageEditing(true) }}
+                className="px-3 py-1.5 bg-white text-amber-800 border border-amber-300 rounded-lg text-xs font-medium hover:bg-amber-100 transition-colors">
+                补录材料原文
+              </button>
+            </div>
+          ) : null}
 
           <div className="mb-4">
             <p className="text-gray-800 leading-relaxed whitespace-pre-wrap">{wrongAnswer.questionText || '(无题目内容)'}</p>

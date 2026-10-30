@@ -19,6 +19,18 @@ import CuteIcon from '../components/CuteIcon.jsx'
 
 // ─── Component ─────────────────────────────────────────────────
 
+/**
+ * 这道题是否「需要阅读材料」。
+ * 语文/英语整科都按需要处理；其他科目只在题干出现明确的阅读类措辞时才提示补录，
+ * 避免每道数学选择题都跳一句「补录原文」。
+ */
+function needsPassage(record) {
+  if (!record) return false
+  const subject = record.subject || ''
+  if (/语文|英语/.test(subject)) return true
+  return /阅读下面|阅读材料|阅读语段|文言文|语段|根据短文|读下面的文/.test(record.questionText || '')
+}
+
 export default function Review() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -34,6 +46,7 @@ export default function Review() {
   const processReview = useStore((s) => s.processReview)
   const submitWrongAnswerReview = useStore((s) => s.submitWrongAnswerReview)
   const updateBKT = useStore((s) => s.updateBKT)
+  const updateWrongAnswer = useStore((s) => s.updateWrongAnswer)
 
   // URL params
   const urlType = searchParams.get('type')
@@ -65,8 +78,10 @@ export default function Review() {
 
   // ── Session state ──
   const [session, setSession] = useState(null)
+  const [resumedFromPrevious, setResumedFromPrevious] = useState(false)
 
   const [showAnswer, setShowAnswer] = useState(false)
+  const [flashAnswer, setFlashAnswer] = useState('')   // 闪卡自答内容：评分后仍可回看，别让它白填
   const [waDataLoading, setWaDataLoading] = useState(true)
   const [waDataError, setWaDataError] = useState(null)
   const initializedRef = useRef(false)
@@ -102,18 +117,38 @@ export default function Review() {
       if (canEnterWrongAnswerReview(wrongAnswer)) validSourceIds.add(`wrongAnswer:${wrongAnswer.id}`)
     })
     const existing = restoreSession(validSourceIds)
-    // If we already have a session from URL restore, skip init
-    if (existing && urlSessionId && existing.sessionId === urlSessionId) {
-      setSession(existing)
+
+    const startFresh = () => {
+      if (resolvedQueue.length === 0) return
+      const newSession = createSession(resolvedQueue)
+      saveSession(newSession)
+      setSession(newSession)
+    }
+
+    // URL 明确指定了会话：只认那一个，不做别的判断
+    if (urlSessionId) {
       initializedRef.current = true
+      if (existing && existing.sessionId === urlSessionId) { setSession(existing); return }
+      startFresh()
       return
     }
+
     initializedRef.current = true
-    if (resolvedQueue.length === 0) return
-    const newSession = createSession(resolvedQueue)
-    saveSession(newSession)
-    setSession(newSession)
-  }, [resolvedQueue, urlSessionId, waDataLoading, waDataError])
+
+    // 未完成的旧会话优先续做——中途退出、切去别的页面再回来，不该从第 1 题重来。
+    // 但从「专项入口」（带 type/id）进来时，类型对不上就另开一轮，别把用户按在原地。
+    if (existing && existing.items.length > 0 && !isSessionComplete(existing)) {
+      const typeCompatible = !urlType
+        || existing.items.some(i => i.sourceType === urlType && (!urlId || i.sourceId === urlId))
+      if (typeCompatible) {
+        setSession(existing)
+        setResumedFromPrevious(true)
+        return
+      }
+    }
+
+    startFresh()
+  }, [resolvedQueue, urlSessionId, urlType, urlId, waDataLoading, waDataError])
 
   // Persist session on changes
   useEffect(() => {
@@ -156,6 +191,40 @@ export default function Review() {
   const [aiReviewSummary, setAiReviewSummary] = useState('')
   const [aiReviewLoading, setAiReviewLoading] = useState(false)
   const [aiReviewError, setAiReviewError] = useState('')
+
+  // ── 材料原文（语文/英语阅读题）：缺失时就地补录，否则这题根本做不了 ──
+  const [passageEditing, setPassageEditing] = useState(false)
+  const [passageDraft, setPassageDraft] = useState('')
+  const [passageError, setPassageError] = useState('')
+  const [passageCollapsed, setPassageCollapsed] = useState(false)
+
+  // 切换到下一题时清掉上一题遗留的作答/材料编辑状态（否则答案会串题）
+  const currentItemId = currentItem?.id
+  useEffect(() => {
+    setWaAnswer('')
+    setWaAnswered(false)
+    setWaIsCorrect(null)
+    setWaShowReference(false)
+    setWaError(null)
+    setPassageEditing(false)
+    setPassageDraft('')
+    setPassageError('')
+    setPassageCollapsed(false)
+    setShowAnswer(false)
+    setFlashAnswer('')
+  }, [currentItemId])
+
+  /** 就地补录材料原文：直接写回错题记录，不推进本轮进度 */
+  const handleSavePassage = useCallback(() => {
+    if (!currentItem || currentItem.sourceType !== 'wrongAnswer') return
+    const text = passageDraft.trim()
+    if (!text) { setPassageError('材料不能为空'); return }
+    if (typeof updateWrongAnswer !== 'function') { setPassageError('保存失败：存储未就绪'); return }
+    updateWrongAnswer(currentItem.sourceId, { passageText: text })
+    setPassageEditing(false)
+    setPassageDraft('')
+    setPassageError('')
+  }, [currentItem, passageDraft, updateWrongAnswer])
 
   const handleRate = useCallback((rating) => {
     if (!currentItem || currentItem.sourceType !== 'flashcard') return
@@ -415,7 +484,69 @@ export default function Review() {
     return (
       <div className="p-8 max-w-xl mx-auto">
         <div className="bg-white rounded-2xl border border-gray-200 p-6">
-          <p className="text-sm text-gray-400 mb-1">错题订正</p>
+          <div className="flex items-center justify-between mb-1">
+            <p className="text-sm text-gray-400">错题订正</p>
+            <span className="text-xs text-gray-400">第 {completedCount + 1} / {totalCount} 项</span>
+          </div>
+          {resumedFromPrevious && (
+            <p className="text-[11px] text-primary/80 mb-2">已接着上次的进度继续，没有从头开始</p>
+          )}
+
+          {/* 材料原文：语文/英语阅读题没有材料就等于没有题目 */}
+          {passageEditing ? (
+            <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50/50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5">
+                <p className="text-xs font-semibold text-amber-900">材料原文</p>
+                <p className="text-[11px] text-amber-700">贴短文/文言文原文，保存后这题以后都能正常做了</p>
+              </div>
+              <textarea value={passageDraft} onChange={e => setPassageDraft(e.target.value)} rows={7} autoFocus
+                placeholder="把这道题要读的原文贴在这里…"
+                className="w-full px-3 py-2 border border-amber-200 rounded-lg text-sm leading-6 bg-white focus:outline-none focus:ring-2 focus:ring-amber-300/50 resize-y" />
+              {passageError && <p role="alert" className="text-xs text-red-600 mt-1">{passageError}</p>}
+              <div className="mt-2 flex items-center gap-2">
+                <button onClick={handleSavePassage}
+                  className="px-3 py-1.5 bg-amber-600 text-white rounded-lg text-xs font-medium hover:bg-amber-700 transition-colors">
+                  保存材料
+                </button>
+                <button onClick={() => { setPassageEditing(false); setPassageDraft(''); setPassageError('') }}
+                  className="px-3 py-1.5 bg-white text-gray-600 border border-gray-200 rounded-lg text-xs hover:bg-gray-50 transition-colors">
+                  取消
+                </button>
+              </div>
+            </div>
+          ) : wa?.passageText ? (
+            <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/60 overflow-hidden">
+              <button onClick={() => setPassageCollapsed(v => !v)}
+                className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-amber-100/50 transition-colors">
+                <span className="text-xs font-semibold text-amber-900">材料原文 · {wa.passageText.length} 字</span>
+                <span className="text-[11px] text-amber-700">{passageCollapsed ? '展开 ▾' : '收起 ▴'}</span>
+              </button>
+              {!passageCollapsed && (
+                <>
+                  <p className="px-3 pb-2 text-sm text-amber-950 whitespace-pre-wrap leading-7 max-h-80 overflow-y-auto">
+                    {wa.passageText}
+                  </p>
+                  <div className="px-3 pb-2 text-right">
+                    <button onClick={() => { setPassageDraft(wa.passageText); setPassageEditing(true); setPassageError('') }}
+                      className="text-[11px] text-amber-700 hover:underline">
+                      修正材料
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : needsPassage(wa) ? (
+            <div className="mb-4 rounded-xl border border-dashed border-amber-300 bg-amber-50/40 p-3">
+              <p className="text-xs text-amber-900 mb-1.5">
+                这题缺材料原文——语文/英语阅读题没有原文，光看题目没法作答。
+              </p>
+              <button onClick={() => { setPassageDraft(''); setPassageEditing(true); setPassageError('') }}
+                className="px-3 py-1.5 bg-white text-amber-800 border border-amber-300 rounded-lg text-xs font-medium hover:bg-amber-100 transition-colors">
+                补录材料原文
+              </button>
+            </div>
+          ) : null}
+
           <p className="text-base font-semibold text-gray-800 mb-4">{wa?.questionText || currentItem.title}</p>
 
           {/* 选项（选择题）— 作答前不标识正确答案 */}
@@ -613,7 +744,8 @@ export default function Review() {
           {!showAnswer && (
             <div className="mb-6">
               <p className="text-xs text-gray-400 font-medium mb-2">你的回答</p>
-              <textarea autoFocus placeholder="先自己想想答案..." rows={3}
+              <textarea autoFocus value={flashAnswer} onChange={(e) => setFlashAnswer(e.target.value)}
+                placeholder="先自己想想答案..." rows={3}
                 className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 resize-none"
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); setShowAnswer(true) } }} />
               <div className="flex justify-end mt-2">
@@ -628,6 +760,12 @@ export default function Review() {
           {/* Card back & 3-tier rating */}
           {showAnswer && (
             <>
+              {flashAnswer.trim() && (
+                <div className="mb-3 p-3 bg-indigo-50/60 rounded-xl border border-indigo-100">
+                  <p className="text-xs text-indigo-500 font-medium mb-1">你的回答</p>
+                  <p className="text-sm text-indigo-900 leading-relaxed whitespace-pre-wrap">{flashAnswer.trim()}</p>
+                </div>
+              )}
               <div className="mb-6 p-4 bg-gray-50 rounded-xl border border-gray-100">
                 <p className="text-xs text-gray-400 font-medium mb-2">答案</p>
                 <p className="text-base text-gray-800 leading-relaxed">{card.back}</p>

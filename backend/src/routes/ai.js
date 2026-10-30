@@ -23,7 +23,29 @@ function modelConfigWarning() {
 const { normalizeRequestOptions, isAiParallelMode, parallelBranchBudget } = require('../utils/aiPolicy.js')
 const { LIMITS, hashRequest, AiSemaphore, validateImages, normalizeBoundedInteger, normalizeMaxRetries } = require('../utils/aiLimits.js')
 const { clientSafeMessage, safeErrorSummary } = require('../utils/errorResponse.js')
-const { normalizeGrading } = require('../utils/grading.js')
+const { normalizeGrading, DEFAULT_ESSAY_MAX, DEFAULT_SIMPLE_MAX } = require('../utils/grading.js')
+// 错题扫描契约 v2：题号规范化/对应（§2.3）与逐题输出校验（§2.5）
+const {
+  parseQuestionNumber,
+  mainQuestionNumber,
+  subQuestionPath,
+  matchAnswerToQuestion,
+  toMatchCandidates,
+} = require('../utils/questionMatch.js')
+const {
+  validateScanQuestions,
+  VALID_ANSWER_SOURCES,
+} = require('../utils/scanValidation.js')
+
+/**
+ * 契约 v2 §1：参考答案来源枚举（answerSource）。
+ * 枚举值以 scanValidation 的 VALID_ANSWER_SOURCES 为唯一来源，
+ * 避免校验层白名单与这里的判定集各自漂移（曾经漂移过一次，字段被整条丢掉）。
+ */
+const ANSWER_SOURCES = new Set(VALID_ANSWER_SOURCES)
+
+/** 契约 v2 §2：提示词版本。任何扫描提示词改动都必须同步抬版本号，便于按版本回归。 */
+const SCAN_PROMPT_VERSION = 'scan-v2'
 
 // ==================== 全局并发信号量（ST-SEC-003） ====================
 const aiSemaphore = new AiSemaphore()
@@ -552,6 +574,9 @@ async function callDeepSeek(messages, options = {}) {
               Authorization: `Bearer ${apiKey}`,
             },
             timeout: LIMITS.upstreamTimeoutMs, // ST-SEC-003：从 300s 收紧（默认 120s，可用 AI_UPSTREAM_TIMEOUT_MS 覆盖）
+            // P1-4：不跟随 3xx。跟随重定向会把带 Authorization 的请求头转到
+            // Location 指向的主机，等于泄漏 API Key。
+            maxRedirects: 0,
             ...(signal ? { signal } : {}), // ST-AUD-008：中断即断开在途连接
           }
         ), signal)
@@ -1399,6 +1424,105 @@ ${gapContext}
 })
 
 // ==================== 错题扫描识别（多模态） ====================
+
+/** allowlist 归一：不在这里的来源一律回落 ai_derived（宁可低估「纸上已有答案」） */
+function normalizeAnswerSource(value) {
+  return ANSWER_SOURCES.has(value) ? value : 'ai_derived'
+}
+
+/**
+ * 契约 v2 §2.1 gradingStatus 推导（单批模式）：
+ * - 模型明确没给出评分 → failed（前端显示「评分未完成」）
+ * - 解答题有得分点、或任何题型拿到了有限分值 → completed
+ * - 其余（解答题没点也没分）→ unavailable
+ * 注意：`score === null` 与「判 0 分」是两件事，这里只描述「评分有没有拿到」，
+ * 不参与 isCorrect 的取值（那由路由里的三态规则决定）。
+ */
+function deriveScanGradingStatus(questionType, normalized, rawScore) {
+  if (normalized.gradingFailed) return 'failed'
+  if (questionType === 'essay' && normalized.scorePoints.length > 0) return 'completed'
+  if (rawScore !== null) return 'completed'
+  return 'unavailable'
+}
+
+/**
+ * 契约 v2 §2.2：把一个有限数当分值用（模型可能给 "4" 这种字符串）。
+ * 只有确定是有限数才回填，读不出就回落默认满分——**不猜**。
+ */
+function finiteScoreOr(value, fallback) {
+  // 非正数不是合法分值/权重（0 分是「判 0」的结果，不是模型给的分值），一律回落默认值
+  if (Number.isFinite(value) && value > 0) return value
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value.replace(/[^\d.]/g, ''))
+    if (Number.isFinite(parsed) && parsed > 0) return parsed
+  }
+  return fallback
+}
+
+/**
+ * 契约 v2 §2.2：原卷轮的得分点归一到「参考要点」{point, weight}。
+ * 这里**不做** hit/miss 判定（没有学生作答可判），也不计算分数：
+ * 只保留要点文本与权重，权重和不为正时按等分回填，供前端展示参考解法。
+ */
+function normalizeReferencePoints(rawPoints) {
+  if (!Array.isArray(rawPoints)) return []
+  const points = rawPoints
+    .filter(p => p && typeof p === 'object' && typeof p.point === 'string' && p.point.trim())
+    .slice(0, 8)
+    .map(p => ({
+      point: p.point.trim(),
+      weight: finiteScoreOr(p.weight, null),
+    }))
+  if (points.length === 0) return []
+  const fallbackWeight = 1 / points.length
+  return points.map(p => ({ point: p.point, weight: p.weight === null ? fallbackWeight : p.weight }))
+}
+
+/**
+ * 参考要点权重必须是正有限数（契约 §2.2：权重是分值占比，0/负数没有意义）。
+ * 这里只负责**找出**非法权重，由路由层给出明确错误码——绝不在展示层静默等分，
+ * 否则模型输出的 -3 会被悄悄改成等分权重，用户完全看不到上游输出有问题。
+ * 缺省权重（undefined/null/空串）不算错：那正是「模型没给权重」→ 等分回填。
+ * @returns {Array<{questionNumber:string|null,index:number,pointIndex:number,weight:*}>}
+ */
+function collectInvalidReferenceWeights(questions) {
+  const invalid = []
+  if (!Array.isArray(questions)) return invalid
+  questions.forEach((q, qi) => {
+    const rawPoints = Array.isArray(q && q.scorePoints) ? q.scorePoints : []
+    rawPoints.forEach((point, pi) => {
+      if (!point || typeof point !== 'object') return
+      const weight = point.weight
+      if (weight === undefined || weight === null
+        || (typeof weight === 'string' && !weight.trim())) return
+      const numeric = typeof weight === 'number'
+        ? weight
+        : Number(String(weight).replace(/[^\d.+-]/g, ''))
+      if (!Number.isFinite(numeric) || numeric <= 0) {
+        invalid.push({
+          questionNumber: typeof q.questionNumber === 'string' ? q.questionNumber : null,
+          index: q.index || qi + 1,
+          pointIndex: pi + 1,
+          weight,
+        })
+      }
+    })
+  })
+  return invalid
+}
+
+/**
+ * 契约 v2 §2.7：结构化扫描日志的统一出口。
+ * 只记录「阶段 / 耗时 / 题数 / 错误码」这类指标，
+ * **绝不**记录 Base64 图片、Authorization 或整段题干文本（隐私与日志体积双重考虑）。
+ */
+function logScan(batchId, stage, fields = {}) {
+  const parts = Object.entries(fields)
+    .filter(([, value]) => value !== undefined && value !== null && value !== '')
+    .map(([key, value]) => `${key}=${value}`)
+  console.log(`[/ai/wrong-answer-paired] batchId=${batchId} stage=${stage}${parts.length ? ' ' + parts.join(' ') : ''}`)
+}
+
 router.post('/ai/wrong-answer', async (req, res) => {
   const check = readFields(req.body, {
     images: { type: 'array', label: '试卷图片', required: true, minLength: 1, missingMessage: '请至少上传一张试卷图片' },
@@ -1407,6 +1531,7 @@ router.post('/ai/wrong-answer', async (req, res) => {
   if (!check.ok) return sendFieldError(res, check)
   const { images, subject } = check.values
   const signal = requestSignal(req, res)
+  const startedAt = Date.now()
   // ST-SEC-003：图片张数 / MIME 白名单 / 单张与批次解码大小硬上限
   const imageCheck = validateImages(images)
   if (!imageCheck.ok) {
@@ -1448,6 +1573,15 @@ router.post('/ai/wrong-answer', async (req, res) => {
 - 原答案被红笔划掉或覆盖时，仍以能辨认的原始笔迹作为 studentAnswer；原始作答被完全涂掉无法辨认时，studentAnswer 记为空字符串并在解析中说明
 - **不要强行拆分**：若整题只有一种笔色（例如全用红笔作答、或只有老师批语），全部视为原始作答，correctionText 返回空字符串
 - 解析中要交代订正情况，例如「原始作答 B（错误），红笔订正为 D」
+
+### 2.6 材料原文必须单独提取（passageText，语文/英语阅读题的关键）
+
+- 题目上方或同页若印有**阅读材料**（现代文、文言文、古诗、语段、英语短文、完形/阅读正文、资料卡片），必须把材料**逐字完整转录**到 passageText 字段
+- passageText 只放材料本身：**不要把题干、选项、题号、学生答案、批注混进去**
+- **一段材料对应多道题时，每道题都要带同一份完整材料**——不要把材料只给第一题、其余留空；学生单独复习第二题时同样需要材料
+- 图片被裁切导致材料不完整时：能读多少写多少，并在 explanation 中说明「材料不完整」
+- 材料是图片/图表且无法转成文字时：用一句话描述关键信息并注明「（材料为图片）」
+- **没有材料的题目（多数数学/物理/单题练习）passageText 返回空字符串**，不要复制题干凑数
 
 ### 3. 正误判断与解答题客观评分
 
@@ -1497,6 +1631,15 @@ router.post('/ai/wrong-answer', async (req, res) => {
 - 每道题附带 confidence (0-1)
 - 选择题一般 0.85-0.95，解答题一般 0.5-0.8
 
+### 7. 参考答案来源标记（answerSource，契约 v2）
+每题必须给出 answerSource，取值只能是下列三者之一：
+- \`paper_printed\`：这个答案是**印在试卷/答题卡上的印刷体**（如「参考答案」「答案」栏、题目自带的解析）
+- \`user_provided\`：题干或作答区里有人**手写**的正确解法
+- \`ai_derived\`：以上都没有，是**你自己解题得出**的答案
+
+判定要求：只要答案来自纸上（印刷或手写），就必须如实标记；拿不准时用 \`ai_derived\`。
+**不要因为默认值方便就一律填 ai_derived** —— 前端会据此决定是否提示「AI 推导答案，请核对」。
+
 ## 输出格式（严格 JSON，无任何额外文字）
 
 {
@@ -1505,10 +1648,12 @@ router.post('/ai/wrong-answer', async (req, res) => {
       "index": 1,
       "questionType": "choice",
       "questionText": "题目原文",
+      "passageText": "阅读材料/文言文/短文原文；没有材料则为空字符串",
       "options": ["A. ...", "B. ...", "C. ...", "D. ..."],
       "studentAnswer": "学生选的选项（仅原始作答，不含红笔订正）",
       "correctionText": "红笔订正内容；无订正则为空字符串",
       "correctAnswer": "正确选项",
+      "answerSource": "ai_derived",
       "isCorrect": false,
       "score": 0,
       "maxScore": 1,
@@ -1522,10 +1667,12 @@ router.post('/ai/wrong-answer', async (req, res) => {
       "index": 2,
       "questionType": "essay",
       "questionText": "题目原文（含括注分值）",
+      "passageText": "阅读材料/文言文/短文原文；没有材料则为空字符串",
       "options": [],
       "studentAnswer": "学生手写作答的逐字转录（仅原始作答）",
       "correctionText": "红笔订正内容；无订正则为空字符串",
       "correctAnswer": "参考答案",
+      "answerSource": "ai_derived",
       "isCorrect": true,
       "score": 2.5,
       "maxScore": 4,
@@ -1549,9 +1696,10 @@ router.post('/ai/wrong-answer', async (req, res) => {
     const userContent = [
       { type: 'text', text: `请识别以下试卷图片中的所有题目。科目：${subject.trim()}。
 
-逐题输出，每题包含：题型(choice/fill/essay)、题目原文、选项（选择题）、学生答案、正确答案、正误判断、解析（≤150字）、2-5个知识点标签、置信度(0-1)。
+逐题输出，每题包含：题型(choice/fill/essay)、题目原文、**阅读材料原文 passageText（有材料时逐字转录，同一材料覆盖的每道题都要带全）**、选项（选择题）、学生答案、正确答案及其来源标记 answerSource、正误判断、解析（≤150字）、2-5个知识点标签、置信度(0-1)。
 
-解答题默认 isCorrect=false, reviewed=false，标记「待人工确认」。` },
+解答题同样要给出逐点评分（scorePoints + score），不要因为「可能不准」而留空或只写评语。
+reviewed 字段交给前端与用户决定，你不必为它操心：只按你在图上看到的事实作答。` },
       ...images.map(base64 => ({
         type: 'image_url',
         image_url: { url: base64 },
@@ -1591,40 +1739,95 @@ router.post('/ai/wrong-answer', async (req, res) => {
       })
     }
 
-    // 校验并补全每道题（抽成函数，以便评分失败时重试复用）
+    // 批次号必须在使用之前声明（下面的扫描日志与 normalized 都要用它）
     const batchId = 'batch_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
-    const buildQuestions = (parsedObj) => (parsedObj.questions || []).map((q, idx) => {
-      const questionType = q.questionType || 'choice'
+
+    // 契约 v2 §2.5：逐题类型/枚举/页码/上限校验（越界就地收敛并记账，不抛异常、不 500）
+    const scanCheck = validateScanQuestions(parsed.questions)
+    if (!scanCheck.ok) {
+      console.warn(`[/ai/wrong-answer] batchId=${batchId} 输出校验未通过 code=${scanCheck.code}`)
+      return res.status(502).json({ error: scanCheck.message, code: scanCheck.code })
+    }
+    if (scanCheck.warnings.truncated || scanCheck.warnings.dropped) {
+      console.warn(`[/ai/wrong-answer] batchId=${batchId} 输出已收敛：截断 ${scanCheck.warnings.truncated} 题、丢弃 ${scanCheck.warnings.dropped} 题`)
+    }
+    // 截断与丢弃都必须进状态：截断 = 卷子上有题被模型输出上限挤掉了，
+    // 只按「丢弃」判 completed 会让「少识别了题」显示成「识别完成」（缺口 P2-4）。
+    const scanWarnings = {
+      truncated: scanCheck.warnings.truncated,
+      dropped: scanCheck.warnings.dropped,
+    }
+    const normalized = {
+      batchId,
+      recognitionStatus: (scanWarnings.truncated > 0 || scanWarnings.dropped > 0) ? 'partial' : 'completed',
+      questions: scanCheck.questions,
+    }
+
+    // 校验并补全每道题（抽成函数，以便评分失败时重试复用）
+    const buildQuestions = (parsedObj) => parsedObj.questions.map((q, idx) => {
+      const questionType = q.questionType
       // 客观评分归一化（实现见 utils/grading.js，含单元测试）
-      const { isCorrect, score, maxScore, scoreRate, verdict, scorePoints, gradingFailed } =
-        normalizeGrading({ ...q, questionType })
+      const normalized = normalizeGrading(q)
+      const rawScore = Number.isFinite(q.score) ? q.score : null
+      const gradingStatus = deriveScanGradingStatus(questionType, normalized, rawScore)
+      // 契约 §2.1：score 为 null 时 isCorrect 必须是 null，不得用 false 冒充「判错了」
+      const isCorrect = normalized.score === null
+        ? null
+        : (gradingStatus === 'unavailable' && !normalized.gradingFailed ? null : normalized.isCorrect)
+      // 题号结构化（契约 §2.3）：结构化结果只加字段，不改动模型给的 questionNumber 原文
+      const numbering = parseQuestionNumber(q.questionNumber)
+
+      // 契约 §2.1 / A01：「未判定」必须整体三态一致——isCorrect 为 null 时
+      // score/scoreRate/verdict 也必须是 null。normalizeGrading 对「模型没给判定」
+      // 的选择/填空会回落成 score=0、verdict='weak'，若原样输出，界面就变成
+      // 「对错未知，但得 0 分」，用户会把它读成「做错了」——正是 A01 禁止的自动回填。
+      const unjudged = isCorrect === null
+      const score = unjudged ? null : normalized.score
+      const scoreRate = unjudged ? null : normalized.scoreRate
+      const verdict = unjudged ? null : normalized.verdict
 
       return {
+        // 契约 §2.1：稳定题目 ID（同一批次内可复现，前端据此做增量更新）
+        questionId: `${batchId}-q-${idx + 1}`,
         index: q.index || idx + 1,
         questionType,
         questionText: q.questionText || '',
-        options: Array.isArray(q.options) ? q.options : [],
+        // 阅读材料（语文/英语阅读题的原文）：与题干分开存，复习时要先能看到材料才做得下去
+        passageText: typeof q.passageText === 'string' ? q.passageText.trim() : '',
+        options: q.options,
         studentAnswer: q.studentAnswer || '',
         // 红笔订正内容：与原始作答分开存储，不参与判分
         correctionText: typeof q.correctionText === 'string' ? q.correctionText.trim() : '',
         correctAnswer: q.correctAnswer || '',
+        // 契约 §2.1：参考答案的来源（印在卷上 / 手写 / AI 推导），前端据此提示核对
+        answerSource: normalizeAnswerSource(q.answerSource),
         isCorrect,
         score,
-        maxScore,
+        maxScore: normalized.maxScore,
         scoreRate,
         verdict,
-        scorePoints,
+        scorePoints: normalized.scorePoints,
         // true = 模型未给出评分（既无得分点也无分数）→ 前端显示「评分未完成」，不可记 0 分
-        gradingFailed,
+        gradingFailed: normalized.gradingFailed,
+        // 契约 §2.1：评分状态（解析用，不改动 v1 字段语义）
+        gradingStatus,
         explanation: q.explanation || '',
-        tags: Array.isArray(q.tags) ? q.tags.slice(0, 5) : [],
+        tags: q.tags,
         confidence: typeof q.confidence === 'number' ? q.confidence : 0.5,
+        // 契约 §2.1：单批模式本身就是「这一题自己认出来的」置信度
+        studentConfidence: typeof q.confidence === 'number' ? q.confidence : null,
         // reviewed 的语义是「是否已进入复习流程」，不再被 AI 的未判定结果占用
         reviewed: q.reviewed ?? true,
+        // 契约 §2.3：题号的结构化视图（Normalized 为 null 表示题号没认出来）
+        questionNumber: typeof q.questionNumber === 'string' ? q.questionNumber : null,
+        questionNumberRaw: numbering.raw,
+        questionNumberNormalized: numbering.normalized,
+        mainNumber: numbering.main,
+        subQuestionPath: numbering.sub,
       }
     })
 
-    let questions = buildQuestions(parsed)
+    let questions = buildQuestions(normalized)
 
     // 解答题评分缺失时重试一次（实测模型偶发漏输出 scorePoints；重试可挽回绝大多数情况）
     const failedGrading = questions.filter(q => q.gradingFailed).length
@@ -1634,13 +1837,29 @@ router.post('/ai/wrong-answer', async (req, res) => {
         const retryContent = await callDeepSeek(messages, { ...normalizeRequestOptions('wrong-answer'), signal })
         const retryMatch = retryContent.match(/\{[\s\S]*\}/)
         if (retryMatch) {
-          const retryQuestions = buildQuestions(JSON.parse(retryMatch[0]))
-          const retryFailed = retryQuestions.filter(q => q.gradingFailed).length
-          if (retryFailed < failedGrading) {
-            questions = retryQuestions
-            console.log(`[/ai/wrong-answer] 重试成功：评分缺失由 ${failedGrading} 降至 ${retryFailed}`)
+          const retryParsed = JSON.parse(retryMatch[0])
+          // 重试输出同样是不可信模型输出，必须重新过一遍字段校验：
+          // 直接 buildQuestions() 会把越界/缺失字段原样灌进响应，绕过首轮的契约校验。
+          const retryCheck = (retryParsed && Array.isArray(retryParsed.questions))
+            ? validateScanQuestions(retryParsed.questions)
+            : { ok: false, code: 'AI_OUTPUT_INVALID', message: '重试结果缺少 questions 数组', warnings: { truncated: 0, dropped: 0 } }
+          if (!retryCheck.ok) {
+            console.warn(`[/ai/wrong-answer] 重试输出校验未通过 code=${retryCheck.code}，保留首轮已校验结果`)
           } else {
-            console.warn('[/ai/wrong-answer] 重试未改善，保留首次结果')
+            const retryQuestions = buildQuestions({ questions: retryCheck.questions })
+            const retryFailed = retryQuestions.filter(q => q.gradingFailed).length
+            if (retryFailed < failedGrading) {
+              questions = retryQuestions
+              // 重试结果替换了题目集合，收敛计数与识别状态必须跟着重算
+              scanWarnings.truncated = retryCheck.warnings.truncated
+              scanWarnings.dropped = retryCheck.warnings.dropped
+              normalized.recognitionStatus = (scanWarnings.truncated > 0 || scanWarnings.dropped > 0)
+                ? 'partial'
+                : 'completed'
+              console.log(`[/ai/wrong-answer] 重试成功：评分缺失由 ${failedGrading} 降至 ${retryFailed}`)
+            } else {
+              console.warn('[/ai/wrong-answer] 重试未改善，保留首次结果')
+            }
           }
         }
       } catch (retryErr) {
@@ -1651,14 +1870,25 @@ router.post('/ai/wrong-answer', async (req, res) => {
     const correctCount = questions.filter(q => q.isCorrect).length
     const partialCount = questions.filter(q => q.verdict === 'partial').length
     const gradingFailedCount = questions.filter(q => q.gradingFailed).length
-    const wrongCount = questions.length - correctCount
+    const wrongCount = questions.filter(q => q.isCorrect === false).length
+    const recognitionStatus = questions.length > 0 ? normalized.recognitionStatus : 'failed'
 
-    console.log(`[/ai/wrong-answer] 识别完成：${questions.length} 题，正确 ${correctCount}，部分掌握 ${partialCount}，错误 ${wrongCount}${gradingFailedCount ? `，评分未完成 ${gradingFailedCount}` : ''}`)
+    // 契约 v2 §2.7：结构化日志（耗时/阶段/题数/prompt 版本），不记图片与题干内容
+    console.log(`[/ai/wrong-answer] batchId=${batchId} stage=scan_done promptVersion=${SCAN_PROMPT_VERSION} elapsedMs=${Date.now() - startedAt} questions=${questions.length} correct=${correctCount} partial=${partialCount} wrong=${wrongCount}${gradingFailedCount ? ` gradingFailed=${gradingFailedCount}` : ''} recognitionStatus=${recognitionStatus}`)
 
     res.json({
       success: true,
       data: {
+        schemaVersion: 2,
+        promptVersion: SCAN_PROMPT_VERSION,
         batchId,
+        recognitionStatus,
+        // 收敛原因显式回传：前端/日志能区分「完整识别」与「被上限截断」，
+        // 而不是只看到一个笼统的 partial
+        recognitionWarnings: {
+          truncated: scanWarnings.truncated,
+          dropped: scanWarnings.dropped,
+        },
         totalQuestions: questions.length,
         correctCount,
         wrongCount,
@@ -1666,12 +1896,13 @@ router.post('/ai/wrong-answer', async (req, res) => {
       },
     })
   } catch (err) {
-    console.error('[/ai/wrong-answer] 请求失败:', safeErrorSummary(err))
+    console.error(`[/ai/wrong-answer] stage=scan_failed elapsedMs=${Date.now() - startedAt} code=${err.code || 'INTERNAL'}`, safeErrorSummary(err))
     if (sendBusyIfNeeded(res, err)) return
-    // 超时处理
+    // 超时处理（契约 §2.8：超时也必须带稳定 code，前端才能区分「超时」与「服务异常」）
     if (err.message?.includes('timeout') || err.message?.includes('超时')) {
       return res.status(504).json({
         error: 'AI 识别超时，请减少图片数量后重试（建议每次不超过 5 张）',
+        code: 'AI_TIMEOUT',
       })
     }
     res.status(500).json({ error: clientSafeMessage(err, '错题识别失败，请稍后重试') })
@@ -1698,8 +1929,10 @@ const PAIRED_FIELD_SPEC = `
       "pageNumber": 1,
       "questionType": "choice",
       "questionText": "题干完整文字（选择题必须包含全部选项）",
+      "passageText": "阅读材料原文；没有材料则为空字符串",
       "options": ["A. xxx", "B. xxx", "C. xxx", "D. xxx"],
       "correctAnswer": "正确答案",
+      "answerSource": "ai_derived",
       "maxScore": 2,
       "scorePoints": [],
       "explanation": "解析（≤150字）",
@@ -1712,8 +1945,10 @@ const PAIRED_FIELD_SPEC = `
 - questionNumber: **试卷上印着的题号**，统一转成阿拉伯数字字符串（"12"、"二" → "12"）；这是与原卷/答题卡对应的唯一锚点，看不清就填 null
 - pageNumber: 该题出现在你所看到的第几张原卷图片（从 1 开始）
 - questionType: choice / fill / essay
+- passageText: 阅读材料/文言文/现代文/英语短文原文，逐字转录；同一材料覆盖的每道题都要带全；无材料填空字符串
 - 选择题必须输出完整选项文本，填空题要在题干中体现留白位置
 - correctAnswer: 选择题填字母；填空题填答案文字；解答题简述答案要点
+- answerSource: 这个答案的来源，取 paper_printed（印在卷子上的参考答案）/ user_provided（卷面上手写的正确解法）/ ai_derived（你自己解出来的）；如实标注，拿不准填 ai_derived
 - maxScore: 能从题干读出满分（如「（8分）」）就填；读不出选择题/填空题填 2、解答题填 4
 - scorePoints: 只给解答题，拆成得分点 [{point, weight}]；选择填空一律返回空数组 []
 - 无法识别任何题目时返回 {"questions": []}`
@@ -1781,11 +2016,14 @@ const PAIRED_ORIGIN_PROMPT = `你是一个初中试卷批改助手。用户会�
 - 题干、选项必须按试卷原文逐字转录，不要改写、不要简化、不要漏掉限定条件
 - 选择题必须输出全部选项（A/B/C/D）的完整文本
 - 填空题用下划线或括号体现留白位置
+- **阅读材料必须单独放进 passageText**：文言文、现代文、古诗、英语短文等题目前方的材料，逐字完整转录；同一段材料覆盖的多道题，**每道题都要带同一份完整材料**；没有材料的题目返回空字符串
 
 ### 4. 参考答案与满分
 - correctAnswer 填这道题的正确答案：选择题填字母；填空题填答案文字；解答题简述答案要点
+- answerSource 标记这个答案的来源：paper_printed（印在卷子上的参考答案）/ user_provided（卷面上手写的正确解法）/ ai_derived（你自己解出来的）；**这一轮没有学生作答可看，答案通常是你自己解出来的**，但卷面若印着答案就必须标 paper_printed
 - 解答题的 maxScore 优先取题干括注的满分（如「（8分）」）；读不出时选择题/填空题填 2、解答题填 4
 - 解答题的 scorePoints 拆成得分点 [{point, weight}]（weight 之和 = maxScore）；选择填空返回空数组 []
+  这些得分点是**参考答案的要点**，用于人工核对时逐点对照，不要输出 hit/miss/evidence（没有学生作答可判）
 
 ### 5. 标签与解析
 - tags：2-5 个，使用通用教材术语（如「一元二次方程」「文言实词」），每个 ≤8 字
@@ -1795,68 +2033,10 @@ ${PAIRED_FIELD_SPEC}
 
 无法在这个试卷里识别出任何题目时返回 {"questions": []}`
 
-/**
- * 题号规范化：全角转半角、去掉「第/题/、/．」与空白。
- * 注意**不剥掉括号及其内容**——"12(1)" 的第 (1) 问必须还能认出主号是 12，
- * 否则原卷的 "12" 永远匹配不上答题卡的 "12(1)"，填空多空题会整片变成「答题卡缺答」。
- */
-const normQuestionNumber = (value) => String(value == null ? '' : value)
-  .trim()
-  .replace(/[\uff01-\uff5e]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
-  .replace(/第|题|、|．|\s/gi, '')
-
-/** 主号 = 第一段连续数字（"12(1)"→"12"、"3"→"3"、"3-2"→"3"），多位数不会被切碎 */
-const mainQuestionNumber = (value) => {
-  const matched = normQuestionNumber(value).match(/\d+/)
-  return matched ? matched[0] : ''
-}
-
-/** 完整号 = 去掉括号字符后的整串，用于判定「是不是同一种题号写法」 */
-const fullQuestionNumber = (value) => normQuestionNumber(value).replace(/[\uff08()\uff09]/g, '')
-
-/**
- * 答题卡作答 ↔ 原卷题目 的题号对应。
- * 对应不上时宁可显眼地报出来，也不要把某道题的答案悄悄贴到另一题上——
- * 错位一条，整本错题本的学习价值就没了。
- * used 按**作答对象**记账（不是题号字符串）：同一题号可能有多条作答，用字符串记账会把多出来的那条静默丢掉。
- */
-function matchAnswerToQuestion(question, answers, used, otherExactNumbers = new Set()) {
-  const qRaw = normQuestionNumber(question.questionNumber)
-  let answer = null
-  if (qRaw) {
-    const qMain = mainQuestionNumber(question.questionNumber)
-    const qFull = fullQuestionNumber(question.questionNumber)
-    // ① 同一种题号写法（主号与完整号都相等）："12" ↔ "12"、"12(1)" ↔ "12(1)"
-    //    主号也要相等，"12" 才不会被答题卡的 "1(2)" 冒充
-    answer = answers.find(a => !used.has(a)
-      && mainQuestionNumber(a.questionNumber) === qMain
-      && fullQuestionNumber(a.questionNumber) === qFull)
-    // ② 同一大题的前后半段（原卷 "12" ↔ 答题卡 "12(1)"，或原卷 "3(2)" ↔ 答题卡 "3"）
-    //    兜底不许去抢「原卷里另一道题的精确题号」已经点名的作答：同一张卷子同时印了
-    //    "3" 与 "3(2)" 时，"3(2)" 不能把题号是 "3" 的作答抢走，否则第 3 题反被判成缺答。
-    if (!answer && qMain) {
-      answer = answers.find(a => !used.has(a)
-        && mainQuestionNumber(a.questionNumber) === qMain
-        && !otherExactNumbers.has(normQuestionNumber(a.questionNumber)))
-    }
-  }
-  if (answer) {
-    used.add(answer)
-    return { answer, matchStatus: 'matched', matchNote: '' }
-  }
-  if (!qRaw) {
-    return {
-      answer: null,
-      matchStatus: 'unmatched_number',
-      matchNote: '这道题的题号没认出来，无法确定答题卡上是哪一条作答',
-    }
-  }
-  return {
-    answer: null,
-    matchStatus: 'missing_answer',
-    matchNote: '答题卡上没找到这个题号的作答',
-  }
-}
+// 题号规范化与「作答 ↔ 题目」对应已抽到 utils/questionMatch.js（契约 v2 §2.3）：
+// 旧实现只支持阿拉伯数字、每个题号只 `.find` 一条作答，遇到「十二」「12(1)/12(2)」
+// 「3 与 3(2) 同卷」会漏配或抢配。契约要求的能力（中文数字、小题兜底、冲突给候选）
+// 都放进纯函数模块并单独测试，这里只消费它的结果。
 
 router.post('/ai/wrong-answer-paired', async (req, res) => {
   const check = readFields(req.body, {
@@ -1867,6 +2047,8 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
   if (!check.ok) return sendFieldError(res, check)
   const { originImages, sheetImages, subject } = check.values
   const signal = requestSignal(req, res)
+  const startedAt = Date.now()
+  let batchIdForLog = 'paired_pending'
 
   const originCheck = validateImages(originImages)
   if (!originCheck.ok) {
@@ -1884,9 +2066,21 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
       code: 'TOO_MANY_IMAGES',
     })
   }
+  // 契约 v2 §2.6：解码字节**合计**上限（SC-09）。
+  // 旧实现只按单组校验，两组各自 11MB（都合法）加起来 22MB 仍会被放行，
+  // 上游必然超时；这里按两组解码字节之和再设一道闸。
+  const totalDecodedBytes = originCheck.totalDecodedBytes + sheetCheck.totalDecodedBytes
+  if (totalDecodedBytes > LIMITS.images.maxDecodedBytesTotal) {
+    const limitMb = (LIMITS.images.maxDecodedBytesTotal / (1024 * 1024)).toFixed(0)
+    return res.status(413).json({
+      error: `原卷与答题卡解码后合计 ${(totalDecodedBytes / (1024 * 1024)).toFixed(1)}MB，超过 ${limitMb}MB 上限。请压缩图片或减少张数后重试`,
+      code: 'IMAGES_TOO_LARGE_TOTAL',
+    })
+  }
 
   try {
     const batchId = 'paired_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+    batchIdForLog = batchId
 
     // ── 第一轮：只喂原卷，拿题目与参考答案 ──────────────────────────
     const originMessages = [
@@ -1921,32 +2115,93 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
       })
     }
 
-    const questions = originParsed.questions.map((q, idx) => {
-      const questionType = q.questionType || 'choice'
-      const normalized = normalizeGrading({ ...q, questionType })
-      const { isCorrect: _ignoreVerdict, score: _ignoreScore, ...grading } = normalized
-      const rawNumber = q.questionNumber == null ? '' : String(q.questionNumber).trim()
+    // 契约 v2 §2.2：原卷轮的得分点是「参考答案的要点」，不是学生的得失分证据。
+    // 旧实现把它整包丢进 normalizeGrading，grading.js 的 normalizeScorePoints 会把
+    // 没有 hit 字段的参考要点一律判成 'miss'，于是整题变成 scoreRate:0 / verdict:'weak'
+    // ——等于把「参考答案」当成「学生全没答到」。这里改成只保留 {point, weight} 参考要点。
+    const scanCheck = validateScanQuestions(originParsed.questions)
+    if (!scanCheck.ok) {
+      console.error(`[/ai/wrong-answer-paired] batchId=${batchId} 原卷轮输出校验未通过 code=${scanCheck.code}`)
+      return res.status(502).json({ error: scanCheck.message, code: scanCheck.code })
+    }
+    if (scanCheck.warnings.truncated || scanCheck.warnings.dropped) {
+      console.warn(`[/ai/wrong-answer-paired] batchId=${batchId} 原卷轮输出已收敛：截断 ${scanCheck.warnings.truncated} 题、丢弃 ${scanCheck.warnings.dropped} 题`)
+    }
+    if (scanCheck.questions.length === 0) {
+      return res.status(502).json({
+        error: '原卷上没有识别到题目。请确认「原卷」放的是印有题目的试卷照片，题目拍全、题号拍清楚后重试',
+        code: 'ORIGIN_NO_QUESTIONS',
+      })
+    }
+    const originDropped = scanCheck.warnings.dropped
+    // 截断同样是「卷子上的题没全识别」，必须进 recognitionStatus（与单卷模式同一规则）
+    const originTruncated = scanCheck.warnings.truncated
+
+    // 参考要点权重必须是正数：0/负数的「占比」无法解释，静默等分回填等于替模型改答案，
+    // 这里直接以稳定错误码拒绝，让调用方/用户看到上游输出有问题（缺口反馈 5）。
+    const invalidReferenceWeights = collectInvalidReferenceWeights(scanCheck.questions)
+    if (invalidReferenceWeights.length > 0) {
+      const detail = invalidReferenceWeights
+        .map(e => `第${e.questionNumber || e.index}题第${e.pointIndex}个要点权重=${JSON.stringify(e.weight)}`)
+        .join('；')
+      console.warn(`[/ai/wrong-answer-paired] batchId=${batchId} 参考要点权重非法：${detail}`)
+      return res.status(502).json({
+        error: `原卷参考要点权重必须是正数，AI 输出了非正数（${detail}），请重试`,
+        code: 'REFERENCE_WEIGHT_INVALID',
+      })
+    }
+
+    const questions = scanCheck.questions.map((q, idx) => {
+      const questionType = q.questionType
+      const numbering = parseQuestionNumber(q.questionNumber)
       return {
+        // 契约 §2.1：稳定题目 ID（配对模式的题号可能为 null，索引是唯一可靠的锚）
+        questionId: `${batchId}-q-${idx + 1}`,
         index: q.index || idx + 1,
-        questionNumber: rawNumber || null,
-        pageNumber: Number.isFinite(Number(q.pageNumber)) ? Number(q.pageNumber) : null,
+        questionNumber: q.questionNumber,
+        questionNumberRaw: numbering.raw,
+        questionNumberNormalized: numbering.normalized,
+        mainNumber: numbering.main,
+        subQuestionPath: numbering.sub,
+        pageNumber: q.pageNumber,
         questionType,
-        questionText: q.questionText || '',
-        options: Array.isArray(q.options) ? q.options : [],
+        questionText: q.questionText,
+        passageText: typeof q.passageText === 'string' ? q.passageText.trim() : '',
+        options: q.options,
         studentAnswer: '',
         correctionText: '',
+        studentConfidence: null,
+        studentNote: '',
         answerPageNumber: null,
-        correctAnswer: q.correctAnswer || '',
+        correctAnswer: q.correctAnswer,
+        answerSource: normalizeAnswerSource(q.answerSource),
         // 这一轮只看得到题目、看不到答题卡，作答还没配上来，**不可能判定对错**。
         // 这里必须给 null（待核对），而不是 false——false 会让前端把它当成
-        // 「学生做错了」直接选中入库，凭空造出错题。
+        // 「学生做错了」直接选中入库，凭空造出错题。契约 §2.1 进一步要求：
+        // 配对模式下 score 必须是 null（不是 0）、scoreRate/verdict 也必须是 null，
+        // 因为「还没评分」和「得了 0 分」在错题本里是完全不同的两件事。
         isCorrect: null,
-        score: 0,
-        ...grading,
-        // 满分、得分率、得分点、评分口径仍然照常归一化，供前端复核时参考
-        explanation: q.explanation || '',
-        tags: Array.isArray(q.tags) ? q.tags.slice(0, 5) : [],
+        score: null,
+        maxScore: finiteScoreOr(
+          q.maxScore,
+          questionType === 'essay' ? DEFAULT_ESSAY_MAX : DEFAULT_SIMPLE_MAX
+        ),
+        scoreRate: null,
+        verdict: null,
+        scorePoints: [],
+        gradingFailed: false,
+        gradingStatus: 'not_requested',
+        // 参考要点原样保留（含权重），前端复核时按 point/weight 显示，不参与判分
+        referencePoints: normalizeReferencePoints(q.scorePoints),
+        explanation: q.explanation,
+        tags: q.tags,
         confidence: typeof q.confidence === 'number' ? q.confidence : 0.5,
+        // 契约 §2.4：原卷轮的置信度只能填 originConfidence，绝不落到 studentConfidence
+        originConfidence: typeof q.confidence === 'number' ? q.confidence : null,
+        matchStatus: 'missing_answer',
+        matchMethod: 'none',
+        matchNote: '',
+        matchCandidates: [],
         reviewed: true,
         _source: 'original',
       }
@@ -1974,12 +2229,17 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
       })
       const sheetParsed = extractJSON(sheetContent)
       if (sheetParsed && Array.isArray(sheetParsed.answers)) {
+        // 契约 §2.5 的字段规则同样适用于作答轮：题号非字符串置空、页码非正整数置 null、
+        // confidence 越界置 null（**不猜**，学生侧的置信度宁可为空也不能编一个出来）。
         sheetAnswers = sheetParsed.answers.map(a => ({
           questionNumber: a.questionNumber == null ? '' : String(a.questionNumber).trim(),
           studentAnswer: typeof a.studentAnswer === 'string' ? a.studentAnswer : '',
           correctionText: typeof a.correctionText === 'string' ? a.correctionText.trim() : '',
-          pageNumber: Number.isFinite(Number(a.pageNumber)) ? Number(a.pageNumber) : null,
-          confidence: typeof a.confidence === 'number' ? a.confidence : 0.5,
+          pageNumber: Number.isInteger(a.pageNumber) && a.pageNumber > 0 ? a.pageNumber : null,
+          confidence: typeof a.confidence === 'number' && Number.isFinite(a.confidence)
+            && a.confidence >= 0 && a.confidence <= 1
+            ? a.confidence
+            : null,
           note: typeof a.note === 'string' ? a.note : '',
         }))
       } else {
@@ -1994,37 +2254,63 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
     }
 
     // ── 对应：以题号为锚，把作答贴到题目上 ──────────────────────────
+    // used 按**作答对象**记账：同一题号可能有多条作答，用题号字符串记账会把多出来的那条静默丢掉。
     const used = new Set()
     const unmatchedAnswers = []
     // 原卷里所有精确题号（规范化后）：主号兜底时用来避开「别的题已经点名的作答」
     const exactQuestionNumbers = new Set(
-      questions.map(q => normQuestionNumber(q.questionNumber)).filter(Boolean)
+      questions.map(q => q.questionNumberNormalized).filter(Boolean)
     )
     for (const question of questions) {
       const otherExactNumbers = new Set(exactQuestionNumbers)
-      otherExactNumbers.delete(normQuestionNumber(question.questionNumber))
-      const { answer, matchStatus, matchNote } = matchAnswerToQuestion(question, sheetAnswers, used, otherExactNumbers)
-      if (answer) {
+      otherExactNumbers.delete(question.questionNumberNormalized)
+      // 契约 §2.3：中文数字（十二→12）、小题兜底（12 ↔ 12(1)）、
+      // 同号多条作答（3 与 3(2) 不互相抢配）都在这个纯函数里判定
+      const { answer, matchStatus, matchMethod, matchNote, candidates } =
+        matchAnswerToQuestion(question, sheetAnswers, used, otherExactNumbers)
+      // 契约 §2.3 规则⑤：同一题号出现多条作答时**不自动选定**——
+      // 只把候选放进 matchCandidates 交给人工在复核界面选，绝不替用户猜一条。
+      // （自动填第一条会造成「悄悄配错」，比老实留空危险得多。）
+      if (answer && matchStatus !== 'conflict') {
         question.studentAnswer = answer.studentAnswer
         question.correctionText = answer.correctionText
         question.answerPageNumber = answer.pageNumber
+        // 契约 §2.4：作答侧的质量提示只能来自答题卡轮
+        question.studentConfidence = typeof answer.confidence === 'number' ? answer.confidence : null
+        question.studentNote = typeof answer.note === 'string' ? answer.note : ''
+        // 作答侧自己对这条记录的说明（看不清题号等）也要留给前端
+        if (answer.note && !matchNote) question.matchNote = answer.note
       }
       question.matchStatus = sheetFailed ? 'missing_answer' : matchStatus
-      question.matchNote = sheetFailed
-        ? '答题卡识别失败，请手动补填这道题的作答'
-        : matchNote
+      question.matchMethod = sheetFailed ? 'none' : matchMethod
+      question.matchCandidates = sheetFailed ? [] : toMatchCandidates(candidates)
+      if (sheetFailed) {
+        question.matchNote = '答题卡识别失败，请手动补填这道题的作答'
+      } else if (!question.matchNote) {
+        question.matchNote = matchNote
+      }
     }
     const originMainNumbers = new Set(
       questions.map(q => mainQuestionNumber(q.questionNumber)).filter(Boolean)
+    )
+    // 已被标成「冲突」的题号：这些题的作答没有自动归属，剩余那条要如实说明原因
+    const conflictNumbers = new Set(
+      questions
+        .filter(q => q.matchStatus === 'conflict' && q.questionNumberNormalized)
+        .map(q => q.questionNumberNormalized)
     )
     for (const answer of sheetAnswers) {
       // 凡是没被任何题目消费掉的作答都要露面，绝不静默丢弃
       if (used.has(answer) || !answer.studentAnswer) continue
       let reason = '这张作答旁看不清题号，无法确定是第几题'
       if (answer.questionNumber) {
-        reason = originMainNumbers.has(mainQuestionNumber(answer.questionNumber))
-          ? '答题卡上同一题号有多条作答，已优先对应最前面的一条'
-          : '原卷里没有这个题号（原卷可能没拍全）'
+        if (conflictNumbers.has(parseQuestionNumber(answer.questionNumber).normalized)) {
+          reason = '答题卡上同一题号有多条作答，本题已标为冲突，请在复核界面选择正确的一条'
+        } else if (originMainNumbers.has(mainQuestionNumber(answer.questionNumber))) {
+          reason = '答题卡上同一题号的多条作答已被其他题目对应，这条没有归属'
+        } else {
+          reason = '原卷里没有这个题号（原卷可能没拍全）'
+        }
       }
       unmatchedAnswers.push({
         questionNumber: answer.questionNumber || null,
@@ -2035,10 +2321,17 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
       })
     }
 
-    // 解答题评分缺失时重试一次（与单批识别同一策略）
-    const failedGrading = questions.filter(q => q.gradingFailed).length
-    if (failedGrading > 0 && !signal.aborted) {
-      console.warn(`[/ai/wrong-answer-paired] ${failedGrading} 道解答题未给出评分，重试一次…`)
+    // ── 结构补全重试（契约 §2.2）──────────────────────────────────
+    // 重试判据从「评分缺失」改成「解答题缺少参考要点」：配对模式不评分，
+    // 重试的唯一目的是**把参考答案的要点补齐**，供人工核对时对照。
+    // 重试允许重跑原卷轮补 referencePoints，但**禁止**写回任何判分字段
+    // （isCorrect/score/scoreRate/verdict/scorePoints/gradingFailed）——
+    // 旧实现正是在这里 Object.assign({isCorrect, score, ...}) 把「待人工核对」
+    // 变成了「已判定」，凭空造出对错结论。
+    const referencePending = questions.filter(q => q.questionType === 'essay'
+      && normalizeReferencePoints(q.referencePoints).length === 0).length
+    if (referencePending > 0 && !signal.aborted) {
+      console.warn(`[/ai/wrong-answer-paired] batchId=${batchId} ${referencePending} 道解答题缺少参考要点，重试一次原卷轮…`)
       try {
         const retryContent = await callDeepSeek(originMessages, {
           ...normalizeRequestOptions('wrong-answer-paired'),
@@ -2046,65 +2339,99 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
         })
         const retryParsed = extractJSON(retryContent)
         if (retryParsed && Array.isArray(retryParsed.questions)) {
-          const retryFailed = retryParsed.questions.filter((q) => {
-            const { gradingFailed: failed } = normalizeGrading({ ...q, questionType: q.questionType || 'essay' })
-            return failed
-          }).length
-          if (retryFailed < failedGrading) {
-            console.log(`[/ai/wrong-answer-paired] 评分重试成功：缺失由 ${failedGrading} 降至 ${retryFailed}`)
-            const retryByNumber = new Map()
-            for (const q of retryParsed.questions) {
-              const key = q.questionNumber == null ? '' : String(q.questionNumber).trim()
-              if (key) retryByNumber.set(key, q)
+          const retryByNumber = new Map()
+          for (const q of retryParsed.questions) {
+            // 必须与查找侧用同一个规范化器：查找键是 parseQuestionNumber(...).normalized
+            // （会把「十二」读成「12」并保留小题路径）。若这里用 normalizeQuestionNumber，
+            // 「十二」这种写法两边永远对不上，补全重试会静默失效。
+            const key = parseQuestionNumber(q && q.questionNumber).normalized
+            if (key) retryByNumber.set(key, q)
+          }
+          let recovered = 0
+          for (const question of questions) {
+            if (question.questionType !== 'essay' || question.referencePoints.length > 0) continue
+            const key = question.questionNumberNormalized
+            const retry = key ? retryByNumber.get(key) : null
+            if (!retry) continue
+            // 重试补进来的权重同样要合法：非法就跳过这一题（保留首轮结果），不静默等分
+            if (collectInvalidReferenceWeights([retry]).length > 0) {
+              console.warn(`[/ai/wrong-answer-paired] batchId=${batchId} 重试要点权重非法，跳过题号 ${question.questionNumber || question.index}`)
+              continue
             }
-            for (const question of questions) {
-              if (!question.gradingFailed || !question.questionNumber) continue
-              const retry = retryByNumber.get(question.questionNumber)
-              if (!retry) continue
-              const normalized = normalizeGrading({ ...retry, questionType: question.questionType })
-              if (!normalized.gradingFailed) {
-                Object.assign(question, {
-                  isCorrect: normalized.isCorrect,
-                  score: normalized.score,
-                  maxScore: normalized.maxScore,
-                  scoreRate: normalized.scoreRate,
-                  verdict: normalized.verdict,
-                  scorePoints: normalized.scorePoints,
-                  gradingFailed: normalized.gradingFailed,
-                })
-              }
+            const points = normalizeReferencePoints(retry.scorePoints)
+            if (points.length === 0) continue
+            // 只补参考要点与参考答案来源，判分字段一律不动
+            question.referencePoints = points
+            if (!question.correctAnswer && typeof retry.correctAnswer === 'string') {
+              question.correctAnswer = retry.correctAnswer
             }
+            if (retry.answerSource != null) {
+              question.answerSource = normalizeAnswerSource(retry.answerSource)
+            }
+            recovered += 1
+          }
+          logScan(batchId, 'reference_retry_done', { promptVersion: SCAN_PROMPT_VERSION, recovered, pending: referencePending - recovered })
+          if (recovered > 0) {
+            console.log(`[/ai/wrong-answer-paired] 参考要点补全成功：${recovered} / ${referencePending} 道`)
           } else {
-            console.warn('[/ai/wrong-answer-paired] 评分重试未改善，保留首次结果')
+            console.warn('[/ai/wrong-answer-paired] 参考要点重试未改善，保留首次结果')
           }
         }
       } catch (retryErr) {
-        console.warn('[/ai/wrong-answer-paired] 评分重试失败，保留首次结果：', safeErrorSummary(retryErr))
+        console.warn('[/ai/wrong-answer-paired] 参考要点重试失败，保留首次结果：', safeErrorSummary(retryErr))
       }
     }
 
-    // 判分说明：v1 只保证「题目 ↔ 作答」的对应关系，把学生的答案与判分绑定
-    // （选择填空字符匹配、解答题采点给分）留到后续增量；在那之前所有题目一律
-    // isCorrect = null（待核对），绝不把还没评分的题记成 0 分或「已做对」。
+    // 判分说明：配对模式只保证「题目 ↔ 作答」的对应关系，判分留给人工核对。
+    // 因此所有题目的 isCorrect/score/scoreRate/verdict 恒为 null、scorePoints 恒为空，
+    // 且**重试之后依然如此**——绝不把还没评分的题记成 0 分或「已做对」。
 
     const matchedCount = questions.filter(q => q.matchStatus === 'matched').length
     const missingAnswerCount = questions.filter(q => q.matchStatus === 'missing_answer').length
     const unmatchedNumberCount = questions.filter(q => q.matchStatus === 'unmatched_number').length
+    const candidateCount = questions.filter(q => q.matchStatus === 'candidate').length
+    const conflictCount = questions.filter(q => q.matchStatus === 'conflict').length
+    // v1 字段：配对模式下恒为 0（本模式不评分）；保留字段名以免旧前端读不到
     const gradingFailedCount = questions.filter(q => q.gradingFailed).length
+    const recognitionStatus = questions.length === 0 || originDropped === originParsed.questions.length
+      ? 'failed'
+      : (originDropped > 0 || originTruncated > 0 || sheetFailed ? 'partial' : 'completed')
 
-    console.log(
-      `[/ai/wrong-answer-paired] 完成：题目 ${questions.length} 道，对应上 ${matchedCount}，` +
-      `缺答 ${missingAnswerCount}，题号未识别 ${unmatchedNumberCount}，` +
-      `未对应作答 ${unmatchedAnswers.length}${sheetFailed ? '（答题卡轮失败）' : ''}`
-    )
+    // 契约 §2.7：结构化日志（耗时/阶段/题数/prompt 版本），不记图片与题干内容
+    logScan(batchId, 'scan_done', {
+      promptVersion: SCAN_PROMPT_VERSION,
+      elapsedMs: Date.now() - startedAt,
+      originImages: originImages.length,
+      sheetImages: sheetImages.length,
+      questions: questions.length,
+      matched: matchedCount,
+      candidate: candidateCount,
+      conflict: conflictCount,
+      missingAnswer: missingAnswerCount,
+      unmatchedNumber: unmatchedNumberCount,
+      unmatchedAnswer: unmatchedAnswers.length,
+      sheetFailed,
+      recognitionStatus,
+    })
 
     res.json({
       success: true,
       data: {
+        schemaVersion: 2,
+        promptVersion: SCAN_PROMPT_VERSION,
         batchId,
         mode: 'answer_sheet',
+        recognitionStatus,
+        // 与上面的 recognitionStatus 同源：截断/丢弃计数就是决定 partial 的那两个变量，
+        // 前端不靠猜也能说清「少识别了几题、为什么少」（与单卷接口字段对齐）。
+        recognitionWarnings: {
+          truncated: originTruncated,
+          dropped: originDropped,
+        },
         totalQuestions: questions.length,
         matchedCount,
+        candidateCount,
+        conflictCount,
         missingAnswerCount,
         unmatchedNumberCount,
         unmatchedAnswerCount: unmatchedAnswers.length,
@@ -2117,11 +2444,13 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
       },
     })
   } catch (err) {
+    logScan(batchIdForLog, 'scan_failed', { elapsedMs: Date.now() - startedAt, code: err.code || 'INTERNAL' })
     console.error('[/ai/wrong-answer-paired] 请求失败:', safeErrorSummary(err))
     if (sendBusyIfNeeded(res, err)) return
     if (err.message?.includes('timeout') || err.message?.includes('超时')) {
       return res.status(504).json({
         error: 'AI 识别超时。请减少图片数量后重试（原卷与答题卡合计建议不超过 5 张）',
+        code: 'AI_TIMEOUT',
       })
     }
     res.status(500).json({ error: clientSafeMessage(err, '答题卡识别失败，请稍后重试') })
@@ -2135,12 +2464,13 @@ router.post('/ai/verify-answer', async (req, res) => {
     subject: { type: 'string', label: '科目' },
     questionType: { type: 'string', label: '题型', default: 'choice' },
     questionText: { type: 'string', label: '题目内容', required: true, missingMessage: '缺少题目内容' },
+    passageText: { type: 'string', label: '材料原文' },
     options: { type: 'array', label: '选项', default: [] },
     studentAnswer: { type: 'string', label: '学生作答' },
     correctAnswer: { type: 'string', label: '正确答案', required: true, missingMessage: '缺少正确答案' },
   })
   if (!check.ok) return sendFieldError(res, check)
-  const { subject, questionType, questionText, options, studentAnswer, correctAnswer } = check.values
+  const { subject, questionType, questionText, passageText, options, studentAnswer, correctAnswer } = check.values
   const signal = requestSignal(req, res)
 
   const typeLabel = { choice: '选择题', fill: '填空题', essay: '解答题' }[questionType] || '题目'
@@ -2190,7 +2520,7 @@ router.post('/ai/verify-answer', async (req, res) => {
       role: 'user',
       content: `科目：${(subject || '未指定').trim()}
 题型：${typeLabel}
-题目：${String(questionText).trim()}${optionsText}
+${passageText && String(passageText).trim() ? `阅读材料（作答依据，不是题目的一部分）：\n${String(passageText).trim()}\n` : ''}题目：${String(questionText).trim()}${optionsText}
 学生的作答：${studentAnswer && String(studentAnswer).trim() ? String(studentAnswer).trim() : '（未填写）'}
 学生填写的正确答案：${String(correctAnswer).trim()}
 
@@ -2241,6 +2571,7 @@ router.post('/ai/regrade', async (req, res) => {
   const check = readFields(req.body, {
     subject: { type: 'string', label: '科目' },
     questionText: { type: 'string', label: '题目内容', required: true, missingMessage: '缺少题目内容' },
+    passageText: { type: 'string', label: '材料原文' },
     studentAnswer: { type: 'string', label: '学生作答' },
     correctAnswer: { type: 'string', label: '参考答案' },
     scorePoints: {
@@ -2260,7 +2591,7 @@ router.post('/ai/regrade', async (req, res) => {
     maxScore: { type: 'number', label: '满分', min: 0, max: 1000 },
   })
   if (!check.ok) return sendFieldError(res, check)
-  const { subject, questionText, studentAnswer, correctAnswer, scorePoints, maxScore } = check.values
+  const { subject, questionText, passageText, studentAnswer, correctAnswer, scorePoints, maxScore } = check.values
   const signal = requestSignal(req, res)
 
   const pointList = scorePoints
@@ -2283,7 +2614,7 @@ router.post('/ai/regrade', async (req, res) => {
 {"scorePoints": [{"point": "原样返回的得分点文本", "hit": "hit", "confident": true, "evidence": "学生原句或空字符串"}]}`
 
   const userContent = `科目：${(subject || '未指定').trim()}
-题目：${String(questionText).trim()}
+${passageText && String(passageText).trim() ? `阅读材料（作答与判分的依据）：\n${String(passageText).trim()}\n` : ''}题目：${String(questionText).trim()}
 学生的作答：${studentAnswer && String(studentAnswer).trim() ? String(studentAnswer).trim() : '（未填写）'}
 参考答案：${correctAnswer && String(correctAnswer).trim() ? String(correctAnswer).trim() : '（未提供）'}
 
@@ -2573,6 +2904,8 @@ async function probeServedModel(signal = null) {
           Authorization: `Bearer ${slot.key}`,
         },
         timeout: 20000,
+        // P1-4：探测同样不跟随重定向，防止 Authorization 头被带到别的主机
+        maxRedirects: 0,
         ...(signal ? { signal } : {}),
       }
     ), signal)

@@ -9,7 +9,45 @@ import { db } from '../../db/db.js'
 import { fsrsSchedule, getFSRSStatus } from '../../utils/fsrs.js'
 import { generateId } from '../../utils/id.js'
 import { toLocalDateKey } from '../../utils/date.js'
-import { deriveWrongAnswerStatus, transitionWrongAnswerStatus, TRANSITION_EVENTS, MASTERY_CONSECUTIVE_THRESHOLD, isWrongAnswerDue } from '../../domain/wrongAnswerStatus.js'
+import {
+  deriveWrongAnswerStatus,
+  transitionWrongAnswerStatus,
+  TRANSITION_EVENTS,
+  MASTERY_CONSECUTIVE_THRESHOLD,
+  isWrongAnswerDue,
+  // CONTRACT-v2 §1 / §4：内容确认状态、统计资格与复习资格
+  WRONG_ANSWER_STATUS,
+  CONFIRMATION_STATUS,
+  isUnconfirmedDraft,
+  countsAsError,
+} from '../../domain/wrongAnswerStatus.js'
+
+/**
+ * 标签调色板镜像（与 store/slices/learningSlice.js 的 TAG_COLORS 保持一致）。
+ * 不跨 slice 导入以避免循环依赖；仅用于 saveScanBatch 事务内新建标签时着色。
+ */
+const TAG_COLOR_PALETTE = ['#6366f1', '#8b5cf6', '#ec4899', '#f43f5e', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6']
+
+/**
+ * intent → 记录字段映射表（CONTRACT-v2 §4，冻结）。
+ * isCorrect 三态：'must-false' 强制 false 且入口校验拦 null；'must-true' 强制 true；'as-is' 原样承接（含 null）。
+ */
+const SCAN_INTENT_RULES = {
+  draft: { confirmationStatus: CONFIRMATION_STATUS.UNREVIEWED, captureIntent: 'draft', reviewed: false, isCorrect: 'as-is' },
+  wrong_answer: { confirmationStatus: CONFIRMATION_STATUS.CONFIRMED, captureIntent: 'wrong_answer', reviewed: true, isCorrect: 'must-false' },
+  practice: { confirmationStatus: CONFIRMATION_STATUS.CONFIRMED, captureIntent: 'practice', reviewed: true, isCorrect: 'must-true' },
+}
+
+/** 三态判定归一化：只有显式 true/false 才是判定，其余一律 null（「待核对」永不被写成「答错」） */
+function normalizeThreeState(value) {
+  if (value === true) return true
+  if (value === false) return false
+  return null
+}
+
+function nonEmptyText(value) {
+  return typeof value === 'string' && value.trim().length > 0
+}
 
 /**
  * 获取当前连续正确序列（只读，纯函数）。
@@ -202,6 +240,8 @@ export const createWrongAnswerSlice = (set, get) => ({
       subject: data.subject || '',
       questionType: data.questionType || 'choice',
       questionText: data.questionText || '',
+      // 阅读材料（语文/英语阅读题原文）：与题干分开存，复习时必须先看到材料才能作答
+      passageText: data.passageText || '',
       options: data.options || [],
       studentAnswer: data.studentAnswer || '',
       correctAnswer: data.correctAnswer || '',
@@ -261,6 +301,198 @@ export const createWrongAnswerSlice = (set, get) => ({
       : null
     if (dup) return dup
     return get().addWrongAnswer({ ...data, reviewed: false, status: 'draft' })
+  },
+
+  /**
+   * 原子保存一个扫描批次（CONTRACT-v2 §3 / 场景 A03 / A05）。
+   *
+   * - 稳定 ID：调用方传入 item.id（形如 `${batchId}-wa-${index}`）；同 ID 已存在则覆盖更新，不新增，重复点击最多一条。
+   * - 原子：一次 db.transaction('rw', db.wrongAnswers, db.tags) 写入全部记录与新增标签；
+   *   事务抛错 → 不改内存、不注册标签，返回 { ok:false, code:'DB_WRITE_FAILED' }。
+   * - 事务成功后才 set({ wrongAnswers }) 并 ensureTagsExist。
+   *
+   * @param {Object} params
+   * @param {Array}  params.items   待保存记录（已带稳定 id 与三态 isCorrect）
+   * @param {string} params.intent  'draft' | 'wrong_answer' | 'practice'
+   * @param {string} params.batchId 批次 ID
+   * @returns {Promise<{ ok: boolean, savedIds: string[], error?: string, code?: string }>}
+   */
+  saveScanBatch: async ({ items, intent, batchId } = {}) => {
+    const rule = SCAN_INTENT_RULES[intent]
+    if (!rule) {
+      return { ok: false, savedIds: [], code: 'INVALID_ITEMS', error: '保存失败：intent 仅支持 draft / wrong_answer / practice' }
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      return { ok: false, savedIds: [], code: 'INVALID_ITEMS', error: '保存失败：没有可保存的题目' }
+    }
+
+    // ── 入口校验：稳定 ID 必填；wrong_answer / practice 的判定必须明确 ──
+    const ids = items.map(item => (item && typeof item.id === 'string' ? item.id.trim() : ''))
+    const missingIdIdx = ids.findIndex(id => !id)
+    if (missingIdIdx !== -1) {
+      return { ok: false, savedIds: [], code: 'INVALID_ITEMS', error: `保存失败：第 ${missingIdIdx + 1} 题缺少稳定 ID` }
+    }
+    if (rule.isCorrect === 'must-false') {
+      const idx = items.findIndex(item => item.isCorrect !== false)
+      if (idx !== -1) {
+        return { ok: false, savedIds: [], code: 'INVALID_ITEMS', error: `保存失败：第 ${idx + 1} 题尚未判定为答错，请先核对或改为「保存待核对」` }
+      }
+    }
+    if (rule.isCorrect === 'must-true') {
+      const idx = items.findIndex(item => item.isCorrect !== true)
+      if (idx !== -1) {
+        return { ok: false, savedIds: [], code: 'INVALID_ITEMS', error: `保存失败：第 ${idx + 1} 题尚未判定为答对，无法保存为练习记录` }
+      }
+    }
+
+    const now = new Date().toISOString()
+    const existingById = new Map((get().wrongAnswers || []).map(wa => [wa.id, wa]))
+
+    // ── §4 intent → 记录字段映射 ──
+    const records = items.map((item, index) => {
+      const previous = existingById.get(ids[index]) || {}
+      // isCorrect：draft 原样承接三态（含 null）；wrong_answer 强制 false；practice 强制 true
+      const isCorrect = rule.isCorrect === 'must-false' ? false
+        : rule.isCorrect === 'must-true' ? true
+        : normalizeThreeState(item.isCorrect)
+      const correctAnswer = typeof item.correctAnswer === 'string' ? item.correctAnswer : ''
+      // status：draft → draft；wrong_answer → 有正确答案为 corrected，否则 confirmed；practice → confirmed
+      const status = rule.captureIntent === 'draft'
+        ? WRONG_ANSWER_STATUS.DRAFT
+        : (rule.captureIntent === 'wrong_answer' && nonEmptyText(correctAnswer)
+          ? WRONG_ANSWER_STATUS.CORRECTED
+          : WRONG_ANSWER_STATUS.CONFIRMED)
+      // confidence 表示「原卷题干置信度」；学生作答置信度与备注为独立字段，缺失即 null，绝不回落到原卷值（SC-06）
+      const originConfidence = typeof item.originConfidence === 'number'
+        ? item.originConfidence
+        : (typeof item.confidence === 'number' ? item.confidence : null)
+      // A10：判分已作废的题不许再从旧记录里把作废的分数「捞」回来——
+      // 否则「改了作答」→ 重存 → 旧分数复活，等于拿改过的题冒充原来的评分
+      const gradingInvalidated = item.gradingStatus === 'invalidated'
+
+      return {
+        // 重存同一稳定 ID 时保留既有 FSRS / 掌握状态 / 首次创建时间
+        ...previous,
+        id: ids[index],
+        subject: item.subject || '',
+        questionType: item.questionType || 'choice',
+        questionText: item.questionText || '',
+        // 阅读材料：与题干分开落库；重存同一 ID 时若本次没识别到材料，保留旧材料
+        passageText: typeof item.passageText === 'string'
+          ? item.passageText.trim()
+          : (previous.passageText || ''),
+        options: Array.isArray(item.options) ? item.options : [],
+        studentAnswer: item.studentAnswer || '',
+        correctAnswer,
+        isCorrect,
+        // 客观评分（解答题）
+        score: typeof item.score === 'number' ? item.score : (gradingInvalidated ? null : (previous.score ?? null)),
+        maxScore: typeof item.maxScore === 'number' ? item.maxScore : (previous.maxScore ?? null),
+        verdict: gradingInvalidated ? null : (item.verdict ?? previous.verdict ?? null),
+        scorePoints: Array.isArray(item.scorePoints) ? item.scorePoints : (gradingInvalidated ? [] : (previous.scorePoints || [])),
+        referencePoints: Array.isArray(item.referencePoints) ? item.referencePoints : (previous.referencePoints || []),
+        explanation: item.explanation || previous.explanation || '',
+        status,
+        tags: Array.isArray(item.tags) ? item.tags : (previous.tags || []),
+        knowledgePointIds: Array.isArray(item.knowledgePointIds) ? item.knowledgePointIds : (previous.knowledgePointIds || []),
+        sourceName: item.sourceName || previous.sourceName || '',
+        sourceDate: item.sourceDate || previous.sourceDate || null,
+        pageNumber: item.pageNumber ?? previous.pageNumber ?? null,
+        answerPageNumber: item.answerPageNumber ?? previous.answerPageNumber ?? null,
+        questionNumber: item.questionNumber ?? previous.questionNumber ?? null,
+        correctionText: item.correctionText || '',
+        correctionSteps: Array.isArray(item.correctionSteps) ? item.correctionSteps : [],
+        attempts: Array.isArray(item.attempts) ? item.attempts : (previous.attempts || []),
+        recurrenceCount: item.recurrenceCount ?? previous.recurrenceCount ?? 0,
+        lastAttemptAt: previous.lastAttemptAt ?? null,
+        variantPracticeIds: Array.isArray(item.variantPracticeIds) ? item.variantPracticeIds : (previous.variantPracticeIds || []),
+        confidence: originConfidence,
+        sourceImageId: item.sourceImageId || previous.sourceImageId || null,
+        sourceBatchId: item.sourceBatchId || batchId || '',
+        sourceType: item.sourceType || previous.sourceType || 'scan',
+        sourcePaperId: item.sourcePaperId || previous.sourcePaperId || null,
+        flashcardId: previous.flashcardId ?? null,
+        captureSessionId: item.captureSessionId || previous.captureSessionId || null,
+        errorType: item.errorType || previous.errorType || null,
+        reviewed: rule.reviewed,
+        createdAt: previous.createdAt || now,
+        updatedAt: now,
+        // ── CONTRACT-v2 §1 / §2.1 新增字段：原样承接 ──
+        recognitionStatus: item.recognitionStatus || 'completed',
+        matchStatus: item.matchStatus ?? null,
+        matchMethod: item.matchMethod || 'none',
+        matchNote: item.matchNote || '',
+        matchCandidates: Array.isArray(item.matchCandidates) ? item.matchCandidates : [],
+        confirmationStatus: rule.confirmationStatus,
+        captureIntent: rule.captureIntent,
+        gradingStatus: item.gradingStatus || 'not_requested',
+        gradingFailed: item.gradingFailed === true,
+        scoreRate: typeof item.scoreRate === 'number' ? item.scoreRate : null,
+        answerSource: item.answerSource || 'ai_derived',
+        originConfidence,
+        studentConfidence: typeof item.studentConfidence === 'number' ? item.studentConfidence : null,
+        studentNote: typeof item.studentNote === 'string' ? item.studentNote : '',
+        questionId: item.questionId ?? null,
+        questionNumberRaw: item.questionNumberRaw ?? null,
+        questionNumberNormalized: item.questionNumberNormalized ?? null,
+        mainNumber: item.mainNumber ?? null,
+        subQuestionPath: item.subQuestionPath ?? null,
+      }
+    })
+
+    const tagNames = [...new Set(
+      records.flatMap(r => (r.tags || []).map(tag => String(tag).trim())).filter(Boolean)
+    )]
+
+    // ── 单事务原子写入：记录 + 新增标签 ──
+    let insertedTags = []
+    try {
+      await db.transaction('rw', db.wrongAnswers, db.tags, async () => {
+        await db.wrongAnswers.bulkPut(records)
+        if (tagNames.length > 0) {
+          const knownNames = new Set((await db.tags.toArray()).map(tag => tag.name))
+          const missing = tagNames.filter(name => !knownNames.has(name))
+          if (missing.length > 0) {
+            insertedTags = missing.map((name, i) => ({
+              id: generateId(),
+              name,
+              color: TAG_COLOR_PALETTE[(knownNames.size + i) % TAG_COLOR_PALETTE.length],
+              counts: { notes: 0, flashcards: 0, nodes: 0, feynman: 0, reflections: 0 },
+              createdAt: now,
+            }))
+            await db.tags.bulkPut(insertedTags)
+          }
+        }
+      })
+    } catch (err) {
+      insertedTags = []
+      console.error('[DB] saveScanBatch 事务失败，整批不落地:', err)
+      return { ok: false, savedIds: [], code: 'DB_WRITE_FAILED', error: '错题保存失败，本次未写入任何数据，请重试' }
+    }
+
+    // ── 事务成功后才更新内存 ──
+    const savedIds = [...new Set(ids)]
+    const recordById = new Map(records.map(record => [record.id, record]))
+    const memory = get().wrongAnswers || []
+    const memoryIds = new Set(memory.map(wa => wa.id))
+    const merged = memory.map(wa => recordById.get(wa.id) || wa)
+    for (const record of records) {
+      if (!memoryIds.has(record.id)) merged.push(record)
+    }
+    set({ wrongAnswers: merged })
+
+    if (insertedTags.length > 0) {
+      // 事务内新建的标签同步进标签池，避免 ensureTagsExist 再插一条同名标签
+      const globalTags = [...(get().globalTags || []), ...insertedTags]
+      set({ globalTags })
+      if (STORAGE_KEYS.GLOBAL_TAGS) saveDataSync(STORAGE_KEYS.GLOBAL_TAGS, globalTags)
+    }
+    if (typeof get().ensureTagsExist === 'function' && tagNames.length > 0) {
+      get().ensureTagsExist(tagNames)
+    }
+    get().invalidateDashboardSummary?.()
+
+    return { ok: true, savedIds }
   },
 
   /** 确认错题：draft → confirmed/corrected */
@@ -728,9 +960,11 @@ export const createWrongAnswerSlice = (set, get) => ({
     return result
   },
 
-  /** 统计数据 */
+  /** 统计数据（错误统计口径：只统计已确认的错题，未判定/草稿不计入） */
   getWrongAnswerStats: () => {
     const all = get().wrongAnswers
+    // CONTRACT-v2 §4 / A02：未确认草稿与待核对题不计入错误统计
+    const errors = all.filter(countsAsError)
     const now = new Date()
     const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString()
     const today = toLocalDateKey(now)
@@ -744,7 +978,7 @@ export const createWrongAnswerSlice = (set, get) => ({
     // 今日新增
     let todayCount = 0
 
-    all.forEach(item => {
+    errors.forEach(item => {
       // 科目
       const subj = item.subject || '未分类'
       bySubject[subj] = (bySubject[subj] || 0) + 1
@@ -771,10 +1005,14 @@ export const createWrongAnswerSlice = (set, get) => ({
       .map(([name, count]) => ({ name, count }))
 
     // 近一周新增
-    const recentWeek = all.filter(item => item.createdAt >= oneWeekAgo).length
+    const recentWeek = errors.filter(item => item.createdAt >= oneWeekAgo).length
 
     return {
-      total: all.length,
+      // total 为既有字段名（口径 = 计入错误的错题数）；全部记录数见 allCount
+      total: errors.length,
+      allCount: all.length,
+      /** 参与本次统计的样本量（= 计入错误的错题数）；为 0 时上层不得把比率读成 0 */
+      sampleSize: errors.length,
       bySubject,
       byType,
       recentWeek,
@@ -792,11 +1030,12 @@ export const createWrongAnswerSlice = (set, get) => ({
     get().updateWrongAnswer(wrongAnswerId, { errorType })
   },
 
-  /** 获取归因统计 */
+  /** 获取归因统计（错误统计口径：只统计已确认的错题） */
   getErrorTypeStats: () => {
     const all = get().wrongAnswers
+    const errors = all.filter(countsAsError)
     const stats = { concept: 0, calculation: 0, reading: 0, forgetting: 0, unclassified: 0 }
-    all.forEach(item => {
+    errors.forEach(item => {
       if (item.errorType && stats[item.errorType] !== undefined) {
         stats[item.errorType]++
       } else {
@@ -805,12 +1044,15 @@ export const createWrongAnswerSlice = (set, get) => ({
     })
     // 针对性建议
     const suggestions = []
-    const total = all.length || 1
-    if (stats.concept / total > 0.4) suggestions.push('概念误解占比高，建议用费曼学习法深度理解核心概念')
-    if (stats.calculation / total > 0.3) suggestions.push('计算失误较多，建议加强练习量和检查习惯')
-    if (stats.reading / total > 0.2) suggestions.push('审题不清占一定比例，建议做题前先划关键词')
-    if (stats.forgetting / total > 0.3) suggestions.push('遗忘率偏高，建议缩短复习间隔，配合闪卡巩固')
-    return { ...stats, total, suggestions }
+    // total 为真实样本量（不再用 `|| 1` 伪造分母）：样本为 0 时不出任何比例结论
+    const total = errors.length
+    if (total > 0) {
+      if (stats.concept / total > 0.4) suggestions.push('概念误解占比高，建议用费曼学习法深度理解核心概念')
+      if (stats.calculation / total > 0.3) suggestions.push('计算失误较多，建议加强练习量和检查习惯')
+      if (stats.reading / total > 0.2) suggestions.push('审题不清占一定比例，建议做题前先划关键词')
+      if (stats.forgetting / total > 0.3) suggestions.push('遗忘率偏高，建议缩短复习间隔，配合闪卡巩固')
+    }
+    return { ...stats, total, allCount: all.length, sampleSize: total, suggestions }
   },
 
   /** 从 IndexedDB 加载（分页，首次最多 50 条） */
@@ -980,6 +1222,8 @@ export const createWrongAnswerSlice = (set, get) => ({
   getDueWrongAnswerReviews: () => {
     const now = new Date()
     return get().wrongAnswers.filter(w => {
+      // CONTRACT-v2 §4：未确认草稿不进复习队列
+      if (isUnconfirmedDraft(w)) return false
       // 已毕业的不再复习
       if (w.graduated) return false
       // 有 nextReviewDate 且未过期
@@ -1001,23 +1245,25 @@ export const createWrongAnswerSlice = (set, get) => ({
     })
   },
 
-  /** 获取错题复习统计 */
+  /** 获取错题复习统计（错误统计口径：只统计已确认的错题，未判定/草稿不计入） */
   getWrongAnswerReviewStats: () => {
     const all = get().wrongAnswers
+    // CONTRACT-v2 §4 / A02：未确认草稿不计入错误统计
+    const errors = all.filter(countsAsError)
     const now = new Date()
     const due = get().getDueWrongAnswerReviews()
     const reviewLog = get().wrongAnswerReviewLog || []
     const today = toLocalDateKey(now)
 
     // 已毕业的
-    const graduated = all.filter(w => w.graduated)
+    const graduated = errors.filter(w => w.graduated)
     // 近 7 天复习过的
     const weekAgo = new Date(now.getTime() - 7 * 86400000).toISOString()
     const reviewedThisWeek = reviewLog.filter(r => r.reviewedAt >= weekAgo).length
 
     // 各错误类型分布
     const typeStats = { concept: 0, calculation: 0, reading: 0, forgetting: 0, unclassified: 0 }
-    all.forEach(w => {
+    errors.forEach(w => {
       if (w.errorType && typeStats[w.errorType] !== undefined) typeStats[w.errorType]++
       else typeStats.unclassified++
     })
@@ -1029,21 +1275,30 @@ export const createWrongAnswerSlice = (set, get) => ({
       dueBySubject[subj] = (dueBySubject[subj] || 0) + 1
     })
 
+    // 样本量：graduateRate 的分母；为 0 时比率返回 null（上层不得把「无样本」读成 0%）
+    const sampleSize = errors.length
+    // 可提取度均值只在有到期题时有意义，样本量为 0 时返回 null
+    const retrievabilitySampleSize = due.length
+
     return {
-      total: all.length,
+      // total 为既有字段名（口径 = 计入错误的错题数）；全部记录数见 allCount
+      total: sampleSize,
+      allCount: all.length,
+      sampleSize,
       due: due.length,
       graduated: graduated.length,
-      graduationRate: all.length > 0 ? Math.round((graduated.length / all.length) * 100) : 0,
+      graduationRate: sampleSize > 0 ? Math.round((graduated.length / sampleSize) * 100) : null,
       reviewedThisWeek,
       todayReviews: reviewLog.filter(r => r.reviewedAt && toLocalDateKey(new Date(r.reviewedAt)) === today).length,
       dueBySubject,
       typeStats,
-      averageRetrievability: due.length > 0
+      retrievabilitySampleSize,
+      averageRetrievability: retrievabilitySampleSize > 0
         ? Math.round(due.reduce((sum, w) => {
             const s = getFSRSStatus(w)
             return sum + s.retrievability
-          }, 0) / due.length * 100) / 100
-        : 0,
+          }, 0) / retrievabilitySampleSize * 100) / 100
+        : null,
     }
   },
 
@@ -1065,13 +1320,16 @@ export const createWrongAnswerSlice = (set, get) => ({
       d.setDate(d.getDate() - i)
       const dateStr = toLocalDateKey(d)
       const dayReviews = reviewLog.filter(r => r.reviewedAt && toLocalDateKey(new Date(r.reviewedAt)) === dateStr)
+      const correct = dayReviews.filter(r => r.isCorrect).length
       result.push({
         date: dateStr,
         total: dayReviews.length,
-        correct: dayReviews.filter(r => r.isCorrect).length,
+        correct,
+        /** 当天样本量；为 0 时 accuracy 为 null（不得把「无样本」读成 0% 正确率） */
+        sampleSize: dayReviews.length,
         accuracy: dayReviews.length > 0
-          ? Math.round((dayReviews.filter(r => r.isCorrect).length / dayReviews.length) * 100)
-          : 0,
+          ? Math.round((correct / dayReviews.length) * 100)
+          : null,
       })
     }
     return result
