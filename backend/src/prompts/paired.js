@@ -3,7 +3,7 @@
  *
  * 从 routes/ai.js 抽出：提示词是纯文本资产，改动频率与路由逻辑不同步，
  * 放在这里便于按 promptVersion 单独回归，也避免路由文件继续膨胀。
- * 任何提示词改动都必须同步抬 routes/ai.js 里的 SCAN_PROMPT_VERSION。
+ * 任何提示词改动都必须同步抬 prompts/scan.js 里的 SCAN_PROMPT_VERSION。
  */
 
 const PAIRED_FIELD_SPEC = `
