@@ -32,11 +32,20 @@ const EXPECTED = [
 ]
 
 function registeredRoutes() {
-  const stack = Array.isArray(router.stack) ? router.stack : []
-  return stack
-    .filter((layer) => layer.route)
-    .map((layer) => `${Object.keys(layer.route.methods)[0].toUpperCase()} ${layer.route.path}`)
-    .sort()
+  const out = []
+  // 子路由通过 router.use(subRouter) 挂载：这类 layer 没有 .route，需要递归进去。
+  // 子路由内部注册的是绝对路径（/ai/xxx），所以无需拼接前缀。
+  const walk = (stack) => {
+    for (const layer of stack || []) {
+      if (layer.route) {
+        out.push(`${Object.keys(layer.route.methods)[0].toUpperCase()} ${layer.route.path}`)
+      } else if (layer.handle && Array.isArray(layer.handle.stack)) {
+        walk(layer.handle.stack)
+      }
+    }
+  }
+  walk(router.stack)
+  return out.sort()
 }
 
 test('门面导出的 Router 挂全了 15 条 AI 路由', () => {
