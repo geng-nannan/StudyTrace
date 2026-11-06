@@ -181,9 +181,14 @@ test('an uploaded exam image can be reviewed and saved to the wrong-answer bank'
       body: JSON.stringify({
         success: true,
         data: {
+          schemaVersion: 2,
           batchId: 'e2e-scan-batch',
+          promptVersion: 'scan-v2',
+          mode: 'single',
           totalQuestions: 1,
           questions: [{
+            index: 0,
+            questionId: 'e2e-scan-batch-q-0',
             questionType: 'choice',
             questionText,
             options: ['A. 错误答案', 'B. 正确答案'],
@@ -219,9 +224,20 @@ test('an uploaded exam image can be reviewed and saved to the wrong-answer bank'
   expect(postedPayload.images[0]).toMatch(/^data:image\//)
 
   await expect(page.getByText(questionText, { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '仅加入错误题目' }).click()
+  // AI 判「答错」只是模型判断，必须由用户显式勾选并点「加入已确认错题」才入库（SC-01 / A02）。
+  // 未勾选时按钮就是禁用的——这正是「默认勾选 + 全部加入」缺陷的修复点。
+  await expect(page.getByRole('button', { name: '加入已确认错题' })).toBeDisabled()
+  await page.getByRole('button', { name: /全选当前可见/ }).click()
+  await page.getByRole('button', { name: '加入已确认错题' }).click()
 
   await expect.poll(() => hasWrongAnswerInIndexedDb(page, questionText)).toBe(true)
+
+  const saved = await getWrongAnswerFromIndexedDb(page, questionText)
+  expect(saved.confirmationStatus).toBe('confirmed')
+  expect(saved.captureIntent).toBe('wrong_answer')
+  expect(saved.reviewed).toBe(true)
+  expect(saved.isCorrect).toBe(false)
+
   await page.reload()
   await expect(page.getByText(questionText, { exact: true })).toBeVisible()
 })
@@ -303,11 +319,14 @@ test('answer-sheet + paper mode keeps the two photo sets apart and stores the qu
   await expect(page.getByText(/题目来自原卷、作答来自答题卡/).first()).toBeVisible()
   await expect(page.getByText(questionText, { exact: true })).toBeVisible()
   await expect(page.getByText('第12题 · 原卷第3页')).toBeVisible()
-  await expect(page.getByText('❓ 待核对')).toBeVisible()
-  // 待核对不是「做错」：仅加入错误题目必须不可用，避免把未判定的题当错题入库
-  await expect(page.getByRole('button', { name: '仅加入错误题目' })).toBeDisabled()
+  // 未判定 = 「待核对」三态里的中间态，绝不是「答错」（SC-01 / A01）
+  await expect(page.getByRole('button', { name: '待核对', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  // 待核对不是「做错」：未判定的题不得作为已确认错题入库（SC-01 / A02）
+  await expect(page.getByRole('button', { name: '加入已确认错题' })).toBeDisabled()
+  // 但用户必须能把「还没核对」如实存下来，而不是被逼着一律标成错题
+  await page.getByRole('button', { name: /全选当前可见/ }).click()
+  await page.getByRole('button', { name: '保存待核对草稿' }).click()
 
-  await page.getByRole('button', { name: '全部加入错题库' }).click()
   await expect.poll(() => getWrongAnswerFromIndexedDb(page, questionText).then(r => r?.sourceType)).toBe('answer_sheet')
 
   const saved = await getWrongAnswerFromIndexedDb(page, questionText)
@@ -315,6 +334,15 @@ test('answer-sheet + paper mode keeps the two photo sets apart and stores the qu
   expect(saved.pageNumber).toBe(3)
   expect(saved.studentAnswer).toBe('3.5')
   expect(saved.sourceBatchId).toBe('e2e-paired-batch')
+
+  // P0 回归（SC-01）：AI 没判定的题存成草稿后，判定必须仍是「未知」。
+  // 旧实现走 `isCorrect: data.isCorrect ?? false`，null 被写成 false，
+  // 于是从没核对过的题直接变成「做错」并进了复习队列。
+  expect(saved.isCorrect ?? null).toBe(null)
+  expect(saved.confirmationStatus).toBe('unreviewed')
+  expect(saved.captureIntent).toBe('draft')
+  expect(saved.reviewed).toBe(false)
+  expect(saved.status).toBe('draft')
 })
 
 test('a downloaded backup restores notes in a fresh browser context', async ({ page, browser }, testInfo) => {
