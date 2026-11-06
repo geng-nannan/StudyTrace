@@ -228,11 +228,9 @@ const adaptiveLimiter = rateLimit({
   legacyHeaders: false,
 })
 // 认证与限流与其他受保护路由一致：认证在前，未认证请求不消耗限流配额
-app.use('/api/adaptive-path', requireAuth, adaptiveLimiter)
 app.use('/api/adaptive-difficulty', requireAuth, adaptiveLimiter)
-app.use('/api/bkt', requireAuth, adaptiveLimiter)
-// adaptive.js 只保留真实实现：zpd / bkt/update / adaptive-difficulty/adjust。
-// flow-sessions 与 energy-profile 三个空壳端点已删除（前端零调用，缺口报告 P2-7）。
+// adaptive.js 只剩真实实现：/adaptive-difficulty/adjust。
+// zpd、bkt/update、flow-sessions、energy-profile 均已删除（前端零调用，且算法与前端重复）。
 app.use('/api', require('./routes/adaptive.js'))
 
 // 写盘路由独立限流（缺口报告 P2-13）：这两组都直接落盘，且 JSON body parser

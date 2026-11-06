@@ -17,9 +17,13 @@ process.env.STUDYTRACE_TOKEN_FILE = path.join(
 const { loadOrCreateLocalToken } = require('../src/middleware/auth.js')
 
 const ADAPTIVE_ENDPOINTS = [
-  { method: 'POST', path: '/api/adaptive-path/zpd' },
   { method: 'POST', path: '/api/adaptive-difficulty/adjust' },
-  { method: 'POST', path: '/api/bkt/update' },
+]
+
+/** 已删除的端点：带合法令牌访问应为 404（路由不存在），不能是 200/500 */
+const REMOVED_ENDPOINTS = [
+  '/api/adaptive-path/zpd',
+  '/api/bkt/update',
 ]
 
 /** 启动真实 app（随机端口），结束后关闭 */
@@ -45,6 +49,20 @@ test('adaptive 端点未携带凭证一律 401 AUTH_REQUIRED', async () => {
       const body = await res.json().catch(() => ({}))
       assert.equal(res.status, 401, `${ep.method} ${ep.path} 应返回 401，实际 ${res.status}`)
       assert.equal(body.code, 'AUTH_REQUIRED', `${ep.method} ${ep.path} 应返回 AUTH_REQUIRED`)
+    }
+  })
+})
+
+test('已删除的 zpd / bkt/update 端点不再可用', async () => {
+  await withServer(async (base) => {
+    const token = loadOrCreateLocalToken()
+    for (const path of REMOVED_ENDPOINTS) {
+      const res = await fetch(base + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: '{}',
+      })
+      assert.equal(res.status, 404, `${path} 应返回 404，实际 ${res.status}`)
     }
   })
 })
