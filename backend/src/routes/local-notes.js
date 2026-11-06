@@ -11,6 +11,35 @@ const { getVaultPath } = require('./config.js')
 const { validateNoteId, resolveSafeNotePath, checkFileSafety, safeFmValue } = require('../utils/safeNotePath.js')
 const { clientSafeMessage } = require('../utils/errorResponse.js')
 
+/**
+ * 笔记文件编码（NCL-34）。
+ *
+ * 历史实现一律 `readFileSync(path, 'utf-8')`：GBK/GB18030 笔记读出来是乱码，
+ * 而 PUT 会把整篇重新拼好再按 UTF-8 写回——一次「只改标签」的保存就能把正文
+ * 变成不可逆的替换字符。这里做两件事：
+ *   1. 读：严格 UTF-8 解码失败时回退 GB18030，界面至少显示正确内容；
+ *   2. 写：源文件不是 UTF-8 就拒绝（415），绝不猜测性转码。
+ * 不引入 iconv-lite：Node 24 自带完整 ICU，TextDecoder 支持 gb18030；
+ * 而 TextEncoder 只能编 UTF-8，转回去必须加依赖，风险大于收益——直接拒绝更安全。
+ */
+const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true })
+const GB18030 = new TextDecoder('gb18030')
+
+function decodeNoteBuffer(buf) {
+  // BOM 由 TextDecoder 处理（默认不保留），不会污染 frontmatter 识别
+  try {
+    return { text: UTF8_STRICT.decode(buf), encoding: 'utf-8' }
+  } catch {
+    return { text: GB18030.decode(buf), encoding: 'gb18030' }
+  }
+}
+
+/** 读取笔记文件并识别编码；不存在时抛 ENOENT，由调用方转成 404 */
+function readNoteFile(filepath) {
+  const { text, encoding } = decodeNoteBuffer(fs.readFileSync(filepath))
+  return { text, encoding }
+}
+
 function getNotesDir() {
   const vaultPath = getVaultPath()
   return vaultPath ? path.join(vaultPath, 'StudyTrace') : null
@@ -57,9 +86,8 @@ function validateArrayInputs(res, fields) {
  */
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/
 
-/** 读取 .md 文件并解析 frontmatter */
-function parseNote(filepath) {
-  const content = fs.readFileSync(filepath, 'utf-8')
+/** 解析已解码的笔记文本（纯函数，PUT 复用同一份内容，避免二次读盘） */
+function parseNoteText(content) {
   const match = content.match(FRONTMATTER_RE)
   let frontmatter = {}
   let body = content
@@ -82,6 +110,12 @@ function parseNote(filepath) {
     body = content.slice(match[0].length).trim()
   }
   return { frontmatter, body, raw: content }
+}
+
+/** 读取 .md 文件并解析 frontmatter（附带源文件编码） */
+function parseNote(filepath) {
+  const { text, encoding } = readNoteFile(filepath)
+  return { ...parseNoteText(text), encoding }
 }
 
 /** 构建 frontmatter 字符串 */
@@ -159,8 +193,19 @@ function upsertFrontmatterText(fmText, updates, eol = '\n') {
 
 /** 列出所有笔记 */
 router.get('/', (_req, res) => {
-  if (!getVaultPath() || !ensureDir()) {
-    return res.json({ success: true, data: [], vaultPath: null })
+  const vaultPath = getVaultPath()
+  // 未配置 vault：本地模式本就不可用，返回空列表但显式标注，别让前端误以为「没有笔记」
+  if (!vaultPath) {
+    return res.json({ success: true, data: [], vaultPath: null, localModeAvailable: false })
+  }
+  // 已配置但目录不可用（路径写错/磁盘未挂载/权限不足）：这是故障，不是空库
+  if (!ensureDir()) {
+    return res.status(503).json({
+      success: false,
+      code: 'VAULT_UNAVAILABLE',
+      error: 'Vault 目录不可用：路径不存在或无法访问，请到设置页检查',
+      vaultPath,
+    })
   }
   try {
     const notesDir = getNotesDir()
@@ -299,8 +344,17 @@ router.put('/:id', (req, res) => {
   if (content !== undefined && typeof content !== 'string') {
     return res.status(400).json({ success: false, error: 'content 必须是字符串' })
   }
-  const raw = fs.readFileSync(safe.filepath, 'utf-8')
-  const existingFm = parseNote(safe.filepath).frontmatter
+  // 编码闸门（NCL-34）：非 UTF-8 笔记一旦按 UTF-8 重写，正文会被替换字符永久覆盖。
+  // 这里在写盘之前拒绝，磁盘上不留任何改动；读接口仍返回正确解码的内容。
+  const { text: raw, encoding: sourceEncoding } = readNoteFile(safe.filepath)
+  if (sourceEncoding !== 'utf-8') {
+    return res.status(415).json({
+      success: false,
+      code: 'NOTE_ENCODING_UNSUPPORTED',
+      error: `这篇笔记的编码是 ${sourceEncoding}，不是 UTF-8。为避免损坏原文，本次修改未保存；请在 Obsidian 中另存为 UTF-8 后重试。`,
+    })
+  }
+  const existingFm = parseNoteText(raw).frontmatter
 
   // 只更新"请求里出现"的字段；未出现的字段保持文件原状，不会被重建覆盖
   const updates = {}
