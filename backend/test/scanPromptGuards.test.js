@@ -14,13 +14,15 @@
  */
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const path = require('node:path')
+const { readAiAllText } = require('./sourceScan.js')
 
-const AI_ROUTE = path.join(__dirname, '..', 'src', 'routes', 'ai.js')
-const PAIRED_PROMPTS = path.join(__dirname, '..', 'src', 'prompts', 'paired.js')
-// 提示词拆分后，守卫同时扫路由与提示词资产，避免搬家就把措辞漏出检查范围
-const source = [fs.readFileSync(AI_ROUTE, 'utf8'), fs.readFileSync(PAIRED_PROMPTS, 'utf8')].join('\n')
+// 提示词拆分后，守卫同时扫「门面 + routes/ai/*.js + prompts/*.js」，
+// 避免搬家就把措辞漏出检查范围（扫到空文件会让所有断言静默失效）。
+const source = readAiAllText()
+
+test('守卫扫描范围非空（防止拆分后空转）', () => {
+  assert.ok(source.trim().length > 1000, `扫描到的源码过短（${source.length} 字符），守卫可能空转`)
+})
 
 test('SC-10：提示词不得含无据准确率数字', () => {
   for (const claim of ['95%', '25%', '~95', '准确率约', '准确度会从']) {

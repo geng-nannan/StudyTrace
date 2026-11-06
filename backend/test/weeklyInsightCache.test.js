@@ -121,7 +121,9 @@ test('缓存受统一容量约束：超过条数上限后最早的条目被淘�
 
 test('源码守卫：路由不得越过缓存 helper 直接操作 aiCache', () => {
   // 传输层拆分后缓存 helper 落在 src/lib/deepseek.js，路由层不应再出现 aiCache
-  const targets = ['src/routes/ai.js', 'src/lib/deepseek.js']
+  // 拆分后 ai 路由分散在门面与子模块中：动态枚举，避免只扫门面导致守卫空转
+  const { readAiRouteSources } = require('./sourceScan.js')
+  const targets = [...readAiRouteSources().map((file) => file.rel), 'src/lib/deepseek.js']
   const offenders = []
 
   for (const rel of targets) {

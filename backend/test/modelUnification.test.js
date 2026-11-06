@@ -38,13 +38,19 @@ test('backend/src 无退役模型名残留', () => {
   assert.deepEqual(offenders, [])
 })
 
-test('ai.js 不保留调用方覆盖统一模型的入口', () => {
-  const source = fs.readFileSync(path.join(BACKEND, 'src', 'routes', 'ai.js'), 'utf8')
-  assert.equal(
-    /options\.model/.test(source),
-    false,
-    '统一模型不得由调用方覆盖（唯一目标由 DEEPSEEK_MODEL 决定）'
-  )
+test('ai 路由不保留调用方覆盖统一模型的入口', () => {
+  // 拆分后要扫全部门面与子模块：只扫 ai.js 会扫到门面而静默通过
+  const { readAiRouteSources } = require('./sourceScan.js')
+  const sources = readAiRouteSources()
+  assert.ok(sources.length >= 1, '未扫到任何 ai 路由源码')
+  for (const file of sources) {
+    assert.ok(file.source.trim().length > 0, `${file.rel} 内容为空，守卫会静默通过`)
+    assert.equal(
+      /options\.model/.test(file.source),
+      false,
+      `${file.rel} 出现 options.model：统一模型不得由调用方覆盖`
+    )
+  }
 })
 
 test('.env.example 不再配置独立 vision 模型，且默认模型为 deepseek-flash', () => {
