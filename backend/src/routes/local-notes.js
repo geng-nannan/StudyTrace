@@ -78,7 +78,7 @@ function parseNote(filepath) {
           frontmatter[key] = val
         }
       })
-    } catch {}
+    } catch { /* frontmatter 解析失败：当作没有 frontmatter，正文照常返回 */ }
     body = content.slice(match[0].length).trim()
   }
   return { frontmatter, body, raw: content }
@@ -268,7 +268,7 @@ router.post('/', (req, res) => {
     fs.renameSync(tmpPath, safer.filepath)
     res.json({ success: true, data: { id: noteId } })
   } catch (err) {
-    try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath) } catch {}
+    try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath) } catch { /* 清理失败不影响错误返回 */ }
     console.error('[local-notes]', err.message)
     res.status(500).json({ success: false, error: clientSafeMessage(err, '笔记写入失败，请稍后重试') })
   }
@@ -325,7 +325,7 @@ router.put('/:id', (req, res) => {
     res.json({ success: true })
   } catch (err) {
     // 清理临时文件
-    try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath) } catch {}
+    try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath) } catch { /* 清理失败不影响错误返回 */ }
     console.error('[local-notes]', err.message)
     res.status(500).json({ success: false, error: clientSafeMessage(err, '笔记写入失败，请稍后重试') })
   }

@@ -140,7 +140,7 @@ app.use('/', require('./routes/health.js'))
 // ==================== 安全：统一认证（ST-SEC-001/002） ====================
 // 云模式校验 Supabase JWT；本地模式使用 backend/.auth-token 配对令牌。
 // 认证必须发生在业务处理与上游 Key 调用之前。
-const { scanPayload, validateImages, guardOptionsForPath, LIMITS } = require('./utils/aiLimits.js')
+const { scanPayload, validateImages, guardOptionsForPath } = require('./utils/aiLimits.js')
 
 // ST-SEC-003：AI 输入守卫——字段长度/数组长度/总大小硬上限，图片附加校验
 //
@@ -231,18 +231,39 @@ const adaptiveLimiter = rateLimit({
 app.use('/api/adaptive-path', requireAuth, adaptiveLimiter)
 app.use('/api/adaptive-difficulty', requireAuth, adaptiveLimiter)
 app.use('/api/bkt', requireAuth, adaptiveLimiter)
-app.use('/api/flow-sessions', requireAuth)
-app.use('/api/energy-profile', requireAuth)
-// 注意：adaptive.js 中的 zpd / bkt/update / flow-sessions / energy-profile 端点
-// 当前前端未调用（前端仅使用 /api/adaptive-difficulty/adjust 与本地 IndexedDB），
-// 端点暂时保留以兼容潜在的外部消费者，清理前需另行确认。
+// adaptive.js 只保留真实实现：zpd / bkt/update / adaptive-difficulty/adjust。
+// flow-sessions 与 energy-profile 三个空壳端点已删除（前端零调用，缺口报告 P2-7）。
 app.use('/api', require('./routes/adaptive.js'))
 
+// 写盘路由独立限流（缺口报告 P2-13）：这两组都直接落盘，且 JSON body parser
+// 早于鉴权执行，所以各给一份独立计数器；每次调用生成新实例 = 各自配额。
+// 只约束写方法，GET/HEAD/OPTIONS 不占配额（读不落盘）。
+function writeOnlyLimiter(message) {
+  return rateLimit({
+    windowMs: 60 * 1000,
+    max: 30,
+    message: { error: message },
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => !['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method),
+  })
+}
+
 // Obsidian vault 本地笔记（读写 .md 文件；鉴权见 ST-SEC-001）
-app.use('/api/local-notes', requireAuth, require('./routes/local-notes.js'))
+app.use(
+  '/api/local-notes',
+  requireAuth,
+  writeOnlyLimiter('笔记写入过于频繁，请稍后再试'),
+  require('./routes/local-notes.js')
+)
 
 // 可配置的后端设置（vault 路径等；鉴权见 ST-SEC-001）
-app.use('/api/config', requireAuth, require('./routes/config.js').router)
+app.use(
+  '/api/config',
+  requireAuth,
+  writeOnlyLimiter('配置写入过于频繁，请稍后再试'),
+  require('./routes/config.js').router
+)
 
 // ==================== 生产环境静态文件托管 ====================
 const path = require('path')

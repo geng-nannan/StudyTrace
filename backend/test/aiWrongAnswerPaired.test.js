@@ -250,7 +250,7 @@ test('题号规范化后对应：全角/「第12题」/多空题号都能配到�
   })
 })
 
-test('多空题：原卷 "12" 与答题卡 "12(1)"、原卷 "3(2)" 与答题卡 "3" 都要对上（主号相同即同一题）', async () => {
+test('多空题：原卷 "12" 与答题卡 "12(1)"、原卷 "3(2)" 与答题卡 "3" 都要对上（小题兜底标 candidate 不标 matched）', async () => {
   reset({
     queue: [
       upstream({
@@ -277,12 +277,17 @@ test('多空题：原卷 "12" 与答题卡 "12(1)"、原卷 "3(2)" 与答题卡 
     assert.equal(res.status, 200, JSON.stringify(body))
 
     const [q12, q3] = body.data.questions
-    assert.equal(q12.matchStatus, 'matched', '原卷 12 必须认到答题卡的 12(1)')
+    // 契约 §2.3 规则③：主号相同但小题号对不上，属「小题兜底」，
+    // 只能标 candidate（可能对应）而不能标 matched——「能对上」不等于「确实是同一题」
+    assert.equal(q12.matchStatus, 'candidate', '原卷 12 与答题卡 12(1) 属小题兜底，只能标「可能对应」')
+    assert.equal(q12.matchMethod, 'sub_question_fallback')
     assert.equal(q12.studentAnswer, '甲')
     assert.equal(q12.answerPageNumber, 1)
-    assert.equal(q3.matchStatus, 'matched', '原卷 3(2) 必须认到答题卡的 3')
+    assert.equal(q3.matchStatus, 'candidate', '原卷 3(2) 与答题卡 3 属小题兜底，只能标「可能对应」')
+    assert.equal(q3.matchMethod, 'sub_question_fallback')
     assert.equal(q3.studentAnswer, '丙丁')
-    assert.equal(body.data.matchedCount, 2)
+    assert.equal(body.data.matchedCount, 0, '兜底不算精确匹配')
+    assert.equal(body.data.candidateCount, 2)
     assert.equal(body.data.missingAnswerCount, 0)
     assert.equal(body.data.unmatchedAnswers.length, 0)
   })
@@ -354,7 +359,7 @@ test('主号不同绝不能互相冒充：原卷 "12" 不认答题卡的 "1(2)"'
   })
 })
 
-test('答题卡同一题号有多条作答：第一条对上，其余进 unmatchedAnswers 不静默丢弃', async () => {
+test('答题卡同一题号有多条作答：标为冲突且不自动选第一条，其余进 unmatchedAnswers 不静默丢弃', async () => {
   reset({
     queue: [
       upstream({
@@ -377,8 +382,16 @@ test('答题卡同一题号有多条作答：第一条对上，其余进 unmatch
     const body = await res.json()
     assert.equal(res.status, 200, JSON.stringify(body))
 
-    assert.equal(body.data.questions[0].matchStatus, 'matched')
-    assert.equal(body.data.questions[0].studentAnswer, '甲（先写的）')
+    // 契约 §2.3 规则⑤：同号多条作答时**拒绝猜配**，只给候选交人工选择
+    assert.equal(body.data.questions[0].matchStatus, 'conflict')
+    assert.equal(body.data.questions[0].studentAnswer, '', '冲突时绝不自动填第一条作答')
+    assert.equal(body.data.questions[0].matchMethod, 'exact')
+    assert.equal(body.data.conflictCount, 1)
+    assert.equal(body.data.questions[0].matchCandidates.length, 2, '两条作答都要作为候选给出')
+    assert.deepEqual(
+      body.data.questions[0].matchCandidates.map(c => c.studentAnswer).sort(),
+      ['甲（先写的）', '乙（划掉重写的）'].sort()
+    )
     assert.equal(body.data.unmatchedAnswerCount, 1, '多出来的那条作答必须出现在计数里')
     assert.equal(body.data.unmatchedAnswers.length, 1)
     assert.equal(body.data.unmatchedAnswers[0].studentAnswer, '乙（划掉重写的）')

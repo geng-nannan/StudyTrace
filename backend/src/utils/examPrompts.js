@@ -149,7 +149,7 @@ function getGradeExamPrompt(questions, answers) {
 
   // 构建题目和答案描述
   let questionContext = '## 需要批改的解答题\n'
-  questions.forEach((q, i) => {
+  questions.forEach((q) => {
     questionContext += `\n### 第 ${q.index} 题（满分 ${q.points || 10} 分）\n`
     questionContext += `**题目**: ${q.questionText || ''}\n`
     if (q.correctAnswer) {

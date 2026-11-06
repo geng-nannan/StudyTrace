@@ -185,5 +185,5 @@ describe('safeFmValue', () => {
 
 // Cleanup after all tests
 after(() => {
-  try { fs.rmSync(TMP_DIR, { recursive: true, force: true }) } catch {}
+  try { fs.rmSync(TMP_DIR, { recursive: true, force: true }) } catch { /* 临时目录可能已不存在 */ }
 })

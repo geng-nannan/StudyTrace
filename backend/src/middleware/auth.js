@@ -16,6 +16,10 @@ const fs = require('fs')
 const path = require('path')
 
 const TOKEN_CACHE_TTL_MS = 5 * 60 * 1000
+// 失败结果也缓存（缺口报告 P2-12）：只缓存成功时，每个伪造 JWT 都要打一次
+// Supabase /auth/v1/user；鉴权又排在所有限流器之前，等于把无限量伪造
+// token 放大成上游 DoS。失败只缓存短 TTL，真实用户重新登录不受影响。
+const FAILURE_CACHE_TTL_MS = 30 * 1000
 const TOKEN_CACHE_MAX = 500
 
 function defaultTokenFile() {
@@ -62,12 +66,20 @@ function safeEqual(a, b) {
 }
 
 /**
- * 云模式：调用 Supabase 校验 JWT（带 TTL 缓存，避免每请求一次网络往返）
+ * 云模式：调用 Supabase 校验 JWT（带 TTL 缓存，避免每请求一次网络往返；
+ * 成功缓存 5 分钟，失败缓存 30 秒）
  */
+function rememberVerifyResult(cache, jwt, entry) {
+  cache.set(jwt, entry)
+  while (cache.size > TOKEN_CACHE_MAX) {
+    cache.delete(cache.keys().next().value)
+  }
+}
+
 async function verifySupabaseToken(jwt, { supabaseUrl, supabaseAnonKey, cache, fetchImpl }) {
   const now = Date.now()
   const hit = cache.get(jwt)
-  if (hit && hit.expiresAt > now) return true
+  if (hit && hit.expiresAt > now) return hit.ok
   if (hit) cache.delete(jwt)
 
   const impl = fetchImpl || global.fetch
@@ -76,14 +88,15 @@ async function verifySupabaseToken(jwt, { supabaseUrl, supabaseAnonKey, cache, f
     const res = await impl(`${supabaseUrl.replace(/\/$/, '')}/auth/v1/user`, {
       headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${jwt}` },
     })
-    if (!res.ok) return false
-    cache.set(jwt, { expiresAt: now + TOKEN_CACHE_TTL_MS })
-    if (cache.size > TOKEN_CACHE_MAX) {
-      const oldest = cache.keys().next().value
-      cache.delete(oldest)
+    if (!res.ok) {
+      rememberVerifyResult(cache, jwt, { ok: false, expiresAt: now + FAILURE_CACHE_TTL_MS })
+      return false
     }
+    rememberVerifyResult(cache, jwt, { ok: true, expiresAt: now + TOKEN_CACHE_TTL_MS })
     return true
   } catch (_err) {
+    // 上游不可达/超时同样按失败短缓存，避免无效 token 把超时请求打成雪崩
+    rememberVerifyResult(cache, jwt, { ok: false, expiresAt: now + FAILURE_CACHE_TTL_MS })
     return false
   }
 }

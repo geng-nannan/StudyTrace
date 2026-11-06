@@ -20,9 +20,6 @@ const ADAPTIVE_ENDPOINTS = [
   { method: 'POST', path: '/api/adaptive-path/zpd' },
   { method: 'POST', path: '/api/adaptive-difficulty/adjust' },
   { method: 'POST', path: '/api/bkt/update' },
-  { method: 'POST', path: '/api/flow-sessions' },
-  { method: 'GET', path: '/api/flow-sessions' },
-  { method: 'GET', path: '/api/energy-profile' },
 ]
 
 /** 启动真实 app（随机端口），结束后关闭 */

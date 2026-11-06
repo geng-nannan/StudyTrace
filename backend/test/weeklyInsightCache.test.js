@@ -120,20 +120,28 @@ test('缓存受统一容量约束：超过条数上限后最早的条目被淘�
 })
 
 test('源码守卫：路由不得越过缓存 helper 直接操作 aiCache', () => {
-  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'routes', 'ai.js'), 'utf8')
-  const lines = source.split('\n')
-
-  const helperStart = lines.findIndex((l) => l.includes('function getCachedResponse'))
-  const helperEnd = lines.findIndex((l) => l.includes('async function callDeepSeekWithDedupe'))
-  assert.ok(helperStart > 0 && helperEnd > helperStart, '缓存 helper 结构变化，请更新本守卫')
-
+  // 传输层拆分后缓存 helper 落在 src/lib/deepseek.js，路由层不应再出现 aiCache
+  const targets = ['src/routes/ai.js', 'src/lib/deepseek.js']
   const offenders = []
-  lines.forEach((line, i) => {
-    if (!line.includes('aiCache.')) return
-    const insideHelper = i >= helperStart && i < helperEnd
-    if (!insideHelper) offenders.push(`${path.relative(process.cwd(), 'src/routes/ai.js')}:${i + 1}`)
-  })
-  assert.deepEqual(offenders, [], '以下位置绕过统一缓存策略直接读写 aiCache')
 
-  assert.equal(/`wi-\$\{/.test(source), false, '不得再用 weekStart 作为缓存键')
+  for (const rel of targets) {
+    const source = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8')
+    const lines = source.split('\n')
+
+    const helperStart = lines.findIndex((l) => l.includes('function getCachedResponse'))
+    const helperEnd = lines.findIndex((l) => l.includes('async function callDeepSeekWithDedupe'))
+    if (lines.some((l) => l.includes('aiCache.'))) {
+      assert.ok(helperStart > 0 && helperEnd > helperStart, `${rel} 缓存 helper 结构变化，请更新本守卫`)
+    }
+
+    lines.forEach((line, i) => {
+      if (!line.includes('aiCache.')) return
+      if (i >= helperStart && i < helperEnd) return
+      offenders.push(`${rel}:${i + 1}`)
+    })
+
+    assert.equal(/`wi-\$\{/.test(source), false, `${rel} 不得再用 weekStart 作为缓存键`)
+  }
+
+  assert.deepEqual(offenders, [], '以下位置绕过统一缓存策略直接读写 aiCache')
 })
