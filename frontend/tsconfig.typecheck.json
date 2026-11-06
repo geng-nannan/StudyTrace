@@ -1,0 +1,23 @@
+{
+  // 渐进式类型检查：只覆盖纯逻辑层（domain/utils/services/lib），
+  // 页面与组件仍然是 JSX，直接开 checkJs 会淹没在隐式 any 里。
+  // 目标不是 100% 无错，而是让「纯函数层」先获得可执行的类型反馈。
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["vite/client"]
+  },
+  "include": [
+    "src/domain/**/*.js",
+    "src/utils/**/*.js",
+    "src/services/**/*.js",
+    "src/lib/**/*.js"
+  ]
+}

@@ -24,8 +24,6 @@ export default defineConfig(({ mode }) => {
             'react-vendor': ['react', 'react-dom', 'react-router-dom'],
             // 将 xyflow 独立拆分
             'xyflow-vendor': ['@xyflow/react'],
-            // 将 chart.js 独立拆分
-            'chart-vendor': ['chart.js', 'react-chartjs-2'],
           },
         },
       },

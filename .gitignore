@@ -35,6 +35,8 @@ deliverables/project-audit-*/*.mjs
 deliverables/ai-ocr-debug-*/
 deliverables/ai-migration-*/
 deliverables/project-audit-*/*.test.js
+# 「答题卡 + 原卷」人工实测用的外部真实试卷/答题卡图片（网上下载的测试素材，无版权，不入库）
+deliverables/paired-scan-samples-*/
 
 # Python 字节码缓存
 __pycache__/

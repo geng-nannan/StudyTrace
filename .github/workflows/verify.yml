@@ -35,6 +35,15 @@ jobs:
       - name: 安装 Chromium（Playwright）
         run: cd e2e && npx playwright install --with-deps chromium
 
+      - name: 前端静态检查（ESLint + 渐进式类型检查）
+        run: |
+          cd frontend
+          npm run lint
+          npm run typecheck
+
+      - name: 后端静态检查（ESLint）
+        run: cd backend && npm run lint
+
       - name: 前端测试（vitest run）
         run: cd frontend && npx vitest run
 
@@ -96,11 +105,18 @@ jobs:
         run: cd backend && find src -name '*.js' -exec node --check {} +
 
       # ST-AUD-015：生产依赖审计（--omit=dev，只覆盖真正随服务运行的依赖）。
-      # 已收紧为**硬门禁**：ST-AUD-014 的可修项已全部升级（前后端各 0 个可修告警），
-      # 阈值取 --audit-level=high —— 剩余的是 2 条 moderate（react-router 需 7.x 大版本
-      # 才能修：一条是 SSR 水合、本项目纯 SPA 不适用；另一条是反斜杠开放重定向，
-      # 已在 Auth.jsx 用 safeReturnTo() 挡掉，见 src/utils/safeReturnTo.js）。
-      # 只要出现新的 high/critical，CI 立刻红。
+      # 阈值取 --audit-level=high，是**硬门禁**：任意一棵树出现 high/critical 即红。
+      # 2026-10-24 实测重锁后三棵树全部 EXIT=0：
+      #   .  → found 0 vulnerabilities
+      #   frontend → 2 moderate（未达 high，不计入失败），0 high/critical
+      #   backend  → found 0 vulnerabilities
+      # backend 本轮消除的告警（npm audit fix，未动 package.json 版本范围、未用 --force）：
+      #   compression 1.8.2 / follow-redirects 1.16.1 / proxy-addr 2.0.8 /
+      #   ip-address 10.7.4 / body-parser 1.20.9（原 1 moderate + 3 high + 1 critical）。
+      # frontend 那 2 条 moderate 是 react-router：需 7.x 大版本才能修，一条是 SSR 水合、
+      # 本项目纯 SPA 不适用；另一条是反斜杠开放重定向，已在 Auth.jsx 用 safeReturnTo()
+      # 挡掉，见 src/utils/safeReturnTo.js。
+      # 注意：出现新的 high/critical 时**不许调高 --audit-level、不许加 `|| true`**，应升级依赖。
       - name: 生产依赖审计（npm audit --omit=dev --audit-level=high）
         run: |
           set -uo pipefail
