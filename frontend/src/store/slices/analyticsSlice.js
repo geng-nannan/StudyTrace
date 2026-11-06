@@ -18,6 +18,8 @@ async function updateStudyDay(date, update) {
 export const createAnalyticsSlice = (set, get) => ({
   // ==================== State ====================
   studyHeatmap: loadDataSync(STORAGE_KEYS.STUDY_HEATMAP) || {},
+  // TODO(NCL-44)：streak 目前只存 localStorage（没有对应 Dexie 表）。
+  // 迁移需要新增表（schema v13），本轮按计划不动结构；先保留并在此登记。
   streak: (() => {
     const raw = loadDataSync(STORAGE_KEYS.STREAK) || { current: 0, longest: 0, lastDate: null }
     return {
@@ -42,6 +44,9 @@ export const createAnalyticsSlice = (set, get) => ({
   // 没有产品入口，路由 /focus 与 /focus-center 已重定向。这里只保留内部统计所需的会话列表，
   // 任何新功能都不应再依赖它。持久化按设计走 localStorage（没有 pomodoroSessions 表），
   // 所以初始化必须真的读回来，否则刷新即归零、下次完成番茄再用内存里的空列表覆盖磁盘副本。
+  // TODO(NCL-44)：番茄钟同样只存 localStorage（设计上就没有 pomodoroSessions 表）。
+  // 它是遗留功能、无产品入口（docs/PRODUCT.md「无独立专注模式页面」），
+  // 迁移收益低，本轮只登记不改。
   pomodoroSessions: (() => {
     const raw = loadDataSync(STORAGE_KEYS.POMODORO_LOG)
     return Array.isArray(raw) ? raw : []
@@ -55,7 +60,7 @@ export const createAnalyticsSlice = (set, get) => ({
     const previousCount = Number(heatmap[today]) || 0
     heatmap[today] = (heatmap[today] || 0) + 1
     set({ studyHeatmap: heatmap })
-    saveDataSync(STORAGE_KEYS.STUDY_HEATMAP, heatmap)
+    // 唯一落盘路径是下面的 studyDays.cardCount（Dexie），不再镜像到 localStorage（NCL-44）
     get()._updateStreak()
     setTimeout(() => get().checkAchievements(), 500)
     // 触发云同步
@@ -164,7 +169,8 @@ export const createAnalyticsSlice = (set, get) => ({
     const previousMinutes = Number(studyTime[today]) || 0
     studyTime[today] = (studyTime[today] || 0) + minutes
     set({ studyTime })
-    saveDataSync(STORAGE_KEYS.STUDY_TIME, studyTime)
+    // 唯一落盘路径是下面的 studyDays.totalMinutes（Dexie）；
+    // 不再同时写 localStorage——那会产生第二份副本，且配额满时静默失败（NCL-44）
     if (get().triggerDebouncedSync) get().triggerDebouncedSync()
     updateStudyDay(today, previous => ({
       cardCount: Number(previous.cardCount) || 0,
@@ -247,6 +253,40 @@ export const createAnalyticsSlice = (set, get) => ({
       const studyTimeFromStorage = loadDataSync(STORAGE_KEYS.STUDY_TIME) || {}
       for (const [date, minutes] of Object.entries(studyTimeFromStorage)) {
         mergedStudyTime[date] = Math.max(Number(mergedStudyTime[date]) || 0, Number(minutes) || 0)
+      }
+
+      // 一次性回填（NCL-44）：这两份数据过去同时写 Dexie 与 localStorage，现在只写 Dexie。
+      // 若 localStorage 里存在比 DB 更大（或 DB 没有）的日期，先补进 studyDays 再清掉旧副本，
+      // 否则停写之后这些历史天数会在下次加载时消失。
+      const datesToBackfill = new Set()
+      for (const [date, count] of Object.entries(heatmapFromStorage)) {
+        if (Number(count) > (Number(heatmapFromDB[date]) || 0)) datesToBackfill.add(date)
+      }
+      for (const [date, minutes] of Object.entries(studyTimeFromStorage)) {
+        if (Number(minutes) > (Number(studyTimeFromDB[date]) || 0)) datesToBackfill.add(date)
+      }
+      if (datesToBackfill.size > 0) {
+        try {
+          await db.transaction('rw', db.studyDays, async () => {
+            for (const date of datesToBackfill) {
+              const previous = await db.studyDays.get(date)
+              await db.studyDays.put({
+                ...previous,
+                date,
+                cardCount: Math.max(Number(previous?.cardCount) || 0, Number(mergedHeatmap[date]) || 0),
+                totalMinutes: Math.max(Number(previous?.totalMinutes) || 0, Number(mergedStudyTime[date]) || 0),
+                updatedAt: new Date().toISOString(),
+              })
+            }
+          })
+          try {
+            localStorage.removeItem(STORAGE_KEYS.STUDY_HEATMAP)
+            localStorage.removeItem(STORAGE_KEYS.STUDY_TIME)
+          } catch { /* 隐私模式禁用 localStorage：忽略 */ }
+        } catch (err) {
+          // 回填失败就保留旧副本，下次加载再试，绝不让历史天数凭空消失
+          console.warn('[DB] 统计历史回填失败，保留 localStorage 副本:', err)
+        }
       }
       const savedGoals = loadDataSync(STORAGE_KEYS.DAILY_GOALS)
       const storedDailyGoals = goals.find(goal => goal.id === 'daily-goals') || goals.find(goal => goal.type === 'daily') || goals[0]

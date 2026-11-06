@@ -5,6 +5,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { create } from 'zustand'
 import { createAnalyticsSlice } from '../../store/slices/analyticsSlice.js'
 import { toLocalDateKey } from '../../utils/date.js'
+import { loadDataSync, saveDataSync, STORAGE_KEYS } from '../../utils/storage.js'
+import { db } from '../../db/db.js'
 
 vi.mock('../../utils/storage.js', () => ({
   loadDataSync: vi.fn(() => null),
@@ -19,7 +21,7 @@ vi.mock('../../utils/storage.js', () => ({
 vi.mock('../../db/db.js', () => ({
   db: {
     transaction: vi.fn(async (...args) => args.at(-1)()),
-    studyDays: { toArray: vi.fn(() => Promise.resolve([])), get: vi.fn(() => Promise.resolve(null)), put: vi.fn(() => Promise.resolve()) },
+    studyDays: { toArray: vi.fn(() => Promise.resolve([])), each: vi.fn(() => Promise.resolve()), get: vi.fn(() => Promise.resolve(null)), put: vi.fn(() => Promise.resolve()) },
     goals: { toArray: vi.fn(() => Promise.resolve([])), put: vi.fn(() => Promise.resolve()) },
   },
 }))
@@ -134,5 +136,35 @@ describe('createAnalyticsSlice', () => {
     useStore.getState().recoverStreak()
     expect(useStore.getState().streak.recoveryStatus).toBeNull()
     expect(useStore.getState().streak.milestones.some(m => m.level === 'recovered')).toBe(true)
+  })
+
+  // NCL-44：heatmap / studyTime 过去同时写 Dexie 与 localStorage，现在只写 Dexie
+  it('记录学习活动只写 Dexie，不再镜像 heatmap 到 localStorage', async () => {
+    await useStore.getState()._recordStudyActivity()
+
+    const heatmapWrites = vi.mocked(saveDataSync).mock.calls
+      .filter(([key]) => key === STORAGE_KEYS.STUDY_HEATMAP)
+    expect(heatmapWrites).toHaveLength(0)
+    expect(db.studyDays.put).toHaveBeenCalled()
+  })
+
+  it('加载统计时把 localStorage 的历史回填进 studyDays 并清掉旧副本', async () => {
+    loadDataSync.mockImplementation((key) => {
+      if (key === STORAGE_KEYS.STUDY_HEATMAP) return { '2026-01-01': 5 }
+      if (key === STORAGE_KEYS.STUDY_TIME) return { '2026-01-01': 30 }
+      return null
+    })
+    const removeSpy = vi.spyOn(Storage.prototype, 'removeItem')
+
+    await useStore.getState().loadAnalyticsFromDB()
+
+    expect(db.studyDays.put).toHaveBeenCalledWith(expect.objectContaining({
+      date: '2026-01-01', cardCount: 5, totalMinutes: 30,
+    }))
+    expect(removeSpy).toHaveBeenCalledWith(STORAGE_KEYS.STUDY_HEATMAP)
+    expect(removeSpy).toHaveBeenCalledWith(STORAGE_KEYS.STUDY_TIME)
+    expect(useStore.getState().studyHeatmap['2026-01-01']).toBe(5)
+    expect(useStore.getState().studyTime['2026-01-01']).toBe(30)
+    removeSpy.mockRestore()
   })
 })
