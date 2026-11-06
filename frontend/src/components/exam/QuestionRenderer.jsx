@@ -11,7 +11,6 @@ const DIFFICULTY_COLORS = {
   medium: 'text-yellow-600 bg-yellow-50',
   hard: 'text-red-600 bg-red-50',
 }
-const TYPE_LABELS = { choice: '选择题', fill: '填空题', essay: '解答题' }
 
 export default function QuestionRenderer({
   question,

@@ -80,7 +80,7 @@ export default function D3KnowledgeGraph({
   pathStartId, pathEndId, animating = true,
   connectionStyle = 'bezier', showArrows = true,
   lockedNodes = EMPTY_ARRAY, hiddenNodes = EMPTY_ARRAY, cardMode = false, showGrid = false,
-  annotations = EMPTY_ARRAY, selectedAnnotation, onAnnotationSelect,
+  annotations = EMPTY_ARRAY, onAnnotationSelect,
   dragCreateMode = false,
   // ==================== 新增 props（功能67/69/70/71/75）====================
   nodeShape = 'circle',          // 功能67：节点形状
@@ -94,20 +94,18 @@ export default function D3KnowledgeGraph({
 }) {
   const svgRef = useRef(null); const minimapRef = useRef(null); const containerRef = useRef(null)
   const simRef = useRef(null); const transformRef = useRef(zoomIdentity)
-  const tickRef = useRef({ frameId: null, lastUpdate: 0 }) // 节流用，必须在顶层（Hooks规则）
   const [selectedNode, setSelectedNode] = useState(null)
   // 悬停/聚焦只是临时交互标记，渲染层从不读取 → 用 ref 而非 state，
   // 避免每次 mouseenter/mouseleave 都触发 React 重渲染（配合上方稳定默认引用，杜绝悬停重建）
   const hoveredNodeRef = useRef(null)
   const focusNodeRef = useRef(null)
   const [showMinimap, setShowMinimap] = useState(true)
-  const [lassoPath, setLassoPath] = useState(null)
   const [lassoActive, setLassoActive] = useState(false)
   const lassoRef = useRef([])
 
   const [renderError, setRenderError] = useState(null)
-  const [nodeLimitWarning, setNodeLimitWarning] = useState(false)
-
+  // 只保留 setter：当前没有消费方读取该标记，但超限告警仍需写入状态
+  const [, setNodeLimitWarning] = useState(false)
   // 性能保护：检查节点数量（在 useMemo 调用 setState 违背 React 规则，改用 useEffect）
   useEffect(() => {
     setNodeLimitWarning(nodes.length > MAX_NODES)
@@ -397,7 +395,7 @@ export default function D3KnowledgeGraph({
       .attr('class', 'link-path')
 
     const linkLines = linkSelection.append('path')
-      .attr('d', d => `M0,0L0,0`)
+      .attr('d', () => `M0,0L0,0`)
       .attr('fill', 'none')
       .attr('stroke', d => getEdgeColor(d))
       .attr('stroke-width', d => getEdgeWidth(d))
@@ -490,7 +488,7 @@ export default function D3KnowledgeGraph({
       .attr('text-anchor', labelAnchor).attr('dy', d => typeof labelY(d) === 'number' ? labelY(d) : labelY(d))
       .attr('fill', cardMode ? '#fff' : (labelPosition === 'center' ? '#fff' : (darkMode ? '#e5e7eb' : '#374151')))
       .attr('font-size', d => d.label?.length > 3 ? '10px' : '12px').attr('font-weight', '600').attr('pointer-events', 'none')
-      .attr('y', d => labelPosition === 'center' ? 0 : undefined)
+      .attr('y', () => labelPosition === 'center' ? 0 : undefined)
 
     // 度数徽章
     nodeSelection.append('circle').attr('class', 'degree-badge')
@@ -574,7 +572,7 @@ export default function D3KnowledgeGraph({
           try { 
             sim.alphaTarget(0)  // 释放节点后，让仿真自然冷却
             sim.alpha(0.2).restart()  // 重启仿真，让它自然冷却到停止
-          } catch(e) {}
+          } catch { /* 拖拽/缩放绑定失败不应打断已渲染的图形 */ }
         }
         
         // 释放节点（力导向模式）
@@ -629,7 +627,6 @@ export default function D3KnowledgeGraph({
     // === 双击聚焦 ===
     nodeSelection.on('dblclick.zoom', (event, d) => {
       event.stopPropagation()
-      const bounds = null // 双击节点时缩放到该节点
       svg.transition().duration(300).call(zoom.transform, zoomIdentity.translate(w / 2 - d.x * 1.5, h / 2 - d.y * 1.5).scale(1.5))
       const isSame = focusNodeRef.current?.id === d.id;
       focusNodeRef.current = isSame ? null : d;
@@ -646,7 +643,7 @@ export default function D3KnowledgeGraph({
         });
         nodeSelection.selectAll('.node-shape,.node-icon,.node-label,.degree-badge,.degree-text')
           .transition().duration(300)
-          .attr('opacity', (nd, i) => (nd.id === d.id || connectedIds.has(nd.id)) ? 1 : 0.15);
+          .attr('opacity', (nd) => (nd.id === d.id || connectedIds.has(nd.id)) ? 1 : 0.15);
         linkLines.transition().duration(300)
           .attr('stroke-opacity', ld => {
             const s = typeof ld.source === 'object' ? ld.source.id : ld.source;
@@ -687,7 +684,7 @@ export default function D3KnowledgeGraph({
       pulse()
     }
 
-    // === Tick（修复：使用顶层 tickRef，不再在 effect 内调用 useRef）===
+    // === Tick：每次模拟步进重绘连线与节点 ===
     const pathGen = connectionStyle === 'bezier' ? bezierPath : straightPath
     
     const tickHandler = () => {

@@ -63,6 +63,13 @@ const PAGE_LOADERS = Object.freeze({
     'loadPathFromDB',
     'loadBKTFromDB',
   ]),
+  feynman: Object.freeze([
+    'loadNotesFromDB',
+    'loadGraphFromDB',
+    'loadLearningFromDB',
+    'loadFlashcardsFromDB',
+  ]),
+  reflections: Object.freeze(['loadLearningFromDB']),
 })
 
 // 懒加载所有页面（性能优化：按需加载）
@@ -100,6 +107,8 @@ const ExamTakePage = () => <RoutedPage loaders={PAGE_LOADERS.exam}><LazyExamTake
 const ExamResultPage = () => <RoutedPage loaders={PAGE_LOADERS.exam}><LazyExamResult /></RoutedPage>
 const PlannerPage = () => <RoutedPage loaders={PAGE_LOADERS.planner}><LazyPlanner /></RoutedPage>
 const AdaptivePathPage = () => <RoutedPage loaders={PAGE_LOADERS.adaptivePath}><LazyAdaptivePath /></RoutedPage>
+const FeynmanPage = () => <RoutedPage loaders={PAGE_LOADERS.feynman}><LazyFeynman /></RoutedPage>
+const ReflectionsPage = () => <RoutedPage loaders={PAGE_LOADERS.reflections}><LazyReflections /></RoutedPage>
 
 // 懒加载组件
 const LazyDashboard = lazy(() => import('./pages/Dashboard.jsx'))
@@ -118,8 +127,12 @@ const LazyExamResult = lazy(() => import('./pages/ExamResult.jsx'))
 // PathFlow 懒加载页面
 const LazyAdaptivePath = lazy(() => import('./pages/AdaptivePath.jsx'))
 const LazyPlanner = lazy(() => import('./pages/Planner.jsx'))
-// ClickEffects 演示页面
-const LazyClickEffectsDemo = lazy(() => import('./pages/ClickEffectsDemo.jsx'))
+const LazyFeynman = lazy(() => import('./pages/Feynman.jsx'))
+const LazyReflections = lazy(() => import('./pages/Reflections.jsx'))
+// ClickEffects 演示页面：仅开发环境保留，生产构建里连 chunk 都不产出
+const LazyClickEffectsDemo = import.meta.env.DEV
+  ? lazy(() => import('./pages/ClickEffectsDemo.jsx'))
+  : null
 
 function App() {
   const initAuth = useStore((state) => state.initAuth)
@@ -149,10 +162,10 @@ function App() {
             <Route path="exam-papers" element={<ExamPapersPage />} />
             <Route path="exam-papers/:id/take" element={<ExamTakePage />} />
             <Route path="exam-papers/:id/result" element={<ExamResultPage />} />
+            <Route path="reflections" element={<ReflectionsPage />} />
+            <Route path="feynman" element={<FeynmanPage />} />
             {/* 旧路由保持 redirect */}
             <Route path="achievements" element={<Navigate to="/analytics" replace />} />
-            <Route path="reflections" element={<Navigate to="/analytics" replace />} />
-            <Route path="feynman" element={<Navigate to="/notes" replace />} />
             <Route path="exams" element={<Navigate to="/planner?tab=exams" replace />} />
             <Route path="ai-chat" element={<Navigate to="/notes" replace />} />
             <Route path="weekly-report" element={<Navigate to="/analytics?tab=weekly" replace />} />
@@ -161,7 +174,15 @@ function App() {
             <Route path="focus-center" element={<Navigate to="/dashboard" replace />} />
             <Route path="adaptive-path" element={<AdaptivePathPage />} />
             <Route path="planner" element={<PlannerPage />} />
-            <Route path="click-effects-demo" element={<Suspense fallback={<LoadingSpinner />}><LazyClickEffectsDemo /></Suspense>} />
+            {/* 点击效果演示页：仅开发环境挂载；生产构建访问直接回首页，且不产出演示页 chunk */}
+            <Route
+              path="click-effects-demo"
+              element={import.meta.env.DEV
+                ? <Suspense fallback={<LoadingSpinner />}><LazyClickEffectsDemo /></Suspense>
+                : <Navigate to="/dashboard" replace />}
+            />
+            {/* 未知路径兜底：没有这条时访问拼错的 URL 会渲染空 Layout，无提示也不跳转 */}
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Route>
         </Routes>
         <ClickEffectsOverlay />

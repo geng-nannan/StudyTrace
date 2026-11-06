@@ -212,7 +212,7 @@ export default function Reflections() {
             onReorder={reorderReflections}
             getItemKey={(ref) => ref.id}
             className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 outline-none"
-            renderItem={(ref, idx, isDragging) => {
+            renderItem={(ref) => {
               const config = TYPE_CONFIG[ref.type] || TYPE_CONFIG.daily
               return (
                 <div

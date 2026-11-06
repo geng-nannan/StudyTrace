@@ -6,8 +6,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { resolveNextAction } from '../../services/nextAction.js'
-import { URGENT, MEDIUM, LOW } from '../../services/reviewQueue.js'
-
+import { URGENT, MEDIUM } from '../../services/reviewQueue.js'
 const FAKE_NOW = '2026-07-27T10:00:00.000Z'
 
 beforeEach(() => {

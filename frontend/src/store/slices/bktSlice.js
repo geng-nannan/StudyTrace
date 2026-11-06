@@ -4,7 +4,6 @@
  */
 import { db } from '../../db/db.js'
 import { BKT_DEFAULTS, sm2ToBktPrio, calcBKTUpdate, calibratePTWithFlow, initBKTParams, getMasteryProbability } from '../../utils/bktFormulas.js'
-import ADAPTIVE_CONFIG from '../../config/env.js'
 
 import { generateId } from '../../utils/id.js'
 
@@ -33,7 +32,7 @@ export const createBktSlice = (set, get) => ({
 
         switch (type) {
           case 'updateResult': {
-            const { nodeId, updatedParams, pLDelta } = payload
+            const { nodeId, updatedParams } = payload
             const state = get()
             const currentParams = { ...state.bktParams }
 
@@ -90,7 +89,7 @@ export const createBktSlice = (set, get) => ({
           }
 
           case 'calibrateResult': {
-            const { nodeId, pT, calibrationFactor } = payload
+            const { nodeId, pT } = payload
             const state = get()
             const currentParams = { ...state.bktParams }
 

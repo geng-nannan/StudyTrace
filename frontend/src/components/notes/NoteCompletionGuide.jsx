@@ -10,14 +10,12 @@ import { useState, useMemo, useRef, useCallback } from 'react'
 import { CheckCircle, Plus } from '@phosphor-icons/react'
 
 export default function NoteCompletionGuide({
-  noteId,
   noteKnowledgePointIds = [],
   allKnowledgePoints = [],
   flashcardCount = 0,
   generatedCards = [],
   onLinkKnowledge,
   onGenerateCards,
-  onDeleteCard,
   onConfirmCards,
   onSkipDraft,
   onNavigateReview,

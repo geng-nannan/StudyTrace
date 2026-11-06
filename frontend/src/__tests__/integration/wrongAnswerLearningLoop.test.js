@@ -10,14 +10,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { create } from 'zustand'
 import { createWrongAnswerSlice } from '../../store/slices/wrongAnswerSlice.js'
 import { buildReviewQueue } from '../../services/reviewQueue.js'
-import { createSession, completeItem } from '../../services/reviewSession.js'
+import { createSession } from '../../services/reviewSession.js'
 import { WRONG_ANSWER_STATUS, canEnterWrongAnswerReview, transitionWrongAnswerStatus, TRANSITION_EVENTS } from '../../domain/wrongAnswerStatus.js'
 import { migrateV8WrongAnswerStatus } from '../../db/migration.js'
-import { db } from '../../db/db.js'
-import { STORAGE_KEYS } from '../../utils/storage.js'
-
+import '../../db/db.js'
+import '../../utils/storage.js'
 vi.mock('../../utils/storage.js', () => ({
-  loadDataSync: vi.fn((key) => null),
+  loadDataSync: vi.fn(() => null),
   saveDataSync: vi.fn(() => true),
   STORAGE_KEYS: {
     NOTES: 'smartstudy_notes_v2', FLASHCARDS: 'smartstudy_flashcards_v3',

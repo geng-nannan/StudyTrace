@@ -67,7 +67,7 @@ describe('PageGuide', () => {
   })
 
   it('关闭后消失', () => {
-    const { rerender } = render(<PageGuide {...defaultProps} />)
+    render(<PageGuide {...defaultProps} />)
     fireEvent.click(screen.getByText('知道了'))
     // After closing, the component returns null
     const { container } = render(<PageGuide {...defaultProps} />)

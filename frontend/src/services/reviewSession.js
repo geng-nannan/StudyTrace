@@ -34,11 +34,11 @@ function loadSession() {
 function saveSession(s) {
   try {
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(s))
-  } catch {}
+  } catch { /* sessionStorage 不可用时退化为内存会话 */ }
 }
 
 function clearSession() {
-  try { sessionStorage.removeItem(SESSION_KEY) } catch {}
+  try { sessionStorage.removeItem(SESSION_KEY) } catch { /* 同上 */ }
 }
 
 // ─── Pure functions ───────────────────────────────────────────

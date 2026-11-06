@@ -99,7 +99,7 @@ export default function AuthPage() {
           setLocalError(result.error || '发送失败')
         }
       }
-    } catch (err) {
+    } catch {
       setLocalError('操作失败，请稍后重试')
     } finally {
       setLoading(false)

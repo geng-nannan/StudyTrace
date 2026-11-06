@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useToast } from './ToastProvider.jsx'
@@ -28,7 +28,6 @@ export default function Layout() {
   const location = useLocation()
   const navigate = useNavigate()
   const toast = useToast()
-  const clearAllCache = useStore((s) => s.clearAllCache)
   const globalSearch = useStore((s) => s.globalSearch)
   const recentlyDeleted = useStore((s) => s.recentlyDeleted)
   const undoDelete = useStore((s) => s.undoDelete)
@@ -40,7 +39,6 @@ export default function Layout() {
   const loadGraphFromDB = useStore((s) => s.loadGraphFromDB)
   const graphLoadStatus = useStore((s) => s.graphLoadStatus)
   const graphLoadWarning = useStore((s) => s.graphLoadWarning)
-  const dataLoaded = useStore((s) => s.dataLoaded)
 
   // 应用启动：加载 IndexedDB 数据（仅当状态为 idle 时执行一次）
   const dataLoadStatus = useStore((s) => s.dataLoadStatus)
@@ -171,8 +169,8 @@ export default function Layout() {
     else if (type === 'flashcard') navigate('/flashcards')
     else if (type === 'node') navigate('/adaptive-path')
     else if (type === 'wrongAnswer') navigate(`/wrong-answers/${item.id}`)
-    else if (type === 'reflection') navigate('/analytics')
-    else if (type === 'feynman') navigate('/notes')
+    else if (type === 'reflection') navigate('/reflections')
+    else if (type === 'feynman') navigate('/feynman')
   }
 
   const isActive = (path) => location.pathname === path

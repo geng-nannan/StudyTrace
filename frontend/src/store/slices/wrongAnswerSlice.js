@@ -554,7 +554,7 @@ export const createWrongAnswerSlice = (set, get) => ({
   },
 
   /** 提交错题复测结果（异步 DB 事务，sessionId 必填） */
-  submitWrongAnswerReview: async ({ wrongAnswerId, answerText, rating, reviewedAt, sessionId, itemId, isCorrect, selfAssessed }) => {
+  submitWrongAnswerReview: async ({ wrongAnswerId, answerText, rating, reviewedAt, sessionId, isCorrect, selfAssessed }) => {
     if (!wrongAnswerId || !answerText?.trim() || !['again', 'hard', 'good', 'easy'].includes(rating)) {
       return { success: false, error: '参数校验失败：需要有效 wrongAnswerId、answerText、rating' }
     }
@@ -572,8 +572,6 @@ export const createWrongAnswerSlice = (set, get) => ({
 
     const log = get().wrongAnswerReviewLog || []
     const now = new Date().toISOString()
-    const today = now.slice(0, 10)
-    const prevConsec = wa.consecutiveCorrect ?? 0
 
     // ── 真实正确判定 ──
     // 客观题：isCorrect 由 gradeObjectiveAnswer 产生（传入的参数）
@@ -1131,8 +1129,6 @@ export const createWrongAnswerSlice = (set, get) => ({
 
   /** 重新加载错题（使用未包装 helper，不先清空） */
   reloadWrongAnswers: async () => {
-    const oldItems = get().wrongAnswers
-    const oldPagination = get().wrongAnswersPagination || {}
     try {
       const { items, totalCount, hasMore } = await get().fetchWrongAnswerPage({ page: 1 })
       set({
@@ -1148,18 +1144,14 @@ export const createWrongAnswerSlice = (set, get) => ({
 
   /** 分页查询 helper（未包装，用于 reload/loadMore 共享） */
   fetchWrongAnswerPage: async ({ page = 1, pageSize = 50 } = {}) => {
-    try {
-      const totalCount = await db.wrongAnswers.count()
-      const items = await db.wrongAnswers
-        .orderBy('createdAt')
-        .reverse()
-        .offset((page - 1) * pageSize)
-        .limit(pageSize)
-        .toArray()
-      return { items, totalCount, hasMore: (page * pageSize) < totalCount }
-    } catch (err) {
-      throw err
-    }
+    const totalCount = await db.wrongAnswers.count()
+    const items = await db.wrongAnswers
+      .orderBy('createdAt')
+      .reverse()
+      .offset((page - 1) * pageSize)
+      .limit(pageSize)
+      .toArray()
+    return { items, totalCount, hasMore: (page * pageSize) < totalCount }
   },
 
   /** 从 Dexie 按主键加载单条错题（异常向上抛；真正不存在返回 null） */

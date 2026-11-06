@@ -11,7 +11,7 @@ vi.mock('../../services/aiClient.js', () => ({
 }))
 
 vi.mock('../../utils/storage.js', () => ({
-  loadDataSync: vi.fn((key) => null),
+  loadDataSync: vi.fn(() => null),
   saveDataSync: vi.fn(() => true),
   STORAGE_KEYS: {
     NOTES: 'smartstudy_notes_v2', FLASHCARDS: 'smartstudy_flashcards_v3', FOLDERS: 'smartstudy_folders',

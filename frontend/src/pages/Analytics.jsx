@@ -94,8 +94,6 @@ export default function Analytics() {
   }, [notes, flashcards, wrongAnswers])
 
   const currentStreak = streak?.current || 0
-  const totalNotes = notes.length
-  const totalFlashcards = flashcards.length
 
   const hasStudyData = notes.length > 0 || flashcards.length > 0 || wrongAnswers.length > 0 || graphNodes.length > 0
 

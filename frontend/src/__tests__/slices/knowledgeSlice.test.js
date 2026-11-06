@@ -4,10 +4,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { create } from 'zustand'
 import { createKnowledgeSlice } from '../../store/slices/knowledgeSlice.js'
-import { DEMO_GRAPH_NODES, DEMO_GRAPH_LINKS } from '../../data/demoKnowledge.js'
-
+import '../../data/demoKnowledge.js'
 vi.mock('../../utils/storage.js', () => ({
-  loadDataSync: vi.fn((key) => null),
+  loadDataSync: vi.fn(() => null),
   saveDataSync: vi.fn(() => true),
 }))
 

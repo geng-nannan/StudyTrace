@@ -8,7 +8,7 @@
  * - loadMoreWrongAnswers 追加并去重
  * - reloadWrongAnswers 初始加载 50 条 + 设置 hasMore
  */
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { create } from 'zustand'
 import { createWrongAnswerSlice } from '../../store/slices/wrongAnswerSlice.js'
 
@@ -64,11 +64,6 @@ function mockRecords(count) {
 
 describe('wrongAnswerPageBoundary', () => {
   let store
-
-  function initStore(records) {
-    // 创建 store 时手动推入错误回答列表
-    store.setState({ wrongAnswers: records })
-  }
 
   beforeEach(() => {
     store = create((set, get) => ({

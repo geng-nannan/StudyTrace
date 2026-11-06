@@ -59,35 +59,35 @@ describe('migrateV8WrongAnswerStatus', () => {
 
   it('confirmed 状态推导正确', async () => {
     await db.wrongAnswers.add(makeWA({ correctAnswer: '', reviewed: false, nextReviewDate: null }))
-    const result = await migrateV8WrongAnswerStatus()
+    await migrateV8WrongAnswerStatus()
     const items = await db.wrongAnswers.toArray()
     expect(items[0].status).toBe(WRONG_ANSWER_STATUS.CONFIRMED)
   })
 
   it('corrected 状态推导正确', async () => {
     await db.wrongAnswers.add(makeWA({ reviewed: false, nextReviewDate: null }))
-    const result = await migrateV8WrongAnswerStatus()
+    await migrateV8WrongAnswerStatus()
     const items = await db.wrongAnswers.toArray()
     expect(items[0].status).toBe(WRONG_ANSWER_STATUS.CORRECTED)
   })
 
   it('reviewing 状态推导正确', async () => {
     await db.wrongAnswers.add(makeWA({ reviewed: true }))
-    const result = await migrateV8WrongAnswerStatus()
+    await migrateV8WrongAnswerStatus()
     const items = await db.wrongAnswers.toArray()
     expect(items[0].status).toBe(WRONG_ANSWER_STATUS.REVIEWING)
   })
 
   it('mastered 状态推导正确', async () => {
     await db.wrongAnswers.add(makeWA({ graduated: true }))
-    const result = await migrateV8WrongAnswerStatus()
+    await migrateV8WrongAnswerStatus()
     const items = await db.wrongAnswers.toArray()
     expect(items[0].status).toBe(WRONG_ANSWER_STATUS.MASTERED)
   })
 
   it('archived 状态推导正确', async () => {
     await db.wrongAnswers.add(makeWA({ archived: true }))
-    const result = await migrateV8WrongAnswerStatus()
+    await migrateV8WrongAnswerStatus()
     const items = await db.wrongAnswers.toArray()
     expect(items[0].status).toBe(WRONG_ANSWER_STATUS.ARCHIVED)
   })

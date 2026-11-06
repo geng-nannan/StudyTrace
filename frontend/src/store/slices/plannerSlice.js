@@ -4,16 +4,14 @@
  * 基于 BKT 掌握概率 + 考试 + 错题 → AI 生成每日任务
  * 双重写入：Zustand state + Dexie IndexedDB
  */
-import { saveDataSync, loadDataSync } from '../../utils/storage.js'
+import { saveDataSync } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
-import { env } from '../../config/env.js'
+import '../../config/env.js'
 import { generateId } from '../../utils/id.js'
 import { getMonday, getWeekDateList } from '../../utils/date.js'
 
 const STORAGE_KEY = 'studytrace_study_tasks'
 
-const DEFAULT_PRIORITIES = { high: '高', medium: '中', low: '低' }
-const DEFAULT_STATUSES = { pending: '待开始', 'in-progress': '进行中', completed: '已完成', skipped: '已跳过' }
 
 export const createPlannerSlice = (set, get) => ({
   // ==================== State ====================

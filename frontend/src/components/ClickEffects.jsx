@@ -612,16 +612,14 @@ function WaveEffect({ x, y, config, isReversing }) {
 
 export function ClickEffectsOverlay() {
   const context = useContext(ClickEffectsContext)
-
-  if (!context) {
-    console.warn('[ClickEffects] 请先使用 <ClickEffectsProvider> 包裹你的应用')
-    return null
-  }
-
-  const { state, ANIMATION_TYPES } = context
+  const state = context?.state
 
   // 全局点击监听
+  // Hook 必须无条件调用：context 缺失时提前 return 会让 Hook 顺序随渲染变化，
+  // Provider 一旦晚挂载/被卸载就会触发 React 的 Hook 顺序错误，所以守卫放进 effect 内。
   useEffect(() => {
+    if (!context || !state) return undefined
+
     const handleClick = (e) => {
       // 忽略特定元素
       if (e.target.closest('button, a, input, textarea, select, [role="button"], .no-click-effect')) {
@@ -647,7 +645,14 @@ export function ClickEffectsOverlay() {
     }
 
     return () => window.removeEventListener('click', handleClick, true)
-  }, [state.config.enabled, state.config.throttle, state.lastClickTime, context])
+  }, [context, state])
+
+  if (!context) {
+    console.warn('[ClickEffects] 请先使用 <ClickEffectsProvider> 包裹你的应用')
+    return null
+  }
+
+  const { ANIMATION_TYPES } = context
 
   // 渲染动画
   const renderEffect = (effect) => {

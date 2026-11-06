@@ -7,7 +7,7 @@
  * - 非法日期修正为 null
  * - 缺失字段正确处理
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import Dexie from 'dexie'
 import 'fake-indexeddb/auto'
 

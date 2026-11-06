@@ -123,7 +123,7 @@ describe('NextStepBanner', () => {
   })
 
   it('dismissed 后返回 null', () => {
-    const { container, rerender } = render(
+    render(
       <MemoryRouter>
         <NextStepBanner title="测试" />
       </MemoryRouter>

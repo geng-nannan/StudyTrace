@@ -13,7 +13,6 @@ export default function FeynmanCoveragePanel({ sessionId, nodeId }) {
   const calculateCoverageScore = useStore((s) => s.calculateCoverageScore)
   const getNodeMastery = useStore((s) => s.getNodeMastery)
   const getMasteryColor = useStore((s) => s.getMasteryColor)
-  const feynmanSessions = useStore((s) => s.feynmanSessions)
   const masteryMilestones = useStore((s) => s.masteryMilestones)
 
   const coverage = useMemo(() => {

@@ -161,7 +161,7 @@ export default function AdaptivePath() {
     return map
   }, [graphNodes, bktParams])
 
-  const handleGraphNodeClick = useCallback((node) => {
+  const handleGraphNodeClick = useCallback(() => {
     // Browse mode node click: 组件内部详情面板已展示节点信息；
     // 保持浏览模式上下文，不强制切 Tab（深链 ?node= 才会跳详情侧栏）
   }, [])

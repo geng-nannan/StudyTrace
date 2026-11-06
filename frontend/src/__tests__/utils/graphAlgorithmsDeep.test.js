@@ -2,27 +2,10 @@
  * Graph Algorithms 深度验证 — ZPD 过滤正确性、拓扑排序、BFS 边界条件
  */
 import { describe, it, expect } from 'vitest'
-import {
-  bfsFromMastered,
-  filterByZPD,
-  calculateZpdScore,
-  topologicalSort,
-  detectCycle,
-  getPrerequisites,
-  getDependencyCount,
-  inferLinkDirection,
-} from '../../utils/graphAlgorithms.js'
-
+import { bfsFromMastered, filterByZPD, calculateZpdScore, topologicalSort, detectCycle, getPrerequisites } from '../../utils/graphAlgorithms.js'
 // ==================== ZPD 过滤正确性 ====================
 
 describe('ZPD Filtering — Correctness', () => {
-  const testNodes = [
-    { id: '1', label: 'A', difficultyLevel: 1 },
-    { id: '2', label: 'B', difficultyLevel: 2 },
-    { id: '3', label: 'C', difficultyLevel: 3 },
-    { id: '4', label: 'D', difficultyLevel: 4 },
-    { id: '5', label: 'E', difficultyLevel: 5 },
-  ]
 
   it('30-70% ZPD range should filter exactly at boundaries', () => {
     const masteryMap = {

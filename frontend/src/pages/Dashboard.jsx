@@ -124,7 +124,6 @@ export default memo(function Dashboard() {
   // Progress stats
   const progress = useMemo(() => {
     if (!summary) return { weeklyReviews: 0, dueWrongCount: 0, knowledgeCount: 0, totalKnowledge: 0 }
-    const dueCount = (summary.dueFlashcards || []).length + (summary.dueWrongAnswers || []).length
     return {
       weeklyReviews: (summary.weeklyReviews || 0) + (summary.wrongAnswerWeekly || 0),
       dueWrongCount: (summary.dueFlashcardCount ?? summary.dueFlashcards?.length ?? 0) +

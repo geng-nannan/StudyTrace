@@ -6,19 +6,8 @@
  *
  * @module nextAction
  */
-import { URGENT, HIGH, MEDIUM, LOW, NONE } from './reviewQueue.js'
-
-// ─── Route Map ────────────────────────────────────────────────
-
-const ROUTE_MAP = {
-  wrongAnswer:      (id) => id ? `/wrong-answers/${id}` : '/wrong-answers',
-  flashcard:        (id) => id ? `/review?type=flashcard&id=${id}` : '/review',
-  exam:             ()   => '/planner?tab=exams',
-  plannerTask:      ()   => '/planner',
-  weakKnowledge:    (id) => id ? `/adaptive-path?node=${id}` : '/adaptive-path',
-  firstCapture:     ()   => '/wrong-answers?capture=scan',
-  collectKnowledge: ()   => '/notes?action=new',
-}
+import { URGENT, MEDIUM, LOW } from './reviewQueue.js'
+import { ROUTE_MAP } from './routes.js'
 
 // ─── Priority Helpers ─────────────────────────────────────────
 
@@ -36,7 +25,7 @@ function _isPast(dateStr) {
 
 function _daysUntil(dateStr) {
   if (!dateStr) return Infinity
-  const diff = new Date(dateStr) - new Date()
+  const diff = new Date(dateStr).getTime() - Date.now()
   return Math.ceil(diff / 86400000)
 }
 
@@ -45,16 +34,17 @@ function _daysUntil(dateStr) {
 /**
  * 根据当前数据解析用户下一步最应该做的事。
  *
- * @param {Object} options
- * @param {Array}  options.notes - 所有笔记
- * @param {Array}  options.wrongAnswers - 所有错题
- * @param {Array}  options.flashcards - 所有闪卡
- * @param {Array}  options.graphNodes - 知识图谱节点
- * @param {Array}  options.studyTasks - 学习计划任务
- * @param {Array}  options.exams - 考试列表
+ * @param {Object} [options]
+ * @param {Array}  [options.notes] - 所有笔记
+ * @param {Array}  [options.wrongAnswers] - 所有错题
+ * @param {Array}  [options.flashcards] - 所有闪卡
+ * @param {Array}  [options.graphNodes] - 知识图谱节点
+ * @param {Array}  [options.studyTasks] - 学习计划任务
+ * @param {Array}  [options.exams] - 考试列表
  * @param {Array}  [options.reviewQueue] - 可选的预计算队列，不传则内部构建
- * @returns {{ type: string, title: string, description: string,
- *            reason: string, buttonLabel: string, route: string, priority: number }}
+ * @returns {{ type: string, title: string, description: string, reason: string,
+ *             buttonLabel: string, route: string, priority: number,
+ *             remainingItems: Array, remainingCount: number }}
  */
 export function resolveNextAction({
   notes = [],
@@ -95,7 +85,7 @@ export function resolveNextAction({
 
   // 5. Exams
   const upcomingExams = (exams || []).filter(e => e.examDate && _daysUntil(e.examDate) >= 0 && _daysUntil(e.examDate) <= 7)
-  if (upcomingExams.length) candidates.push({ type: 'exam', priority: 5, items: upcomingExams.sort((a, b) => new Date(a.examDate) - new Date(b.examDate)) })
+  if (upcomingExams.length) candidates.push({ type: 'exam', priority: 5, items: upcomingExams.sort((a, b) => new Date(a.examDate).getTime() - new Date(b.examDate).getTime()) })
 
   // 6. Today tasks
   const todayTasks = (studyTasks || []).filter(t => t.dueDate && _daysUntil(t.dueDate) >= 0 && _daysUntil(t.dueDate) <= 1)
@@ -118,9 +108,6 @@ export function resolveNextAction({
     )
 
     // Collect remaining items (same priority group siblings + lower priority groups)
-    const topKey = top.type === 'wrongAnswer' || top.type === 'flashcard'
-      ? `${top.type}-${topItem.sourceId}`
-      : `${top.type}-${topItem.id || ''}`
     const allRemaining = []
     // Same group items after the picked one
     top.items.slice(1).forEach(item => {
@@ -134,7 +121,7 @@ export function resolveNextAction({
     })
 
     return {
-      ...primary,
+      .../** @type {any} */ (primary || {}),
       remainingItems: allRemaining.slice(0, 5),
       remainingCount: allRemaining.length,
     }
@@ -169,8 +156,8 @@ function _toQueueItem(item, type) {
 
 function _pickEarliest(items) {
   return items.sort((a, b) => {
-    const aDate = a.dueAt ? new Date(a.dueAt) : new Date(0)
-    const bDate = b.dueAt ? new Date(b.dueAt) : new Date(0)
+    const aDate = a.dueAt ? new Date(a.dueAt).getTime() : 0
+    const bDate = b.dueAt ? new Date(b.dueAt).getTime() : 0
     return aDate - bDate
   })[0]
 }

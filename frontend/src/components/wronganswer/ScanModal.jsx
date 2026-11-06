@@ -1,10 +1,12 @@
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback, useMemo, useRef, useEffect } from 'react'
 import { useDropzone } from 'react-dropzone'
 import imageCompression from 'browser-image-compression'
 import { useStore } from '../../store/useStore.js'
-import { env } from '../../config/env.js'
+import '../../config/env.js'
 import { useToast } from '../ToastProvider.jsx'
 import CuteIcon from '../CuteIcon.jsx'
+import PageCornerEditor from './PageCornerEditor.jsx'
+import { rectifyImageFile } from '../../lib/pageRectify.js'
 
 const SUBJECTS = ['语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '道法', '其他']
 
@@ -87,12 +89,145 @@ function throwIfApiError(result) {
   throw err
 }
 
+/* ── 取消 / 错误提示（契约 §2.7 取消、§2.8 错误码表、§5.1 UI 契约） ────────── */
+
+/**
+ * 取消等待时的提示语。
+ * 请求可能已经发出、上游可能仍在处理，所以只能说「不再等待、结果不采用」，
+ * **不得**声称「已停止上游处理」这类做不到的承诺。
+ */
+export const SCAN_CANCELLED_MESSAGE =
+  '已取消等待本次识别，这次的结果不会被采用。可以调整图片后重新开始识别。'
+
+/** fetch 被 abort 时抛出的错误（DOMException.name === 'AbortError'） */
+export function isAbortError(err) {
+  return !!err && (err.name === 'AbortError' || err.code === 'ABORT_ERR')
+}
+
+/**
+ * 401/403 优先解释为「应用登录 / 本机配对」，指向应用自身的设置入口，
+ * 普通用户只看前半句即可操作。
+ * 后半句按产品决策（2026-10-24）补回自部署自救路径：认证失败在自部署场景
+ * 往往是后端 AI 密钥失效，只指向「服务配对」会把维护者卡住。
+ * 仍不写任何准确率/成功率数字，也不引导普通用户改配置。
+ */
+const AUTH_MESSAGE =
+  '登录状态已失效，请重新登录后重试。若使用本机模式，请到「设置 → 高级 → 服务配对」检查配对是否仍然有效。' +
+  '以上处理后仍提示认证失败时，通常是后端 AI 密钥失效：自部署/维护者可检查 backend/.env 中的 DEEPSEEK_API_KEY_1 是否有效，修改后重启后端服务'
+/** 部署方/AI 服务配置问题：归入维护者诊断，不引导普通用户去动配置或密钥 */
+const MAINTAINER_MESSAGE =
+  '维护者诊断：后端请求的 AI 模型与部署配置不一致。这属于服务端配置问题，请联系维护者处理，普通用户无需改动任何配置'
+const RATE_MESSAGE = '请求过于频繁，请稍后重试'
+const TIMEOUT_MESSAGE = '识别超时，请减少图片数量后重试'
+const BUSY_MESSAGE = 'AI 服务排队已满，请稍后重试'
+const OUTPUT_INVALID_MESSAGE = 'AI 返回格式异常，请重试'
+const IMAGE_MESSAGE = '图片过多或过大：请减少图片数量，或压缩图片后重试'
+const REJECTED_MESSAGE =
+  '图片识别请求被拒绝。可能原因：\n' +
+  '• 图片过大或过多：请减少图片数量后重试\n' +
+  '• 图片质量问题：请确保是清晰的试卷照片\n' +
+  '• 若以上均无问题，可能是 AI 服务暂时不可用，请稍后重试'
+/** 既有文案（契约要求保持不变）：原卷槽位里没有题目 */
+const ORIGIN_EMPTY_MESSAGE =
+  '原卷上没有识别到题目。请确认「原卷」槽位放的是印有题目的试卷照片，题目拍全、题号拍清楚后重试'
+/** 未知错误的通用可重试提示 */
+const RETRY_SUFFIX = '请稍后重试；若反复失败，可减少图片数量或改用手动录入。'
+
+/** 业务错误码 → 用户可执行提示（契约 §2.8） */
+const MESSAGE_BY_CODE = {
+  AUTH_REQUIRED: AUTH_MESSAGE,
+  MODEL_CONFIG_MISMATCH: MAINTAINER_MESSAGE,
+  RATE_LIMITED: RATE_MESSAGE,
+  AI_TIMEOUT: TIMEOUT_MESSAGE,
+  AI_BUSY: BUSY_MESSAGE,
+  AI_OUTPUT_INVALID: OUTPUT_INVALID_MESSAGE,
+  ORIGIN_NO_QUESTIONS: ORIGIN_EMPTY_MESSAGE,
+  TOO_MANY_IMAGES: IMAGE_MESSAGE,
+  IMAGE_TOO_LARGE: IMAGE_MESSAGE,
+  IMAGES_TOO_LARGE_TOTAL: IMAGE_MESSAGE,
+}
+
+/** HTTP 状态兜底（顺序在错误码之后、message 之前） */
+const MESSAGE_BY_STATUS = {
+  400: REJECTED_MESSAGE,
+  401: AUTH_MESSAGE,
+  403: AUTH_MESSAGE,
+  413: IMAGE_MESSAGE,
+  429: RATE_MESSAGE,
+  502: OUTPUT_INVALID_MESSAGE,
+  503: BUSY_MESSAGE,
+  504: TIMEOUT_MESSAGE,
+}
+
+/**
+ * 后端或上游可能把「改 .env / 换 API Key」这类部署方诊断塞进 message。
+ * 普通用户既没有那个文件也不该碰密钥，这类原文一律不透传。
+ */
+const DEPLOY_ONLY_HINT = /(\.env|api[_\s-]?key|密钥)/i
+
+function safeDetail(message) {
+  const text = typeof message === 'string' ? message.trim() : ''
+  if (!text || DEPLOY_ONLY_HINT.test(text)) return ''
+  return text.replace(/[。；;]\s*$/, '')
+}
+
+/**
+ * 把一次识别失败映射成用户可执行的中文提示。
+ * 优先级：业务错误码（err.code）→ HTTP 状态（err.status）→ message 里的状态码 → 通用可重试提示。
+ */
+export function mapScanError(err) {
+  const code = err?.code
+  if (code && MESSAGE_BY_CODE[code]) return MESSAGE_BY_CODE[code]
+
+  const status = err?.status
+  if (status && MESSAGE_BY_STATUS[status]) return MESSAGE_BY_STATUS[status]
+
+  const message = typeof err?.message === 'string' ? err.message : ''
+  const statusInMessage = message.match(/(?:^|\D)(400|401|403|413|429|502|503|504)(?:\D|$)/)
+  if (statusInMessage) return MESSAGE_BY_STATUS[Number(statusInMessage[1])]
+
+  const detail = safeDetail(message)
+  return detail ? `${detail}。${RETRY_SUFFIX}` : RETRY_SUFFIX
+}
+
+/**
+ * 过期响应判据（A13）：只有「仍是当前令牌」「请求没有被 abort」「响应批次号与当前活动批次一致」
+ * 三个条件都成立，才允许写入结果（否则不得写状态、不得触发上层保存）。
+ * batchId 由后端在响应里下发，请求发出时客户端还不知道，所以首个响应（活动批次为 null）总是接受。
+ */
+export function shouldAcceptScanResponse({
+  requestToken, currentToken, aborted, responseBatchId, activeBatchId,
+}) {
+  if (requestToken !== currentToken) return false
+  if (aborted) return false
+  if (activeBatchId && responseBatchId && activeBatchId !== responseBatchId) return false
+  return true
+}
+
+/**
+ * 观测日志（契约 §2.7：SC-11 取消 / SC-14 可比较评测记录）：
+ * 只记批次、阶段、耗时、题数、prompt 版本与错误码。
+ * **绝不记**图片 Base64、凭证、题干全文——日志会留在用户机器上。
+ */
+function logScan(phase, { batchId, elapsedMs, count, code, promptVersion, mode } = {}) {
+  const parts = [`阶段=${phase}`]
+  if (mode) parts.push(`mode=${mode}`)
+  if (batchId) parts.push(`batchId=${batchId}`)
+  if (elapsedMs != null) parts.push(`耗时=${elapsedMs}ms`)
+  if (count != null) parts.push(`题数=${count}`)
+  // promptVersion 由后端下发（当前 'scan-v2'）：换 prompt 后必须还能区分「哪一版prompt 的结果」
+  if (promptVersion) parts.push(`promptVersion=${promptVersion}`)
+  if (code) parts.push(`code=${code}`)
+  console.info(`[ScanModal] ${parts.join(' ')}`)
+}
+
 /**
  * 单个上传槽位。答题卡的识别质量取决于「题号能否看清、字迹是否占满画面」，
  * 因此原卷槽位与答题卡槽位要给不同的拍摄指引，而不是混在一个拖拽区里。
  */
 function ScanSlot({
-  slot, files, onAdd, onRemove, onRotate, rotations, disabled, totalCount, maxTotal, error,
+  slot, files, onAdd, onRemove, onRotate, onRectify, rotations, rectifiedKeys = [],
+  disabled, totalCount, maxTotal, error,
 }) {
   const onDrop = useCallback((accepted, rejections = []) => {
     if (rejections.length > 0) {
@@ -168,6 +303,7 @@ function ScanSlot({
             const key = fileKey(file)
             const deg = rotations[key] || 0
             const thumb = file.__thumb
+            const rectified = rectifiedKeys.includes(key)
             return (
               <div key={key} className="relative group aspect-square rounded-lg overflow-hidden bg-gray-100">
                 {thumb ? (
@@ -204,7 +340,22 @@ function ScanSlot({
                     >
                       ✕
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => onRectify(file)}
+                      className="absolute bottom-6 left-1 h-5 px-1.5 bg-blue-600/90 text-white rounded-md
+                        text-[10px] leading-none flex items-center justify-center opacity-0
+                        group-hover:opacity-100 transition-opacity hover:bg-blue-700"
+                      title="框出纸面四角，裁掉桌面背景与梯形透视"
+                    >
+                      校边
+                    </button>
                   </>
+                )}
+                {rectified && (
+                  <span className="absolute bottom-6 right-1 text-[10px] leading-none px-1 py-0.5 rounded bg-blue-600 text-white">
+                    已校
+                  </span>
                 )}
                 <div className="absolute bottom-0 left-0 right-0 bg-black/50 text-white text-[10px] px-1 py-0.5 truncate">
                   {file.name}
@@ -220,11 +371,38 @@ function ScanSlot({
 
 export default function ScanModal({ open, onClose, onComplete }) {
   const [scanMode, setScanMode] = useState('single')
-  const [activeSlot, setActiveSlot] = useState('origin')
+  // 只保留 setter：当前没有消费方读取 activeSlot，但切换槽位仍需写入状态
+  const [, setActiveSlot] = useState('origin')
   const [slotErrors, setSlotErrors] = useState({})
   const [filesBySlot, setFilesBySlot] = useState(() => ({ origin: [], sheet: [], single: [] }))
   // 每张图的旋转角度（key = fileKey），用于纠正倒置/侧躺照片
   const [rotations, setRotations] = useState({})
+  // 每张图的校边四角（key = fileKey，值为归一化 [[x,y] 乘 4]），上传时据此做透视校正
+  const [rectifyCorners, setRectifyCorners] = useState({})
+  // 正在编辑四角的文件；null 表示四角编辑器关闭
+  const [rectifyTarget, setRectifyTarget] = useState(null)
+  // 取消提示单独存本地状态：用户主动取消不是「失败」，不该占用红色错误框
+  const [cancelNotice, setCancelNotice] = useState('')
+
+  /* A13：请求令牌 / AbortController / 已落地批次号。
+     用 ref 而非 state，是因为它们不参与渲染，却必须在 await 之间读到最新值
+     （同一个闭包里的 state 永远是发起时的旧值，挡不住迟到的响应）。 */
+  const scanTokenRef = useRef(0)
+  const abortRef = useRef(null)
+  const activeBatchIdRef = useRef(null)
+  const scanStartedAtRef = useRef(0)
+
+  /**
+   * 作废在途请求：令牌自增让所有迟到响应失效，再 abort 让后端/网络层尽快停下。
+   * 取消、关闭弹窗、组件卸载都走这里（契约 §2.7）。
+   */
+  const abortInFlight = useCallback(() => {
+    scanTokenRef.current += 1
+    activeBatchIdRef.current = null
+    const controller = abortRef.current
+    abortRef.current = null
+    if (controller && !controller.signal.aborted) controller.abort()
+  }, [])
 
   const toast = useToast()
   const setScanningStatus = useStore(s => s.setScanningStatus)
@@ -249,6 +427,8 @@ export default function ScanModal({ open, onClose, onComplete }) {
     setSubject('')
     setIsScanning(false)
     setRotations({})
+    setRectifyCorners({})
+    setRectifyTarget(null)
     setSlotErrors({})
     setScanMode('single')
     setActiveSlot('origin')
@@ -260,9 +440,29 @@ export default function ScanModal({ open, onClose, onComplete }) {
   }, [setScanningStatus, liveThumbs])
 
   const handleClose = useCallback(() => {
+    // 契约 §2.7 / A13：关闭弹窗必须中止在途请求，否则迟到的响应会写进已经关掉的面板
+    abortInFlight()
     resetState()
     onClose()
-  }, [onClose, resetState])
+  }, [abortInFlight, onClose, resetState])
+
+  // 组件卸载（父级直接卸载本弹窗）同样要中止在途请求，避免对已卸载组件 setState
+  useEffect(() => () => abortInFlight(), [abortInFlight])
+
+  /**
+   * 取消等待本次识别（契约 §2.7）。
+   * 与「关闭」的区别：弹窗保持打开、已选图片与科目都不清空，用户可以直接重试。
+   * 措辞上只承诺「不再等待、结果不采用」——请求可能已经发出、上游可能仍在处理，
+   * 所以**不得**声称「已停止上游处理」。
+   */
+  const handleCancelScan = useCallback(() => {
+    abortInFlight()
+    // in-flight 的 catch 也会走一遍取消分支，但那里可能因为字段时序读不到最新状态，
+    // 这里同步落一次，保证按钮点下去界面立刻有反馈
+    setScanningStatus({ isScanning: false, progress: '', error: null })
+    setIsScanning(false)
+    setCancelNotice(SCAN_CANCELLED_MESSAGE)
+  }, [abortInFlight, setScanningStatus])
 
   /**
    * 加入文件（在槽位内完成上限判断，这里只负责落盘 + 生成缩略图）。
@@ -295,6 +495,20 @@ export default function ScanModal({ open, onClose, onComplete }) {
     setRotations(prev => ({ ...prev, [key]: ((prev[key] || 0) + 90) % 360 }))
   }, [])
 
+  /** 打开四角编辑器 */
+  const openRectify = useCallback((file) => setRectifyTarget(file), [])
+
+  /**
+   * 确认四角：这里只记录参数，真正的重采样留到点「开始识别」时做。
+   * 用户可能反复调四个角，每调一次就重算一张全尺寸图是纯浪费。
+   */
+  const confirmRectify = useCallback((corners) => {
+    const file = rectifyTarget
+    if (!file) return
+    setRectifyCorners(prev => ({ ...prev, [fileKey(file)]: corners }))
+    setRectifyTarget(null)
+  }, [rectifyTarget])
+
   /** 切模式时保留另一类图片：单张扫描里选的那一摞通常就是答题卡 */
   const switchMode = useCallback((mode) => {
     if (mode === scanMode) return
@@ -315,6 +529,15 @@ export default function ScanModal({ open, onClose, onComplete }) {
   const handleStartScan = useCallback(async () => {
     if (!canStart) return
 
+    // 每次开扫都是一次新批次：旧的在途请求先作废，再取新令牌与控制器
+    abortInFlight()
+    const controller = new AbortController()
+    abortRef.current = controller
+    const token = scanTokenRef.current
+    const signal = controller.signal
+    scanStartedAtRef.current = Date.now()
+    setCancelNotice('')
+
     setIsScanning(true)
     setScanningStatus({ isScanning: true, progress: '正在压缩图片...', lastResult: null, error: null })
 
@@ -330,17 +553,27 @@ export default function ScanModal({ open, onClose, onComplete }) {
         const upright = []
         for (let i = 0; i < list.length; i++) {
           const file = list[i]
-          const deg = rotations[fileKey(file)] || 0
-          if (!deg) {
-            upright.push(file)
-            continue
+          const key = fileKey(file)
+          let next = file
+          const deg = rotations[key] || 0
+          if (deg) {
+            try {
+              next = await rotateImageFile(file, deg)
+            } catch (rotateErr) {
+              console.warn('图片旋转失败，使用原图:', rotateErr)
+            }
           }
-          try {
-            upright.push(await rotateImageFile(file, deg))
-          } catch (rotateErr) {
-            console.warn('图片旋转失败，使用原图:', rotateErr)
-            upright.push(file)
+          // 校边必须排在旋转之后：四角是按「转正后看到的画面」框出来的
+          const quad = rectifyCorners[key]
+          if (quad) {
+            setScanningStatus({ progress: `${label}正在校边 (${offset + i + 1}/${totalSource})...` })
+            try {
+              next = await rectifyImageFile(next, quad)
+            } catch (rectifyErr) {
+              console.warn('页面校正失败，使用原图:', rectifyErr)
+            }
           }
+          upright.push(next)
         }
 
         // Step 1: Compress images（识别质量取决于长边像素，压缩目标 2048px / 0.5MB）
@@ -358,9 +591,12 @@ export default function ScanModal({ open, onClose, onComplete }) {
         // Step 1.5: 本地预检——压缩失败会退回原图，超限时不必发出必然被拒的请求
         const oversizeIndex = compressed.findIndex(f => f.size > MAX_DECODED_BYTES_PER_IMAGE)
         if (oversizeIndex >= 0) {
-          throw new Error(
+          const oversize = new Error(
             `「${label}」第 ${oversizeIndex + 1} 张图片超过 4MB（服务端单图上限）。请压缩该图或重新拍摄后再识别`
           )
+          // 本地预检错误已经是给用户看的最终文案，catch 里原样透传（不叠加通用重试后缀）
+          oversize.code = 'SCAN_LOCAL_PRECHECK'
+          throw oversize
         }
         return compressed
       }
@@ -371,9 +607,11 @@ export default function ScanModal({ open, onClose, onComplete }) {
 
       const totalBytes = allReady.reduce((sum, f) => sum + f.size, 0)
       if (totalBytes > MAX_DECODED_BYTES_TOTAL) {
-        throw new Error(
+        const oversizeTotal = new Error(
           `图片总大小超过 12MB（服务端单次上限）。请减少张数或压缩后再识别`
         )
+        oversizeTotal.code = 'SCAN_LOCAL_PRECHECK'
+        throw oversizeTotal
       }
 
       // Step 2: Convert to base64
@@ -387,6 +625,27 @@ export default function ScanModal({ open, onClose, onComplete }) {
 
       const { default: aiClient } = await import('../../services/aiClient.js')
 
+      /**
+       * A13：只有「仍是当前令牌」「请求没被 abort」「批次号与当前活动批次一致」
+       * 三条都成立才允许落地结果。令牌在取消/关闭/重新开扫时自增，
+       * 因此任何迟到响应到这里都会返回 false，既不写状态也不触发上层保存。
+       */
+      const acceptResponse = (data) => {
+        const accepted = shouldAcceptScanResponse({
+          requestToken: token,
+          currentToken: scanTokenRef.current,
+          aborted: signal.aborted,
+          responseBatchId: data?.batchId,
+          activeBatchId: activeBatchIdRef.current,
+        })
+        if (accepted) {
+          if (data?.batchId != null) activeBatchIdRef.current = data.batchId
+        } else {
+          logScan('stale_response_dropped', { batchId: data?.batchId })
+        }
+        return accepted
+      }
+
       if (isPaired) {
         // Step 3: 两轮识别——原卷出题目、答题卡出答案，由后端按题号对应
         setScanningStatus({
@@ -397,20 +656,36 @@ export default function ScanModal({ open, onClose, onComplete }) {
           Promise.all(originReady.map(toBase64)),
           Promise.all(sheetReady.map(toBase64)),
         ])
-        const result = await aiClient.wrongAnswerPaired({ originImages, sheetImages, subject })
+        const result = await aiClient.wrongAnswerPaired({ originImages, sheetImages, subject }, { signal })
         throwIfApiError(result)
         if (!result.success || !result.data) throw new Error('AI 返回数据格式异常')
+        if (!acceptResponse(result.data)) return
 
+        logScan('done', {
+          batchId: result.data.batchId,
+          elapsedMs: Date.now() - scanStartedAtRef.current,
+          count: result.data.questions?.length,
+          promptVersion: result.data.promptVersion,
+          mode: result.data.mode,
+        })
         setScanningStatus({ isScanning: false, progress: '', lastResult: result.data, error: null })
         if (onComplete) onComplete({ ...result.data, subject })
       } else {
         // Step 3: 单批识别（题目与手写作答在同一批图里）
         setScanningStatus({ progress: 'AI 正在识别题目...（可能需要 30-60 秒）' })
         const base64Images = await Promise.all(allReady.map(toBase64))
-        const result = await aiClient.wrongAnswer({ images: base64Images, subject })
+        const result = await aiClient.wrongAnswer({ images: base64Images, subject }, { signal })
         throwIfApiError(result)
         if (!result.success || !result.data) throw new Error('AI 返回数据格式异常')
+        if (!acceptResponse(result.data)) return
 
+        logScan('done', {
+          batchId: result.data.batchId,
+          elapsedMs: Date.now() - scanStartedAtRef.current,
+          count: result.data.questions?.length,
+          promptVersion: result.data.promptVersion,
+          mode: result.data.mode,
+        })
         setScanningStatus({
           isScanning: false,
           progress: '',
@@ -420,32 +695,34 @@ export default function ScanModal({ open, onClose, onComplete }) {
         if (onComplete) onComplete({ ...result.data, subject })
       }
     } catch (err) {
-      console.error('扫描失败:', err)
-      let errorMsg = err.message || '扫描失败'
-      if (err.code === 'ORIGIN_NO_QUESTIONS') {
-        errorMsg = '原卷上没有识别到题目。请确认「原卷」槽位放的是印有题目的试卷照片，题目拍全、题号拍清楚后重试'
-      } else if (err.message && (err.message.includes('401') || err.message.includes('403'))) {
-        errorMsg = 'DeepSeek API 认证失败。请检查 backend/.env 中的 API Key 是否有效：\n' +
-          '1. 打开 backend/.env 文件\n' +
-          '2. 确认 DEEPSEEK_API_KEY_1 的值是有效的 DeepSeek API Key\n' +
-          '3. 如 Key 已过期，请到 https://platform.deepseek.com 重新获取\n' +
-          '4. 修改后重启后端服务'
-      } else if (err.message && err.message.includes('400')) {
-        errorMsg = '图片识别请求被拒绝。可能原因：\n' +
-          '• 图片过大或过多：请减少图片数量后重试\n' +
-          '• 图片质量问题：请确保是清晰的试卷照片\n' +
-          '• 若以上均无问题，可能是 AI 服务暂时不可用，请稍后重试'
+      // 用户取消 / 关闭弹窗导致的 abort 不是失败：只提示「不再等待」，不占用红色错误框
+      if (isAbortError(err) || signal.aborted) {
+        logScan('cancelled', { elapsedMs: Date.now() - scanStartedAtRef.current })
+        setScanningStatus({ isScanning: false, progress: '', error: null })
+        setCancelNotice(SCAN_CANCELLED_MESSAGE)
+        return
       }
+      console.error('扫描失败:', err)
+      logScan('failed', {
+        elapsedMs: Date.now() - scanStartedAtRef.current,
+        code: err?.code || err?.status,
+      })
+      // 本地预检的文案本身就是最终提示（含具体是哪一张、多少 MB），原样透传；
+      // 其余一律走错误码映射：401/403 是应用登录问题，绝不引导用户去改 .env 或 API Key
+      const errorMsg = err?.code === 'SCAN_LOCAL_PRECHECK'
+        ? err.message
+        : mapScanError(err)
       setScanningStatus({
         isScanning: false,
         progress: '',
         error: errorMsg,
       })
-      toast.error('扫描失败：' + (err.message || '请重试'))
+      toast.error('扫描失败：' + errorMsg.split('\n')[0])
     } finally {
       setIsScanning(false)
+      if (abortRef.current === controller) abortRef.current = null
     }
-  }, [canStart, isPaired, filesBySlot, subject, rotations, setScanningStatus, onComplete, toast])
+  }, [canStart, isPaired, filesBySlot, subject, rotations, rectifyCorners, setScanningStatus, onComplete, toast, abortInFlight])
 
   if (!open) return null
 
@@ -460,8 +737,8 @@ export default function ScanModal({ open, onClose, onComplete }) {
           <h2 className="text-lg font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="camera" size={19} />扫描试卷</h2>
           <button
             onClick={handleClose}
+            title={isScanning ? '关闭并取消本次识别' : '关闭'}
             className="text-gray-400 hover:text-gray-600 text-xl leading-none p-1"
-            disabled={isScanning}
           >
             ✕
           </button>
@@ -510,6 +787,8 @@ export default function ScanModal({ open, onClose, onComplete }) {
                     onAdd={(accepted, errorMsg) => (accepted ? addFiles(slot.key, accepted) : reportSlotError(slot.key, errorMsg))}
                     onRemove={(i) => removeFile(slot.key, i)}
                     onRotate={rotateImage}
+                    onRectify={openRectify}
+                    rectifiedKeys={Object.keys(rectifyCorners)}
                     rotations={rotations}
                     disabled={isScanning}
                     totalCount={filesBySlot.origin.length + filesBySlot.sheet.length}
@@ -518,8 +797,9 @@ export default function ScanModal({ open, onClose, onComplete }) {
                   />
                   {si === 0 && (
                     <p className="text-xs text-gray-400 leading-relaxed">
-                      照片方向不对时识别准确度会从 ~95% 掉到 ~25%，还会编出你没写的内容——
-                      上传前点缩略图左上角的 <b>⟳</b> 把字转正
+                      照片侧躺或倒置时，识别会明显变差，甚至编出你没写过的内容——
+                      上传前点缩略图左上角的 <b>⟳</b> 把字转正；
+                      纸面拍出梯形、画面里带进桌面和邻页时，点缩略图左下角的 <b>校边</b> 框出四个角
                     </p>
                   )}
                 </div>
@@ -532,12 +812,21 @@ export default function ScanModal({ open, onClose, onComplete }) {
               onAdd={(accepted, errorMsg) => (accepted ? addFiles('single', accepted) : reportSlotError('single', errorMsg))}
               onRemove={(i) => removeFile('single', i)}
               onRotate={rotateImage}
+              onRectify={openRectify}
+              rectifiedKeys={Object.keys(rectifyCorners)}
               rotations={rotations}
               disabled={isScanning}
               totalCount={filesBySlot.single.length}
               maxTotal={MAX_FILES}
               error={slotErrors.single}
             />
+          )}
+
+          {!isPaired && !isScanning && (
+            <p className="text-xs text-gray-400 leading-relaxed">
+              拍歪会直接影响识别：侧躺倒置点缩略图左上角 <b>⟳</b> 转正；
+              纸面拍出梯形、画面里带进桌面或邻页，点缩略图左下角 <b>校边</b> 框出四个角裁平
+            </p>
           )}
 
           {/* 数据告知：图片会离开本机（E-07） */}
@@ -585,6 +874,21 @@ export default function ScanModal({ open, onClose, onComplete }) {
                     : '首次识别可能需要较长时间，请耐心等待'}
                 </p>
               )}
+              <button
+                type="button"
+                onClick={handleCancelScan}
+                className="mt-3 ml-8 px-3 py-1.5 text-xs rounded-lg border border-blue-300 text-blue-700
+                  hover:bg-blue-100 transition-colors"
+              >
+                取消识别
+              </button>
+            </div>
+          )}
+
+          {/* 已取消：与「失败」分开显示，不占用红色错误框 */}
+          {cancelNotice && !isScanning && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+              <p className="text-sm text-amber-800">{cancelNotice}</p>
             </div>
           )}
 
@@ -601,12 +905,10 @@ export default function ScanModal({ open, onClose, onComplete }) {
         {/* Footer */}
         <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
           <button
-            onClick={handleClose}
-            disabled={isScanning}
-            className="px-5 py-2.5 text-sm text-gray-600 hover:bg-gray-100 rounded-xl transition-colors
-              disabled:opacity-50 disabled:cursor-not-allowed"
+            onClick={isScanning ? handleCancelScan : handleClose}
+            className="px-5 py-2.5 text-sm text-gray-600 hover:bg-gray-100 rounded-xl transition-colors"
           >
-            取消
+            {isScanning ? '取消识别' : '取消'}
           </button>
           <button
             onClick={handleStartScan}
@@ -628,6 +930,15 @@ export default function ScanModal({ open, onClose, onComplete }) {
           </button>
         </div>
       </div>
+
+      {/* 四角编辑器：挂在弹窗内部（z-60 盖住弹窗），点自己内部不冒泡到外层关闭 */}
+      <PageCornerEditor
+        open={!!rectifyTarget}
+        file={rectifyTarget}
+        initialCorners={rectifyTarget ? rectifyCorners[fileKey(rectifyTarget)] : null}
+        onCancel={() => setRectifyTarget(null)}
+        onConfirm={confirmRectify}
+      />
     </div>
   )
 }

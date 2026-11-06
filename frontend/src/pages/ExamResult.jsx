@@ -2,8 +2,9 @@ import { useState, useMemo, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import QuestionRenderer from '../components/exam/QuestionRenderer.jsx'
-import { formatTime, formatTimeChinese } from '../utils/format.js'
+import { formatTime } from '../utils/format.js'
 import CuteIcon from '../components/CuteIcon.jsx'
+import { DEFAULT_QUESTION_POINTS, SCORE_BANDS } from '../domain/scoring.js'
 
 export default function ExamResult() {
   const { id } = useParams()
@@ -171,12 +172,12 @@ export default function ExamResult() {
     const questions = Array.isArray(paper.questions) ? paper.questions : []
     const updatedResults = results.map(gr => {
       if (gr.questionIndex === questionIndex) {
-        const maxPoints = questions.find(q => q.index === questionIndex)?.points || 10
+        const maxPoints = questions.find(q => q.index === questionIndex)?.points || DEFAULT_QUESTION_POINTS
         const score = Math.min(Math.max(newScore, 0), maxPoints)
         return {
           ...gr,
           score,
-          isCorrect: score / maxPoints >= 0.8,
+          isCorrect: score / maxPoints >= SCORE_BANDS.EXCELLENT,
         }
       }
       return gr
@@ -306,7 +307,7 @@ export default function ExamResult() {
       <div className="bg-white rounded-xl p-6 border border-gray-100 mb-6">
         <h2 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2"><CuteIcon name="note" size={19} className="text-primary" />逐题回顾</h2>
         <div className="space-y-4">
-          {paper.questions?.map((q, idx) => {
+          {paper.questions?.map((q) => {
             const gr = gradedResults.find(r => r.questionIndex === q.index)
             const isWrong = gr && !gr.isCorrect
             return (

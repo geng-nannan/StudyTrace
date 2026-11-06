@@ -213,12 +213,6 @@ describe('pathSlice — Node Dependencies', () => {
     const state = store.getState()
     // Add edges that create a cycle (using non-existing pairs to avoid collisions)
     // First, directly manipulate state to create a cycle
-    const currentLinks = [...state.graphLinks]
-    const testLinks = [
-      ...currentLinks,
-      { source: '11', target: '12', linkType: 'prerequisite', direction: 'forward', strength: 1, label: '前置' },
-      { source: '12', target: '11', linkType: 'prerequisite', direction: 'forward', strength: 1, label: '反向' },
-    ]
     // These two nodes are in the default graph and have 11→12 already as 'related', so adding 12→11 as prerequisite creates a cycle
     // Actually let's use detectCycle to verify: the default graph link 9→10 is prerequisite, and if we add 10→9 it should form a cycle
     // But the addNodeDependency prevents cycles. Instead we test that acyclic case returns false:

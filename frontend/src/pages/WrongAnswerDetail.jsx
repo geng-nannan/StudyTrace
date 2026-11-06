@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useToast } from '../components/ToastProvider.jsx'
@@ -6,6 +6,7 @@ import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import { formatDate } from '../utils/format.js'
 import CuteIcon from '../components/CuteIcon.jsx'
 import { CheckCircle, ArrowRight } from '@phosphor-icons/react'
+import { verdictOf, SCORE_BANDS } from '../domain/scoring.js'
 
 // ─── Constants ────────────────────────────────────────────────
 
@@ -99,7 +100,6 @@ export default function WrongAnswerDetail() {
   const [showScoreEdit, setShowScoreEdit] = useState(false)
   // 精确评分（多轮投票）进行中
   const [regrading, setRegrading] = useState(false)
-  const [showMoreOptions, setShowMoreOptions] = useState(false)
 
   // ── Leave protection ──
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
@@ -207,11 +207,11 @@ export default function WrongAnswerDetail() {
   const handleScoreOverride = (newScore) => {
     if (!wrongAnswer || !wrongAnswer.maxScore) return
     const ratio = newScore / wrongAnswer.maxScore
-    const verdict = ratio >= 0.85 ? 'full' : ratio >= 0.6 ? 'partial' : 'weak'
+    const verdict = verdictOf(ratio)
     updateWrongAnswer(wrongAnswer.id, {
       score: newScore,
       verdict,
-      isCorrect: ratio >= 0.6,
+      isCorrect: ratio >= SCORE_BANDS.PARTIAL,
     })
     setShowScoreEdit(false)
     toast.success(`评分已调整为 ${newScore} / ${wrongAnswer.maxScore} 分`)

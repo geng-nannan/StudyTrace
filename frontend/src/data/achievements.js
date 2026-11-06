@@ -3,6 +3,7 @@
  * 基于自我效能感理论（班杜拉）和内在动机理论
  */
 import { toLocalDateKey } from '../utils/date.js'
+import { SCORE_BANDS } from '../domain/scoring.js'
 
 const ACHIEVEMENTS = [
   // ==================== 笔记成就 ====================
@@ -383,7 +384,7 @@ const ACHIEVEMENTS = [
     title: '夜猫子',
     description: '在深夜 23:00-04:00 之间学习',
     icon: '🦉',
-    condition: (state) => {
+    condition: () => {
       const hour = new Date().getHours()
       return hour >= 23 || hour <= 4
     },
@@ -395,7 +396,7 @@ const ACHIEVEMENTS = [
     title: '早起鸟儿',
     description: '在清晨 05:00-07:00 之间学习',
     icon: '🐦',
-    condition: (state) => {
+    condition: () => {
       const hour = new Date().getHours()
       return hour >= 5 && hour <= 7
     },
@@ -580,7 +581,7 @@ const ACHIEVEMENTS = [
         .sort((a, b) => new Date(b.gradedAt) - new Date(a.gradedAt))
       if (papers.length < 3) return false
       const recent3 = papers.slice(0, 3)
-      return recent3.every(p => p.score / p.totalScore >= 0.8)
+      return recent3.every(p => p.score / p.totalScore >= SCORE_BANDS.EXCELLENT)
     },
     reward: '解锁连考达人称号',
   },

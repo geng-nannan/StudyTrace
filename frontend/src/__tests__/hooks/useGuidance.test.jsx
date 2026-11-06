@@ -4,7 +4,7 @@
  * 覆盖场景：默认状态、里程碑完成/检查、欢迎引导关闭、
  * 页面引导关闭/显示、重置、localStorage 持久化、版本不匹配合并
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import useGuidance from '../../hooks/useGuidance.js'
 import { GUIDANCE_VERSION } from '../../config/guidance.js'

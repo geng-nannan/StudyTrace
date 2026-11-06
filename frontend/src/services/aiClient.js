@@ -2,47 +2,58 @@
  * AI API 客户端
  * 统一访问后端 AI 代理，避免前端直接暴露 API Key
  */
-import apiClient from './apiClient.js'
+import apiClient, { AI_TIMEOUT_MS } from './apiClient.js'
+
+/**
+ * 所有 AI 代理请求统一走 180s 超时（AI_TIMEOUT_MS，覆盖后端 170s 预算）。
+ * opts 原样透传：{ signal } 用户取消、{ timeoutMs } 单点覆盖。
+ */
+function aiPost(path, body, opts) {
+  return apiClient.post(path, body, { timeoutMs: AI_TIMEOUT_MS, ...(opts || {}) })
+}
 
 export const aiClient = {
   /** AI 问答 */
   quiz(body) {
-    return apiClient.post('/ai/quiz', body)
+    return aiPost('/ai/quiz', body)
   },
 
   /** 知识图谱生成 */
   generateGraph(body) {
-    return apiClient.post('/ai/generate-graph', body)
+    return aiPost('/ai/generate-graph', body)
   },
 
   /** 闪卡生成 */
   flashcards(body) {
-    return apiClient.post('/ai/flashcards', body)
+    return aiPost('/ai/flashcards', body)
   },
 
   /** 为单篇笔记生成结构整理、分类和标签建议 */
   organizeNote(body) {
-    return apiClient.post('/ai/organize-note', body)
+    return aiPost('/ai/organize-note', body)
   },
 
   /** 批量分类笔记，只发送短摘录并返回分类建议 */
   classifyNotes(body) {
-    return apiClient.post('/ai/classify-notes', body)
+    return aiPost('/ai/classify-notes', body)
   },
 
   /** 思维导图 */
   mindmap(body) {
-    return apiClient.post('/ai/mindmap', body)
+    return aiPost('/ai/mindmap', body)
   },
 
   /** 费曼学习评估 */
   feynmanReview(body) {
-    return apiClient.post('/ai/feynman-review', body)
+    return aiPost('/ai/feynman-review', body)
   },
 
-  /** 错题 OCR + 批改 */
-  wrongAnswer(body) {
-    return apiClient.post('/ai/wrong-answer', body)
+  /**
+   * 错题 OCR + 批改
+   * opts 透传给 fetch（目前用于 { signal }：弹窗关闭/用户取消时中止在途请求）
+   */
+  wrongAnswer(body, opts) {
+    return aiPost('/ai/wrong-answer', body, opts)
   },
 
   /**
@@ -50,33 +61,33 @@ export const aiClient = {
    * 原卷（题目）与答题卡（作答）分两批上传，服务端分两轮识别后按题号对应，
    * 避免单批识别把题目文字与学生的答案混在一起。
    */
-  wrongAnswerPaired(body) {
-    return apiClient.post('/ai/wrong-answer-paired', body)
+  wrongAnswerPaired(body, opts) {
+    return aiPost('/ai/wrong-answer-paired', body, opts)
   },
 
   /** 手动录入单题核验（判对错 + 解析 + 标签 + 核验正确答案本身） */
   verifyAnswer(body) {
-    return apiClient.post('/ai/verify-answer', body)
+    return aiPost('/ai/verify-answer', body)
   },
 
   /** 精确评分（多轮投票，仅解答题；成本为一次识别的数倍，用于重要题目） */
   regrade(body) {
-    return apiClient.post('/ai/regrade', body)
+    return aiPost('/ai/regrade', body)
   },
 
   /** 生成试卷 */
   generateExam(body) {
-    return apiClient.post('/ai/generate-exam', body)
+    return aiPost('/ai/generate-exam', body)
   },
 
   /** 批改试卷 */
   gradeExam(body) {
-    return apiClient.post('/ai/grade-exam', body)
+    return aiPost('/ai/grade-exam', body)
   },
 
   /** 每周回顾洞察 */
   weeklyInsight(body) {
-    return apiClient.post('/ai/weekly-insight', body)
+    return aiPost('/ai/weekly-insight', body)
   },
 
   /**

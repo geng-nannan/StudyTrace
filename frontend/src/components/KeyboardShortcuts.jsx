@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useEffect } from 'react'
 import { useApplePress } from '../utils/applePress.js'
 import CuteIcon from './CuteIcon.jsx'
 

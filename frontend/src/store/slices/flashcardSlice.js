@@ -5,7 +5,7 @@
  */
 import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js'
 import { db } from '../../db/db.js'
-import { fsrsSchedule, RATING_MAP } from '../../utils/fsrs.js'
+import { fsrsSchedule } from '../../utils/fsrs.js'
 import { generateId } from '../../utils/id.js'
 import { parseLocalDate } from '../../utils/date.js'
 

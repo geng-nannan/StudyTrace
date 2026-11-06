@@ -7,7 +7,7 @@ import { create } from 'zustand'
 import { createNotesSlice } from '../../store/slices/notesSlice.js'
 
 vi.mock('../../utils/storage.js', () => ({
-  loadDataSync: vi.fn((key) => null),
+  loadDataSync: vi.fn(() => null),
   saveDataSync: vi.fn(() => true),
   STORAGE_KEYS: {
     NOTES: 'smartstudy_notes_v2',
@@ -46,7 +46,7 @@ function createTestStore() {
     ...createNotesSlice(set, get),
     // Cross-slice stubs
     checkAchievements: vi.fn(),
-    addGlobalTag: vi.fn((name) => true),
+    addGlobalTag: vi.fn(() => true),
     globalTags: [],
     updateTagCounts: vi.fn(),
   }))

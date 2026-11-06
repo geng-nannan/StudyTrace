@@ -4,6 +4,7 @@
  */
 import { PAPER_TYPE_LABELS, PAPER_TYPE_COLORS, PAPER_STATUS_LABELS } from '../../store/slices/examPaperSlice.js'
 import CuteIcon from '../CuteIcon.jsx'
+import { SCORE_BANDS } from '../../domain/scoring.js'
 
 export default function ExamCard({ paper, onTake, onResult, onDelete }) {
   const typeColor = PAPER_TYPE_COLORS[paper.paperType] || '#6366f1'
@@ -34,7 +35,7 @@ export default function ExamCard({ paper, onTake, onResult, onDelete }) {
       {isGraded && scoreRatio !== null && (
         <div className="mb-3">
           <div className="flex items-baseline gap-1">
-            <span className={`text-2xl font-bold ${scoreRatio >= 0.8 ? 'text-green-600' : scoreRatio >= 0.6 ? 'text-yellow-600' : 'text-red-500'}`}>
+            <span className={`text-2xl font-bold ${scoreRatio >= SCORE_BANDS.EXCELLENT ? 'text-green-600' : scoreRatio >= SCORE_BANDS.PARTIAL ? 'text-yellow-600' : 'text-red-500'}`}>
               {paper.score}
             </span>
             <span className="text-sm text-gray-400">/ {paper.totalScore}</span>
@@ -42,7 +43,7 @@ export default function ExamCard({ paper, onTake, onResult, onDelete }) {
           </div>
           <div className="h-1.5 bg-gray-100 rounded-full mt-1 overflow-hidden">
             <div
-              className={`h-full rounded-full ${scoreRatio >= 0.8 ? 'bg-green-500' : scoreRatio >= 0.6 ? 'bg-yellow-500' : 'bg-red-500'}`}
+              className={`h-full rounded-full ${scoreRatio >= SCORE_BANDS.EXCELLENT ? 'bg-green-500' : scoreRatio >= SCORE_BANDS.PARTIAL ? 'bg-yellow-500' : 'bg-red-500'}`}
               style={{ width: `${scoreRatio * 100}%` }}
             />
           </div>

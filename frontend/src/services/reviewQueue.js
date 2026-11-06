@@ -11,6 +11,7 @@
 
 import { canEnterWrongAnswerReview } from '../domain/wrongAnswerStatus.js'
 import { parseLocalDate, toLocalDateKey } from '../utils/date.js'
+import { ROUTE_MAP } from './routes.js'
 
 // ─── Priority Constants ─────────────────────────────────────
 
@@ -24,17 +25,6 @@ export const MEDIUM = 3
 export const LOW = 4
 /** 5 — 无：尚未开始学习 */
 export const NONE = 5
-
-// ─── Source-type → Route Mapping ────────────────────────────
-
-const ROUTE_MAP = {
-  flashcard:      '/review/flashcard',
-  wrongAnswer:    '/review/wrong-answer',
-  weakKnowledge:  '/adaptive-path',
-  plannerTask:    '/planner',
-  exam:           '/exam-paper',
-  staleKnowledge: '/adaptive-path',
-}
 
 // ─── Date Helpers ───────────────────────────────────────────
 
@@ -60,7 +50,7 @@ function _overdueDays(dateStr) {
   if (!dateStr) return 0
   const date = parseLocalDate(dateStr)
   date.setHours(0, 0, 0, 0)
-  const diff = _dayStart() - date
+  const diff = _dayStart().getTime() - date.getTime()
   return diff > 0 ? Math.ceil(diff / 86400000) : 0
 }
 
@@ -95,7 +85,7 @@ function _buildFlashcardItems(flashcards) {
           ? `距上次复习已 ${dueDays} 天，间隔过长`
           : '当日待复习闪卡',
         status: 'pending',
-        actionRoute: ROUTE_MAP.flashcard,
+        actionRoute: ROUTE_MAP.flashcard(c.id),
       }
     })
 }
@@ -143,7 +133,7 @@ function _buildWrongAnswerItems(wrongAnswers) {
           ? '连续答错次数较多'
           : '待巩固错题',
         status: 'pending',
-        actionRoute: ROUTE_MAP.wrongAnswer,
+        actionRoute: ROUTE_MAP.wrongAnswer(w.id),
       }
     })
 }
@@ -181,83 +171,11 @@ function _buildWeakKnowledgeItems(bktParams, graphNodes) {
           ? '掌握度低于 30%，急需加强'
           : `掌握度 ${Math.round(pL * 100)}%，有待提升`,
       status: 'pending',
-      actionRoute: ROUTE_MAP.weakKnowledge,
+      actionRoute: ROUTE_MAP.weakKnowledge(String(nodeId)),
     })
   }
 
   return items
-}
-
-/**
- * Today's planner tasks (pending or in-progress).
- */
-function _buildPlannerTaskItems(plannerTasks) {
-  const today = toLocalDateKey()
-  const priorityMap = { high: HIGH, medium: MEDIUM, low: LOW }
-
-  return (plannerTasks || [])
-    .filter(t => t.date === today && t.status !== 'completed' && t.status !== 'skipped')
-    .map(t => {
-      const priority = priorityMap[t.priority] || MEDIUM
-      return {
-        id: `plannerTask-${t.id}`,
-        sourceType: 'plannerTask',
-        sourceId: t.id,
-        knowledgePointIds: t.tags || [],
-        title: t.title || '学习任务',
-        priority,
-        priorityLabel:
-          priority === HIGH
-            ? '高优先级'
-            : priority === MEDIUM
-            ? '今日任务'
-            : '低优先级',
-        dueAt: t.date,
-        estimatedMinutes: t.estimatedMinutes || 30,
-        reason:
-          priority === HIGH ? '今日高优先级任务' : '今日计划任务',
-        status: 'pending',
-        actionRoute: ROUTE_MAP.plannerTask,
-      }
-    })
-}
-
-/**
- * Exams within the next 7 days.
- */
-function _buildExamItems(exams) {
-  const now = new Date()
-  const sevenDaysLater = new Date(now)
-  sevenDaysLater.setDate(sevenDaysLater.getDate() + 7)
-
-  return (exams || [])
-    .filter(e => {
-      if (!e.examDate) return false
-      const d = new Date(e.examDate)
-      return d >= now && d <= sevenDaysLater
-    })
-    .map(e => {
-      const daysLeft = Math.round(
-        (new Date(e.examDate) - now) / 86400000
-      )
-      return {
-        id: `exam-${e.id}`,
-        sourceType: 'exam',
-        sourceId: e.id,
-        knowledgePointIds: [],
-        title: `考试：${e.name || e.subject || '未命名'}`,
-        priority: HIGH,
-        priorityLabel: `还有 ${daysLeft} 天`,
-        dueAt: e.examDate,
-        estimatedMinutes: 45,
-        reason:
-          daysLeft <= 3
-            ? '考试临近，紧急备考'
-            : `距离考试还有 ${daysLeft} 天`,
-        status: 'pending',
-        actionRoute: ROUTE_MAP.exam,
-      }
-    })
 }
 
 /**
@@ -282,7 +200,7 @@ function _buildStaleKnowledgeItems(bktParams, graphNodes) {
       estimatedMinutes: 20,
       reason: '该知识点尚未开始学习，建议规划首次学习',
       status: 'pending',
-      actionRoute: ROUTE_MAP.staleKnowledge,
+      actionRoute: ROUTE_MAP.staleKnowledge(String(n.id)),
     }))
 }
 
@@ -291,13 +209,14 @@ function _buildStaleKnowledgeItems(bktParams, graphNodes) {
 /**
  * Aggregate and prioritise review items from all learning sources.
  *
- * @param {Object}  inputs
- * @param {Array}   inputs.flashcards    - Flashcard array (flashcardSlice.flashcards)
- * @param {Array}   inputs.wrongAnswers  - Wrong answer array (wrongAnswerSlice.wrongAnswers)
- * @param {Object}  inputs.bktParams     - BKT params map { [nodeId]: { pL, … } }
- * @param {Array}   inputs.graphNodes    - Knowledge graph node array (knowledgeSlice.graphNodes)
- * @param {Array}   inputs.plannerTasks  - Study task array (plannerSlice.studyTasks)
- * @param {Array}   inputs.exams         - Exam array with { id, examDate, name?, subject? }
+ * @param {Object}  [inputs]
+ * @param {Array}   [inputs.flashcards]    - Flashcard array (flashcardSlice.flashcards)
+ * @param {Array}   [inputs.wrongAnswers]  - Wrong answer array (wrongAnswerSlice.wrongAnswers)
+ * @param {Object}  [inputs.bktParams]     - BKT params map { [nodeId]: { pL, … } }
+ * @param {Array}   [inputs.graphNodes]    - Knowledge graph node array (knowledgeSlice.graphNodes)
+ * @param {Array}   [inputs.plannerTasks]  - Study task array (plannerSlice.studyTasks)
+ * @param {Array}   [inputs.exams]         - Exam array with { id, examDate, name?, subject? }
+ * @param {boolean} [inputs.includeKnowledge] - 是否并入薄弱/未学习知识点（默认 false）
  * @returns {Array} Queue items sorted by priority (1 first) then dueAt.
  */
 export function buildReviewQueue({
@@ -305,8 +224,6 @@ export function buildReviewQueue({
   wrongAnswers = [],
   bktParams = {},
   graphNodes = [],
-  plannerTasks = [],
-  exams = [],
   includeKnowledge = false, // 默认不包含薄弱/未学习知识点（保持既有队列行为）
 } = {}) {
   const allItems = [
@@ -330,7 +247,7 @@ export function buildReviewQueue({
   // Sort by priority ascending (1 = urgent first), then by dueAt ascending
   deduped.sort((a, b) => {
     if (a.priority !== b.priority) return a.priority - b.priority
-    if (a.dueAt && b.dueAt) return new Date(a.dueAt) - new Date(b.dueAt)
+    if (a.dueAt && b.dueAt) return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime()
     if (a.dueAt) return -1
     if (b.dueAt) return 1
     return 0
@@ -431,7 +348,7 @@ export function syncQueueItemStatus(item, storeGetters) {
         break
       }
       item.dueAt = exam.examDate
-      const daysLeft = Math.round((examDate - now) / 86400000)
+      const daysLeft = Math.round((examDate.getTime() - now.getTime()) / 86400000)
       item.priorityLabel = `还有 ${daysLeft} 天`
       break
     }

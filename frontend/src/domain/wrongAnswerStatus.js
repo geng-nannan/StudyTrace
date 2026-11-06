@@ -19,6 +19,24 @@ export const WRONG_ANSWER_STATUS = {
 /** 所有合法状态集合 */
 export const VALID_STATUSES = new Set(Object.values(WRONG_ANSWER_STATUS))
 
+// ─── 内容确认状态（CONTRACT-v2 §1 / §4） ─────────────────────
+
+/**
+ * 人工内容确认状态集合。
+ * - unreviewed：新契约下「保存待核对」的草稿
+ * - confirmed ：已人工核对
+ * - edited    ：人工核对并修改过
+ * - legacy    ：v2 契约之前的遗留记录（无 confirmationStatus 字段）
+ * 说明：只有当记录显式声明 unreviewed 时才算未确认；缺失该字段时按 legacy 处理，
+ * 保留既有资格（既不猜成「已人工核对」，也不凭空降级把老数据锁死）。
+ */
+export const CONFIRMATION_STATUS = {
+  UNREVIEWED: 'unreviewed',
+  CONFIRMED: 'confirmed',
+  EDITED: 'edited',
+  LEGACY: 'legacy',
+}
+
 // ─── 过渡事件 ────────────────────────────────────────────────
 
 export const TRANSITION_EVENTS = {
@@ -113,11 +131,81 @@ export function isWrongAnswerDue(wrongAnswer, now = new Date()) {
   } catch { return true }
 }
 
+// ─── 确认状态与统计资格（CONTRACT-v2 §4） ────────────────────
+
+/** captureIntent 取值（CONTRACT-v2 §1）；此处仅内部使用，不扩大导出面 */
+const CAPTURE_INTENT_DRAFT = 'draft'
+const CAPTURE_INTENT_PRACTICE = 'practice'
+
+/**
+ * 是否为 v2 契约之前的遗留记录（没有 confirmationStatus 字段）。
+ * 遗留记录既不是「未确认草稿」，也不应被猜成「已人工核对」。
+ *
+ * @param {Object} wrongAnswer
+ * @returns {boolean}
+ */
+export function isLegacyRecord(wrongAnswer) {
+  if (!wrongAnswer || typeof wrongAnswer !== 'object') return true
+  const value = wrongAnswer.confirmationStatus
+  return value === undefined || value === null || value === ''
+}
+
+/**
+ * 是否为「未确认草稿」：不可进入复习队列，也不参与错误统计。
+ *
+ * - confirmationStatus === 'unreviewed' → true（新契约）
+ * - confirmationStatus === 'confirmed' | 'edited' → false
+ * - 无 confirmationStatus（legacy）：仅当旧字段明确标记为草稿时判为草稿
+ *   （captureIntent === 'draft' 或 status === 'draft'），否则由 isConfirmedWrongAnswer 保留资格
+ *
+ * @param {Object} wrongAnswer
+ * @returns {boolean}
+ */
+export function isUnconfirmedDraft(wrongAnswer) {
+  if (!wrongAnswer || typeof wrongAnswer !== 'object') return false
+  const value = wrongAnswer.confirmationStatus
+  if (value === CONFIRMATION_STATUS.UNREVIEWED) return true
+  if (value === CONFIRMATION_STATUS.CONFIRMED || value === CONFIRMATION_STATUS.EDITED) return false
+  if (wrongAnswer.captureIntent === CAPTURE_INTENT_DRAFT) return true
+  if (wrongAnswer.status === WRONG_ANSWER_STATUS.DRAFT) return true
+  return false
+}
+
+/**
+ * 是否为「已确认的错题」（内容经过人工核对，或 legacy 记录）。
+ *
+ * @param {Object} wrongAnswer
+ * @returns {boolean}
+ */
+export function isConfirmedWrongAnswer(wrongAnswer) {
+  if (!wrongAnswer || typeof wrongAnswer !== 'object') return false
+  if (isLegacyRecord(wrongAnswer)) return !isUnconfirmedDraft(wrongAnswer)
+  return wrongAnswer.confirmationStatus === CONFIRMATION_STATUS.CONFIRMED
+    || wrongAnswer.confirmationStatus === CONFIRMATION_STATUS.EDITED
+}
+
+/**
+ * 错误统计资格：已确认的 wrong_answer 且 isCorrect === false。
+ * 未判定（isCorrect 为 null）或用户选择「保存待核对」的记录一律不计入错误统计。
+ *
+ * @param {Object} wrongAnswer
+ * @returns {boolean}
+ */
+export function countsAsError(wrongAnswer) {
+  if (!wrongAnswer || typeof wrongAnswer !== 'object') return false
+  if (wrongAnswer.captureIntent === CAPTURE_INTENT_DRAFT) return false
+  if (wrongAnswer.captureIntent === CAPTURE_INTENT_PRACTICE) return false
+  if (isUnconfirmedDraft(wrongAnswer)) return false
+  if (!isConfirmedWrongAnswer(wrongAnswer)) return false
+  return wrongAnswer.isCorrect === false
+}
+
 // ─── 能否进入Review ──────────────────────────────────────────
 
 /**
  * 判断错题是否能进入复习队列。
  * draft 和 confirmed 必须返回 false。
+ * 未确认草稿（confirmationStatus === 'unreviewed' / captureIntent === 'draft'）同样返回 false。
  *
  * @param {Object} wrongAnswer
  * @param {Date}   [now] 当前时间，默认 Date.now()
@@ -125,6 +213,9 @@ export function isWrongAnswerDue(wrongAnswer, now = new Date()) {
  */
 export function canEnterWrongAnswerReview(wrongAnswer, now = new Date()) {
   if (!wrongAnswer) return false
+
+  // CONTRACT-v2 §4：未确认草稿一律不可进入复习队列
+  if (isUnconfirmedDraft(wrongAnswer)) return false
 
   const status = deriveWrongAnswerStatus(wrongAnswer)
 
@@ -159,6 +250,7 @@ export function canEnterWrongAnswerReview(wrongAnswer, now = new Date()) {
  * @param {Object} [payload]
  * @returns {{ success: boolean, item: Object|null, error?: string }}
  */
+// eslint-disable-next-line no-unused-vars -- 第三个参数保留在签名里，供后续状态机扩展使用
 export function transitionWrongAnswerStatus(wrongAnswer, event, payload = {}) {
   if (!wrongAnswer) {
     return { success: false, item: null, error: 'wrongAnswer 不能为空' }

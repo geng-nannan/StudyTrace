@@ -272,7 +272,7 @@ export const createAppSlice = (set, get) => {
             ? logs.filter(r => (r.reviewedAt || '') >= sevenDaysAgo.toISOString()).length
             : 0
         }
-      } catch {}
+      } catch { /* 本地复习日志损坏：周统计按 0 计 */ }
 
       set({
         dashboardSummary: {

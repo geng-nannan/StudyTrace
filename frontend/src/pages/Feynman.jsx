@@ -56,8 +56,6 @@ export default function Feynman() {
   const reorderFeynmanSessions = useStore((s) => s.reorderFeynmanSessions)
   const getFeynmanStats = useStore((s) => s.getFeynmanStats)
   const getFeynmanTemplate = useStore((s) => s.getFeynmanTemplate)
-  const calculateCoverageScore = useStore((s) => s.calculateCoverageScore)
-  const getNodeMastery = useStore((s) => s.getNodeMastery)
 
   // ==================== 视图模式 ====================
   const [viewMode, setViewMode] = useState('new') // 'new' | 'history'
@@ -242,7 +240,7 @@ export default function Feynman() {
       })
       setSavedNoteId(note.id)
       toast.success('笔记已保存！可以在笔记页面查看 📝')
-    } catch (err) {
+    } catch {
       toast.error('保存笔记失败，请重试')
     } finally {
       setSavingNote(false)
@@ -401,7 +399,7 @@ export default function Feynman() {
                     onReorder={reorderFeynmanSessions}
                     getItemKey={(s) => s.id}
                     className="flex flex-col gap-3 outline-none"
-                    renderItem={(session, idx, isDragging) => (
+                    renderItem={(session) => (
                       <div
                         className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 hover:border-violet-200 transition-all cursor-pointer"
                         onClick={() => setHistoryDetail(session)}

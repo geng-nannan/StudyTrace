@@ -17,91 +17,6 @@ const TABS = [
 ]
 
 // ----- 个人资料 -----
-function ProfileSettings() {
-  const userProfile = useStore(s => s.userProfile)
-  const setUserProfile = useStore(s => s.setUserProfile)
-  const toast = useToast()
-  const [draft, setDraft] = useState(userProfile)
-
-  const handleSave = () => {
-    setUserProfile(draft)
-    toast?.success('个人资料已保存 ✅')
-  }
-
-  const gradeOptions = ['初一', '初二', '初三', '高一', '高二', '高三', '其他']
-  const subjectOptions = ['数学', '语文', '英语', '物理', '化学', '生物', '历史', '地理', '政治', '综合']
-
-  return (
-    <div className="space-y-6">
-      <SettingCard title="学习身份" desc="设置你的名字和年级，让 AI 给出更个性化的建议">
-        <div className="flex items-center gap-5 mb-5">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-400 to-indigo-500 flex items-center justify-center text-2xl shadow-lg">
-            {draft.name ? draft.name[0] : <CuteIcon name="graduation" size={30} className="text-white/90" />}
-          </div>
-          <div>
-            <p className="font-semibold text-gray-800">{draft.name || '未设置昵称'}</p>
-            <p className="text-sm text-gray-400">{draft.grade || '未设置年级'} {draft.subject ? `· 侧重 ${draft.subject}` : ''}</p>
-          </div>
-        </div>
-        <div className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">昵称</label>
-            <input
-              type="text"
-              placeholder="你叫什么？（AI 会用这个称呼你）"
-              value={draft.name}
-              onChange={e => setDraft({ ...draft, name: e.target.value })}
-              maxLength={20}
-              className="w-full px-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-gray-500 mb-1">年级</label>
-              <select value={draft.grade} onChange={e => setDraft({ ...draft, grade: e.target.value })}
-                className="w-full px-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm bg-white">
-                <option value="">请选择年级</option>
-                {gradeOptions.map(g => <option key={g} value={g}>{g}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-gray-500 mb-1">侧重科目</label>
-              <select value={draft.subject} onChange={e => setDraft({ ...draft, subject: e.target.value })}
-                className="w-full px-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm bg-white">
-                <option value="">请选择科目</option>
-                {subjectOptions.map(s => <option key={s} value={s}>{s}</option>)}
-              </select>
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">学习格言（选填）</label>
-            <input
-              type="text"
-              placeholder="写下激励你的一句话..."
-              value={draft.motto}
-              onChange={e => setDraft({ ...draft, motto: e.target.value })}
-              maxLength={50}
-              className="w-full px-4 py-2.5 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/40 text-sm"
-            />
-          </div>
-        </div>
-        <button onClick={handleSave}
-          className="mt-4 w-full py-2.5 bg-primary text-white rounded-xl font-medium hover:bg-primary/90 transition-colors">
-          保存个人资料
-        </button>
-      </SettingCard>
-
-      {draft.motto && (
-        <SettingCard title="格言预览" desc="这将显示在你的今日学习顶部">
-          <div className="p-4 bg-gradient-to-r from-primary/5 to-primary/10 rounded-xl border border-primary/15">
-            <p className="text-sm text-primary font-medium italic">"{draft.motto}"</p>
-            <p className="text-xs text-gray-400 mt-1">— {draft.name || '你'}</p>
-          </div>
-        </SettingCard>
-      )}
-    </div>
-  )
-}
 
 // ----- 通知设置 -----
 function NotificationSettings() {
@@ -186,7 +101,7 @@ function ObsidianVaultSetting() {
           setVaultPath(json.data.vaultPath || '')
           setEffectivePath(json.data.effectivePath || '')
         }
-      } catch {}
+      } catch { /* vault 配置读取失败按「未配置」处理，不打扰用户 */ }
     })()
     return () => { cancelled = true }
   }, [])
@@ -498,7 +413,6 @@ function DataSettings() {
   const exportBtn = useApplePress()
   const importBtn = useApplePress()
   const resetBtn = useApplePress()
-  const confirmBtn = useApplePress()
   const cancelBtn = useApplePress({ scale: 0.92 })
 
   const handleExport = useCallback(async () => {
@@ -743,7 +657,7 @@ function AdvancedSettings() {
         const verdict = verdictOf(null, e)
         toast?.[verdict.kind]?.(verdict.text)
       }
-    } catch (_importErr) {
+    } catch {
       toast?.error('❌ 无法连接后端，请确保服务已启动')
     } finally {
       setTesting(false)

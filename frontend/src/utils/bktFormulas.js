@@ -18,6 +18,7 @@ export const BKT_DEFAULTS = {
  * @param {number} [interval] - SM-2 interval (unused currently, reserved for future)
  * @returns {{ pL0: number, pT: number, pG: number, pS: number }}
  */
+// eslint-disable-next-line no-unused-vars -- interval 预留给 SM-2 间隔参与先验计算
 export function sm2ToBktPrio(easeFactor, interval = 0) {
   if (easeFactor >= 2.5) {
     return { pL0: 0.70, pT: 0.12, pG: 0.05, pS: 0.05 }
@@ -110,7 +111,9 @@ export function calibratePTWithFlow(pT, flowScore) {
 /**
  * Initialize BKT params from defaults
  * @param {Object} [overrides]
- * @returns {{ pL0: number, pT: number, pG: number, pS: number, pL: number }}
+ * @returns {{ pL0: number, pT: number, pG: number, pS: number, pL: number,
+ *             totalAttempts: number, totalCorrect: number,
+ *             createdAt: string, updatedAt: string }}
  */
 export function initBKTParams(overrides = {}) {
   return {

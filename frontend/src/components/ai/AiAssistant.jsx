@@ -109,16 +109,21 @@ export default function AiAssistant() {
     setMessages(prev => [...prev, { role: 'user', content: userMessage }])
     setLoading(true)
 
+    // AI 生成在后端最长可跑到 170s（backend/src/routes/ai.js:138 REQUEST_DEADLINE_MS），
+    // 前端必须给足同样预算，否则正常的长回答会被提前取消。
+    let aiTimeout
     try {
       const recentMessages = messages.slice(-6)
       const conversationHistory = recentMessages.length > 0
         ? '\n\n--- 对话历史 ---\n' + recentMessages.map(m => `[${m.role === 'user' ? '学生' : 'AI'}]: ${m.content}`).join('\n')
         : ''
       const apiBase = aiConfig.baseUrl || env.apiBase
-      const { buildAuthHeaders } = await import('../../services/apiClient.js')
+      const { buildAuthHeaders, AI_TIMEOUT_MS, createTimeoutSignal } = await import('../../services/apiClient.js')
+      aiTimeout = createTimeoutSignal(AI_TIMEOUT_MS)
       const response = await fetch(`${apiBase}/ai/quiz`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(await buildAuthHeaders()) },
+        signal: aiTimeout.signal,
         body: JSON.stringify({
           question: userMessage + conversationHistory,
           context: pageCtx.hint || undefined,
@@ -134,6 +139,8 @@ export default function AiAssistant() {
     } catch (err) {
       setMessages(prev => [...prev, { role: 'assistant', content: `❌ ${err.message}。请检查后端服务是否已启动。` }])
     } finally {
+      // 请求结束（成功 / 失败 / 超时）都要清掉超时定时器，避免残留
+      aiTimeout?.cleanup()
       setLoading(false)
     }
   }

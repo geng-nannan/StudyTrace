@@ -8,7 +8,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { buildReviewQueue } from '../services/reviewQueue.js'
-import { createSession, completeItem, getCurrentItem, restoreSession, saveSession, clearSession, isSessionComplete } from '../services/reviewSession.js'
+import { createSession, completeItem, restoreSession, saveSession, clearSession, isSessionComplete } from '../services/reviewSession.js'
 import { isObjectiveQuestion, gradeObjectiveAnswer } from '../domain/reviewGrading.js'
 import { canEnterWrongAnswerReview } from '../domain/wrongAnswerStatus.js'
 import useGuidance from '../hooks/useGuidance.js'
@@ -96,7 +96,7 @@ export default function Review() {
     }
     setWaDataLoading(true)
     setWaDataError(null)
-    loadDueWrongAnswersFromDB().then(records => {
+    loadDueWrongAnswersFromDB().then(() => {
       if (cancelled) return
       // 合并进 store（由 slice 内部完成）
       setWaDataLoading(false)

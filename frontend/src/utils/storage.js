@@ -299,10 +299,12 @@ export async function saveData(key, data) {
   }
 
   try {
-    const table = db.table(tableName)
+    // Dexie 的 Table 泛型在 checkJs 下会触发「类型实例化过深」，这里按 any 使用；
+    // 表名来自 KEY_TO_TABLE 白名单，不存在拼写漂移风险。
+    const table = /** @type {any} */ (db.table(tableName))
     if (Array.isArray(data)) {
       // 清空 + 批量写入必须在同一事务里：否则中途失败会留下被清空的表（ST-AUD-004）
-      await db.transaction('rw', table, async () => {
+      await /** @type {any} */ (db).transaction('rw', table, async () => {
         await table.clear()
         if (data.length > 0) {
           await table.bulkPut(data)
@@ -336,7 +338,8 @@ export async function replaceTablesInTransaction(tables) {
   )
   if (names.length === 0) throw new Error('没有可导入的数据表')
 
-  await db.transaction('rw', names.map((name) => db.table(name)), async () => {
+  const tableList = names.map((name) => /** @type {any} */ (db.table(name)))
+  await /** @type {any} */ (db).transaction('rw', tableList, async () => {
     for (const name of names) {
       const table = db.table(name)
       await table.clear()
@@ -413,7 +416,7 @@ export async function clearAllData() {
   try {
     // 清除 IndexedDB 的所有表：直接取 Dexie schema，不用手写清单
     // （KEY_TO_TABLE 只有 33 项、db.js 有 40+ 张表，漏掉的表会留下残数据）（ST-AUD-005）
-    await db.transaction('rw', db.tables, async () => {
+    await /** @type {any} */ (db).transaction('rw', db.tables, async () => {
       for (const table of db.tables) {
         await table.clear()
       }

@@ -2,7 +2,7 @@
  * examPrompts 单元测试 — 后端 Prompt 模板测试
  * 验证 getGenerateExamPrompt（3种 paperType 不同比例）和 getGradeExamPrompt（仅 essay）
  */
-import { describe, it, expect, beforeAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { createRequire } from 'node:module'
 
 // 使用 Node createRequire 加载 CommonJS 后端模块

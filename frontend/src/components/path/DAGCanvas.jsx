@@ -2,7 +2,7 @@
  * DAGCanvas — @xyflow/react DAG visualization wrapper
  * Safari compatible: uses pure SVG custom nodes
  */
-import { useCallback, useMemo, useEffect, useState } from 'react'
+import { useCallback, useMemo, useEffect } from 'react'
 import {
   ReactFlow,
   Controls,
@@ -46,9 +46,7 @@ export default function DAGCanvas() {
   const pathNodeStatusMap = useStore(s => s.pathNodeStatusMap)
   const dagViewMode = useStore(s => s.dagViewMode)
   const dagZpdHighlight = useStore(s => s.dagZpdHighlight)
-  const dagMasteryFilter = useStore(s => s.dagMasteryFilter)
   const selectDagNode = useStore(s => s.selectDagNode)
-  const dagSelectedNodeId = useStore(s => s.dagSelectedNodeId)
 
   // Convert graphNodes → xyflow nodes
   const initialNodes = useMemo(() => {

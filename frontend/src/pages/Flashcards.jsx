@@ -1,10 +1,9 @@
-import { useState, useMemo, useEffect, useCallback } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useStore } from '../store/useStore.js'
 import { useNavigate } from 'react-router-dom'
 import { useToast } from '../components/ToastProvider.jsx'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
-import { SkeletonCard } from '../components/Skeleton.jsx'
-import SortableList from '../components/SortableList.jsx'
+import '../components/Skeleton.jsx'
 import ContextMenu, { useContextMenu } from '../components/ContextMenu.jsx'
 import SplitPane from '../components/SplitPane.jsx'
 import GlobalTagSelector from '../components/tags/GlobalTagSelector.jsx'
@@ -16,16 +15,10 @@ export default function Flashcards() {
   const flashcards = useStore((s) => s.flashcards)
   const notes = useStore((s) => s.notes)
   const addFlashcard = useStore((s) => s.addFlashcard)
-  const deleteFlashcard = useStore((s) => s.deleteFlashcard)
-  const deleteWithUndo = useStore((s) => s.deleteWithUndo)
-  const reorderFlashcards = useStore((s) => s.reorderFlashcards)
   const updateFlashcard = useStore((s) => s.updateFlashcard)
   const previewFlashcardsFromNote = useStore((s) => s.previewFlashcardsFromNote)
   const confirmFlashcardsFromNote = useStore((s) => s.confirmFlashcardsFromNote)
-  const cardTags = useStore((s) => s.cardTags)
-  const addCardTag = useStore((s) => s.addCardTag)
   const starredCards = useStore((s) => s.starredCards)
-  const toggleStarCard = useStore((s) => s.toggleStarCard)
 
   const [search, setSearch] = useState('')
   const [filterNoteId, setFilterNoteId] = useState('')
@@ -43,7 +36,7 @@ export default function Flashcards() {
   const [showImport, setShowImport] = useState(false)
   const [importText, setImportText] = useState('')
   const [confirmState, setConfirmState] = useState(null)
-  const { contextMenu, showContextMenu, hideContextMenu } = useContextMenu()
+  const { contextMenu, hideContextMenu } = useContextMenu()
 
   const filteredCards = useMemo(() => {
     let result = [...flashcards].sort((a, b) => new Date(a.nextReviewDate) - new Date(b.nextReviewDate))
@@ -63,9 +56,6 @@ export default function Flashcards() {
     return result
   }, [flashcards, search, filterNoteId, filterTag, showStarredOnly, starredCards])
 
-  const dueCount = flashcards.filter(c => new Date(c.nextReviewDate) <= new Date()).length
-  const newCount = flashcards.filter(c => (c.repetitions || 0) === 0).length
-  const masteredCount = flashcards.filter(c => (c.repetitions || 0) >= 4).length
 
   // 键盘快捷键
   useEffect(() => {
@@ -117,26 +107,6 @@ export default function Flashcards() {
       addFlashcard({ front: formFront.trim(), back: formBack.trim(), tags: formTags })
     }
     setShowForm(false)
-  }
-
-  const handleDelete = (id, front) => {
-    setConfirmState({
-      title: '删除闪卡',
-      message: `确定要删除这张闪卡吗？\n\n"${front.slice(0, 30)}"\n\n（删除后可在5秒内撤销）`,
-      danger: true,
-      onConfirm: async () => {
-        const card = flashcards.find(c => c.id === id)
-        if (card) {
-          // 必须等待真实删除结果：只改内存会让闪卡在刷新后从 IndexedDB 复活（ST-AUD-018）
-          const res = await deleteWithUndo('flashcard', card)
-          if (!res?.ok) {
-            toast.error('删除失败：' + (res?.error || '记录已保留，请重试'))
-            return
-          }
-        }
-        if (editingCard?.id === id) handleCloseEditor()
-      },
-    })
   }
 
   const handleGenerate = async () => {
@@ -215,18 +185,6 @@ export default function Flashcards() {
     a.click()
     URL.revokeObjectURL(url)
   }
-
-  const noteMap = useMemo(() => {
-    const map = {}
-    notes.forEach(n => { map[n.id] = n.title })
-    return map
-  }, [notes])
-
-  const allCardTags = useMemo(() => {
-    const set = new Set(cardTags)
-    flashcards.forEach(c => (c.tags || []).forEach(t => set.add(t)))
-    return Array.from(set).sort()
-  }, [cardTags, flashcards])
 
   return (
     <div className="h-screen flex flex-col bg-gray-50 overflow-hidden">

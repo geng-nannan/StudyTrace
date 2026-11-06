@@ -111,7 +111,7 @@ describe('STORAGE_KEY_ROUTING 全覆盖守卫（R4-N01）', () => {
   })
 
   it('运行时路由表只包含有表目标的 key，且不含仅供迁移的历史别名', () => {
-    for (const [key, spec] of Object.entries(STORAGE_KEY_ROUTING)) {
+    for (const [, spec] of Object.entries(STORAGE_KEY_ROUTING)) {
       if (spec.table && !spec.migrationOnly) continue
       // 既不是运行时路由、也不是迁移目标、又没写 skip 的规格没有意义
       expect(Boolean(spec.table || spec.skip || spec.migrationSkip)).toBe(true)

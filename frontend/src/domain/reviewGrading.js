@@ -32,7 +32,7 @@ export function normalizeAnswer(answer) {
     .replace(/[！-～]/g, (ch) =>
       String.fromCharCode(ch.charCodeAt(0) - 0xfee0)
     )
-    .replace(/　/g, ' ')
+    .replace(/\u3000/g, ' ')
     .toLowerCase()
 }
 
@@ -59,12 +59,12 @@ export function normalizeChoiceAnswer(rawAnswer, options = []) {
   // 分割多选（逗号/空格/分号分隔）
   const parts = rawAnswer
     .split(/[,，、;\s]+/)
-    .map(s => s.trim().replace(/^[\.\)、\s]*|[\.\)、\s]*$/g, ''))
+    .map(s => s.trim().replace(/^[.)、\s]*|[.)、\s]*$/g, ''))
     .filter(Boolean)
 
   for (const part of parts) {
     const lower = part.toLowerCase()
-    const firstChar = lower.replace(/^[\.\)、\s]+/, '').charAt(0)
+    const firstChar = lower.replace(/^[.)、\s]+/, '').charAt(0)
 
     // 规则1：单字母选项标识
     if (/^[a-d]$/.test(firstChar) && lower.length <= 3) {
@@ -79,9 +79,9 @@ export function normalizeChoiceAnswer(rawAnswer, options = []) {
         const optLabel = String.fromCharCode(97 + i) // a, b, c, d
         const optText = normalizeAnswer(options[i])
         // 选项文本可能是 "A. 苹果" 或 "苹果"
-        const cleanOpt = optText.replace(/^[a-d][\.\)、\s]*/, '').trim()
+        const cleanOpt = optText.replace(/^[a-d][.)、\s]*/, '').trim()
         const normPart = normalizeAnswer(part)
-        if (normPart === cleanOpt || normPart === optText.replace(/^[a-d][\.\)\s]*/, '').trim()) {
+        if (normPart === cleanOpt || normPart === optText.replace(/^[a-d][.)\s]*/, '').trim()) {
           result.add(optLabel)
           matched = true
           break
@@ -154,6 +154,16 @@ export function gradeObjectiveAnswer(question, studentAnswer) {
 
 /**
  * 生成复习日志条目。
+ * @param {Object} [entry]
+ * @param {string} [entry.wrongAnswerId] - 对应错题 id
+ * @param {string} [entry.questionType] - choice | fill | essay
+ * @param {string} [entry.answerText] - 学生作答原文
+ * @param {string} [entry.correctAnswer] - 参考答案
+ * @param {boolean} [entry.isCorrect] - 判定结果
+ * @param {boolean} [entry.selfAssessed] - 是否自评
+ * @param {string} [entry.rating] - again / hard / good / easy
+ * @param {string} [entry.sessionId] - 复习会话 id
+ * @param {number} [entry.durationMs] - 作答耗时
  */
 export function createReviewLogEntry({
   wrongAnswerId,

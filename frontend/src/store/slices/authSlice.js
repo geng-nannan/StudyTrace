@@ -10,7 +10,6 @@ let syncTimer = null
 const SYNC_DEBOUNCE_MS = 2000
 
 /** 同步时间戳存储 key */
-const SYNC_TIMESTAMPS_KEY = 'smartstudy_sync_timestamps'
 
 export const createAuthSlice = (set, get) => ({
   // ==================== State ====================
@@ -338,7 +337,6 @@ function buildCloudPayload(get) {
  */
 function applyCloudData(set, get, data) {
   const state = get()
-  const timestamps = loadDataSync(SYNC_TIMESTAMPS_KEY) || {}
 
   // 用户画像
   if (data.name || data.grade || data.subject || data.motto) {

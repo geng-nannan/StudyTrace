@@ -1,5 +1,4 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
-
+import { useState, useRef, useEffect, useCallback } from 'react'
 /**
  * SplitPane — 通用可拖拽分栏组件
  *
@@ -36,7 +35,7 @@ export default function SplitPane({
           const r = parseFloat(saved)
           if (r > 0.05 && r < 0.95) return r
         }
-      } catch {}
+      } catch { /* 隐私模式禁用 localStorage：用默认分隔比例 */ }
     }
     return isHorizontal ? defaultLeftRatio : defaultTopRatio
   })
@@ -82,7 +81,7 @@ export default function SplitPane({
     document.body.style.cursor = ''
     document.body.style.userSelect = ''
     if (storageKey) {
-      try { localStorage.setItem(storageKey, String(ratio)) } catch {}
+      try { localStorage.setItem(storageKey, String(ratio)) } catch { /* 写不进去只丢记忆值，不影响拖拽 */ }
     }
   }, [ratio, storageKey])
 

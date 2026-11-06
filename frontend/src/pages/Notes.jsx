@@ -1,9 +1,9 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
 import { useStore } from '../store/useStore.js'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
-import { useApplePress } from '../utils/applePress.js'
+import '../utils/applePress.js'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
-import { SkeletonBlock } from '../components/Skeleton.jsx'
+import '../components/Skeleton.jsx'
 import ContextMenu, { useContextMenu } from '../components/ContextMenu.jsx'
 import SplitPane from '../components/SplitPane.jsx'
 import GlobalTagSelector from '../components/tags/GlobalTagSelector.jsx'
@@ -83,22 +83,16 @@ export default function Notes() {
   const flashcards = useStore((s) => s.flashcards)
   const addNote = useStore((s) => s.addNote)
   const updateNote = useStore((s) => s.updateNote)
-  const deleteNote = useStore((s) => s.deleteNote)
   const deleteWithUndo = useStore((s) => s.deleteWithUndo)
-  const reorderNotes = useStore((s) => s.reorderNotes)
   const getAllTags = useStore((s) => s.getAllTags)
   const previewFlashcardsFromNote = useStore((s) => s.previewFlashcardsFromNote)
   const previewFlashcardsFromContent = useStore((s) => s.previewFlashcardsFromContent)
   const persistNote = useStore((s) => s.persistNote)
   const confirmFlashcardsFromNote = useStore((s) => s.confirmFlashcardsFromNote)
   const getRelatedNotes = useStore((s) => s.getRelatedNotes)
-  const parseNoteLinks = useStore((s) => s.parseNoteLinks)
   const exportNoteAsMarkdown = useStore((s) => s.exportNoteAsMarkdown)
   // ==================== 互联升级新增 ====================
-  const startLearningCycle = useStore((s) => s.startLearningCycle)
   const getNoteCycleProgress = useStore((s) => s.getNoteCycleProgress)
-  const skipCycleStep = useStore((s) => s.skipCycleStep)
-  const globalTags = useStore((s) => s.globalTags)
   const graphNodes = useStore((s) => s.graphNodes)
 
   // 首次笔记检测
@@ -159,7 +153,7 @@ export default function Notes() {
         const { vaultApi } = await import('../services/apiClient.js')
         const json = await vaultApi.get()
         if (!cancelled) setVaultReady(Boolean(json?.data?.effectivePath))
-      } catch (_err) {
+      } catch {
         if (!cancelled) setVaultReady(false)
       }
     })()
@@ -248,7 +242,6 @@ export default function Notes() {
   }, [searchParams, setSearchParams])
   const [genResult, setGenResult] = useState(null)
   const [previewMode, setPreviewMode] = useState(false)
-  const [showTemplatePicker, setShowTemplatePicker] = useState(false)
   const [relatedNotes, setRelatedNotes] = useState([])
   const [lastSaved, setLastSaved] = useState(null)
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
@@ -257,9 +250,11 @@ export default function Notes() {
   const pendingDraftRef = useRef(null)
   const closeEditorRef = useRef(() => Promise.resolve(false))
   const [confirmState, setConfirmState] = useState(null)
+  // 只保留 setter：当前没有消费方读取开关值，但打开/关闭动作仍要写入状态
+  const [, setShowTemplatePicker] = useState(false)
   const { contextMenu, showContextMenu, hideContextMenu } = useContextMenu()
   // ==================== 互联升级新增 ====================
-  const [activeCycleId, setActiveCycleId] = useState(null)
+  const [, setActiveCycleId] = useState(null)
   const [savedNoteId, setSavedNoteId] = useState(null)
   const [generatedCards, setGeneratedCards] = useState([])
 
@@ -699,32 +694,10 @@ export default function Notes() {
 
   // ==================== 互联升级新增：闭环操作 ====================
   /** 开始学习闭环 */
-  const handleStartCycle = () => {
-    if (!editingNote) return
-    const cycle = startLearningCycle(editingNote.id)
-    if (cycle) {
-      setActiveCycleId(cycle.id)
-    }
-  }
 
   /** 闭环步骤点击跳转 */
-  const handleCycleStepClick = (stepName) => {
-    if (!editingNote) return
-    const navMap = {
-      flashcard: '/flashcards',
-      review: '/review',
-      reflection: '/analytics',
-    }
-    if (navMap[stepName]) {
-      navigate(navMap[stepName])
-    }
-  }
 
   /** 闭环步骤跳过 */
-  const handleCycleSkip = (stepName) => {
-    if (!activeCycleId) return
-    skipCycleStep(activeCycleId, stepName)
-  }
 
   const handleGenerate = async (noteId) => {
     // 右键菜单：打开编辑器 + 完成引导，不立即保存
@@ -734,18 +707,6 @@ export default function Notes() {
       setGenerating(false)
       setGenResult(null)
     }
-  }
-
-  const handleExportMarkdown = (noteId) => {
-    const md = exportNoteAsMarkdown(noteId)
-    const blob = new Blob([md], { type: 'text/markdown' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    const note = notes.find(n => n.id === noteId)
-    a.href = url
-    a.download = `${(note?.title || '笔记').replace(/[^\w\u4e00-\u9fa5]/g, '_')}.md`
-    a.click()
-    URL.revokeObjectURL(url)
   }
 
   const handleOrganizeNote = async () => {
@@ -1294,7 +1255,7 @@ export default function Notes() {
                           }
                         }
                       }}
-                      onGenerateCards={async (count) => {
+                      onGenerateCards={async () => {
                         try {
                           // 本地模式必须用当前编辑中的 vault 笔记标题/正文：
                           // vault 笔记不在浏览器 notes 表里，按 noteId 反查只会得到空数组（C-04）

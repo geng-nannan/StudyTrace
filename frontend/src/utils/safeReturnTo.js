@@ -16,6 +16,7 @@ export function safeReturnTo(raw, fallback = '/dashboard') {
   if (value.startsWith('//')) return fallback
   if (value.includes('\\')) return fallback
   // 兜底：控制字符（含 \t \n）可能被浏览器在解析时忽略，从而拼出 `//host`
+  // eslint-disable-next-line no-control-regex -- 检测控制字符本身就是这段的目的
   if (/[\u0000-\u001f\u007f]/.test(value)) return fallback
   return value
 }

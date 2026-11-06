@@ -6,7 +6,7 @@ import { create } from 'zustand'
 import { createLearningSlice } from '../../store/slices/learningSlice.js'
 
 vi.mock('../../utils/storage.js', () => ({
-  loadDataSync: vi.fn((key) => null),
+  loadDataSync: vi.fn(() => null),
   saveDataSync: vi.fn(() => true),
   STORAGE_KEYS: {
     NOTES: 'smartstudy_notes_v2', FLASHCARDS: 'smartstudy_flashcards_v3', CYCLE_LOGS: 'smartstudy_cycle_logs_v2',

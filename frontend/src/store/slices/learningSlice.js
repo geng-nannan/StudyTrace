@@ -235,7 +235,7 @@ export const createLearningSlice = (set, get) => ({
   checkMicroCycle: (cycleId) => {
     const cycle = get().learningCycleLogs.find(c => c.id === cycleId); if (!cycle) return { valid: false }
     const INPUT_TYPES = ['note', 'review']; const OUTPUT_TYPES = ['flashcard', 'feynman', 'reflection']
-    const effectivelyCompleted = Object.entries(cycle.steps || {}).filter(([key, val]) => val.completed).map(([key]) => key)
+    const effectivelyCompleted = Object.entries(cycle.steps || {}).filter(([, val]) => val.completed).map(([key]) => key)
     if (effectivelyCompleted.length < 3) return { valid: false }
     const hasInput = effectivelyCompleted.some(s => INPUT_TYPES.includes(s))
     const hasOutput = effectivelyCompleted.some(s => OUTPUT_TYPES.includes(s))

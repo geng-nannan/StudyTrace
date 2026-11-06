@@ -4,7 +4,7 @@
  * 固定顺序：学习进展 / 使用帮助 / 导出备份 / 导入备份 / 设置 / 登录退出
  */
 import { useRef } from 'react'
-import { User, Gear, Cloud, SignOut, ChartLineUp, FloppyDisk, FolderOpen } from '@phosphor-icons/react'
+import { Gear, Cloud, SignOut, ChartLineUp, FloppyDisk, FolderOpen } from '@phosphor-icons/react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useApplePress } from '../utils/applePress.js'

@@ -7,6 +7,7 @@ import { saveDataSync, loadDataSync, STORAGE_KEYS } from '../../utils/storage.js
 import { db } from '../../db/db.js'
 import { toLocalDateKey, parseLocalDate } from '../../utils/date.js'
 import { generateId } from '../../utils/id.js'
+import { DEFAULT_QUESTION_POINTS } from '../../domain/scoring.js'
 
 /** 每日生成试卷上限 */
 const DAILY_GENERATE_LIMIT = 5
@@ -99,7 +100,7 @@ function validateAiGradedResults(gradedResults, essayQuestions) {
     if (!question) return invalid(`AI 返回了试卷中不存在的题号 ${String(idx)}`)
     if (seen.has(idx)) return invalid(`AI 对第 ${idx} 题重复评分`)
     seen.add(idx)
-    const maxScore = question.points || 10
+    const maxScore = question.points || DEFAULT_QUESTION_POINTS
     if (typeof gr.score !== 'number' || !Number.isFinite(gr.score)) {
       return invalid(`AI 对第 ${idx} 题的分数不是有效数字`)
     }
@@ -304,7 +305,7 @@ export const createExamPaperSlice = (set, get) => ({
       }
 
       // 计算总分
-      const totalScore = result.data.questions.reduce((sum, q) => sum + (q.points || 10), 0)
+      const totalScore = result.data.questions.reduce((sum, q) => sum + (q.points || DEFAULT_QUESTION_POINTS), 0)
 
       // 创建试卷记录
       const paper = get().addExamPaper({
@@ -411,8 +412,8 @@ export const createExamPaperSlice = (set, get) => ({
             questionIndex: q.index,
             questionType: q.questionType,
             isCorrect,
-            score: isCorrect ? (q.points || 10) : 0,
-            maxScore: q.points || 10,
+            score: isCorrect ? (q.points || DEFAULT_QUESTION_POINTS) : 0,
+            maxScore: q.points || DEFAULT_QUESTION_POINTS,
             studentAnswer,
             correctAnswer: q.correctAnswer,
             aiFeedback: '',
@@ -435,7 +436,7 @@ export const createExamPaperSlice = (set, get) => ({
               index: q.index,
               questionText: q.questionText,
               correctAnswer: q.correctAnswer,
-              points: q.points || 10,
+              points: q.points || DEFAULT_QUESTION_POINTS,
             })),
             answers: essayQuestions.reduce((acc, q) => {
               acc[q.index] = answers[q.index] || ''
@@ -460,7 +461,7 @@ export const createExamPaperSlice = (set, get) => ({
                   questionType: 'essay',
                   isCorrect: gr.isCorrect === true,
                   score: gr.score,
-                  maxScore: question?.points || 10,
+                  maxScore: question?.points || DEFAULT_QUESTION_POINTS,
                   studentAnswer: answers[gr.questionIndex] || '',
                   correctAnswer: question?.correctAnswer || '',
                   aiFeedback: gr.aiFeedback || '',
@@ -491,8 +492,8 @@ export const createExamPaperSlice = (set, get) => ({
             questionType: 'essay',
             isCorrect: false,
             // 非空作答给一半分仅作展示用参考分，未确认、不计入成绩与学习记录
-            score: hasAnswer ? Math.round((q.points || 10) * 0.5) : 0,
-            maxScore: q.points || 10,
+            score: hasAnswer ? Math.round((q.points || DEFAULT_QUESTION_POINTS) * 0.5) : 0,
+            maxScore: q.points || DEFAULT_QUESTION_POINTS,
             studentAnswer,
             correctAnswer: q.correctAnswer,
             aiFeedback: isUnavailable
@@ -904,7 +905,6 @@ export const createExamPaperSlice = (set, get) => ({
 
   /** 重新加载试卷 */
   reloadExamPapers: async () => {
-    const oldList = get().examPapers
     try {
       const pageSize = 30
       const totalCount = await db.examPapers.count()
@@ -947,7 +947,6 @@ export const createExamPaperSlice = (set, get) => ({
     const now = new Date()
     const oneWeekAgo = new Date(now.getTime() - 7 * 86400000).toISOString()
     const graded = all.filter(p => p.status === 'graded')
-    const totalScoreSum = all.reduce((sum, p) => sum + (p.totalScore || 0), 0)
     const avgScoreRate = graded.length > 0
       ? Math.round(graded.reduce((sum, p) => sum + (p.totalScore > 0 ? (p.score / p.totalScore) : 0), 0) / graded.length * 100)
       : 0

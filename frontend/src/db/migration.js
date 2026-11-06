@@ -420,7 +420,7 @@ export async function migrateV8WrongAnswerStatus({ wrongAnswers: externalWAs } =
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.WRONG_ANSWERS)
       if (raw) localItems = JSON.parse(raw)
-    } catch {}
+    } catch { /* legacy localStorage 数据损坏：按空处理，不阻断迁移 */ }
 
     // 合并去重
     const seenIds = new Set()

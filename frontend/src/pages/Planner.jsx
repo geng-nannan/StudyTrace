@@ -3,10 +3,10 @@ import { useStore } from '../store/useStore.js'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useToast } from '../components/ToastProvider.jsx'
 import { useApplePress } from '../utils/applePress.js'
-import { CalendarDays, Sparkles, CheckCircle2, Circle, Clock, AlertTriangle, ChevronLeft, ChevronRight, Trash2, Plus, Loader2 } from 'lucide-react'
+import { CalendarDays, Sparkles, CheckCircle2, Circle, Clock, ChevronLeft, ChevronRight, Trash2, Plus, Loader2 } from 'lucide-react'
 import CuteIcon from '../components/CuteIcon.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
-import { getMonday, getMondayDate, toLocalDateKey, parseLocalDate } from '../utils/date.js'
+import { getMonday, toLocalDateKey, parseLocalDate } from '../utils/date.js'
 import { formatDateShort } from '../utils/format.js'
 
 const DAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
@@ -66,7 +66,6 @@ const emptyExamForm = () => ({
 
 export default function Planner() {
   const toast = useToast()
-  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const studyTasks = useStore(s => s.studyTasks)
   const plannerGenerating = useStore(s => s.plannerGenerating)
@@ -420,7 +419,7 @@ export default function Planner() {
 
         {/* Week calendar grid */}
         <div className="grid grid-cols-7 gap-3">
-          {weekDates.map((date, i) => (
+          {weekDates.map((date) => (
             <DayColumn
               key={date}
               date={date}

@@ -10,10 +10,7 @@ import ResultReviewPanel from '../components/wronganswer/ResultReviewPanel.jsx'
 import useGuidance from '../hooks/useGuidance.js'
 import NextStepBanner from '../components/guidance/NextStepBanner.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
-import {
-  BookOpen, XCircle, BarChart3, GraduationCap,
-  TrendingUp, RotateCcw, Target, X
-} from 'lucide-react'
+import { BookOpen, TrendingUp } from 'lucide-react'
 import CuteIcon from '../components/CuteIcon.jsx'
 
 const SUBJECTS = ['全部', '语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '道法', '其他']
@@ -45,7 +42,6 @@ export default function WrongAnswers() {
   const navigate = useNavigate()
   const wrongAnswers = useStore(s => s.wrongAnswers)
   const loadWrongAnswersFromDB = useStore(s => s.loadWrongAnswersFromDB)
-  const getDueWrongAnswerReviews = useStore(s => s.getDueWrongAnswerReviews)
   const getWrongAnswerReviewStats = useStore(s => s.getWrongAnswerReviewStats)
   const getWrongAnswerTrend = useStore(s => s.getWrongAnswerTrend)
   const loadMoreWrongAnswers = useStore(s => s.loadMoreWrongAnswers)

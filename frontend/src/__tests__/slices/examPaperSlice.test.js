@@ -3,7 +3,7 @@
  * 覆盖：CRUD、查询、generateExamPlan、checkDailyLimit、
  *       writeBackWrongAnswers、updateMasteryFromExam、gradeExamPaper
  */
-import { describe, it, expect, beforeEach, vi, beforeAll } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { create } from 'zustand'
 import { createExamPaperSlice } from '../../store/slices/examPaperSlice.js'
 import { createWrongAnswerSlice } from '../../store/slices/wrongAnswerSlice.js'
@@ -14,7 +14,7 @@ import { toLocalDateKey } from '../../utils/date.js'
 // ==================== Mocks ====================
 
 vi.mock('../../utils/storage.js', () => ({
-  loadDataSync: vi.fn((key) => null),
+  loadDataSync: vi.fn(() => null),
   saveDataSync: vi.fn(() => true),
   STORAGE_KEYS: {
     NOTES: 'smartstudy_notes_v2',

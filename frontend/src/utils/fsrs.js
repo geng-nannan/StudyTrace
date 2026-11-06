@@ -118,7 +118,8 @@ export function nextInterval(stability, retentionTarget = 0.9) {
  * @param {Object} card - { fsrsDifficulty, fsrsStability, lastReviewedAt }
  * @param {number|string} rating - 1-4 or 'again'|'hard'|'good'|'easy'
  * @param {Object} [opts] - { now, retentionTarget, w }
- * @returns {{ difficulty, stability, retrievability, interval, nextReviewDate }}
+ * @returns {{ difficulty: number, stability: number, retrievability: number,
+ *             interval: number, nextReviewDate: string, rating: number }}
  */
 export function fsrsSchedule(card, rating, opts = {}) {
   const r = typeof rating === 'string' ? (RATING_MAP[rating] ?? 3) : clamp(Math.round(rating), 1, 4)

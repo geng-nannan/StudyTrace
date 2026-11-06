@@ -7,7 +7,7 @@ import { createAnalyticsSlice } from '../../store/slices/analyticsSlice.js'
 import { toLocalDateKey } from '../../utils/date.js'
 
 vi.mock('../../utils/storage.js', () => ({
-  loadDataSync: vi.fn((key) => null),
+  loadDataSync: vi.fn(() => null),
   saveDataSync: vi.fn(() => true),
   STORAGE_KEYS: {
     NOTES: 'smartstudy_notes_v2', FLASHCARDS: 'smartstudy_flashcards_v3', REVIEW_LOG: 'smartstudy_review_logs',

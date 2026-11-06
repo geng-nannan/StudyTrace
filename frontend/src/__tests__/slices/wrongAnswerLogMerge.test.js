@@ -43,7 +43,7 @@ describe('loadWrongAnswerReviewLog', () => {
       { id: 'log-1', wrongAnswerId: 'wa-1', reviewedAt: '2026-07-01T12:00:00Z', rating: 'hard' },
     ])
 
-    const { createWrongAnswerSlice, loadWrongAnswerReviewLog } = await import('../../store/slices/wrongAnswerSlice.js')
+    const { createWrongAnswerSlice } = await import('../../store/slices/wrongAnswerSlice.js')
     // 直接调用内部函数（通过模块暴露）
     // 由于 loadWrongAnswerReviewLog 不是 export 的，我们通过 createStore 间接测试
 
@@ -64,7 +64,6 @@ describe('loadWrongAnswerReviewLog', () => {
     const storage = await import('../../utils/storage.js')
 
     // 这需要模拟 IndexedDB 不可用的回退路径
-    const db = await import('../../db/db.js')
 
     // canonical 有 session='sess-1'
     storage._set('smartstudy_wrong_answer_review_log', [

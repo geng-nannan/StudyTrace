@@ -36,7 +36,7 @@ export function isSupabaseReady() {
 /**
  * 获取当前 session 的 Authorization header
  * 用于后端 API 调用
- * @returns {Promise<{Authorization: string}|{}>}
+ * @returns {Promise<{ Authorization?: string }>}
  */
 export async function getAuthHeader() {
   if (!supabase) return {}

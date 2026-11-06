@@ -52,18 +52,6 @@ function makeGraphNode(overrides = {}) {
   return { id: 100, label: 'Algebra', ...overrides }
 }
 
-function makePlannerTask(overrides = {}) {
-  return {
-    id: 1,
-    title: 'Review chapter 3',
-    date: '2026-07-27',
-    status: 'pending',
-    priority: 'medium',
-    estimatedMinutes: 25,
-    ...overrides,
-  }
-}
-
 function makeExam(overrides = {}) {
   return {
     id: 1,
@@ -99,7 +87,7 @@ describe('buildReviewQueue', () => {
     expect(result[0].sourceType).toBe('flashcard')
     expect(result[0].sourceId).toBe(1)
     expect(result[0].priorityLabel).toContain('逾期')
-    expect(result[0].actionRoute).toBe('/review/flashcard')
+    expect(result[0].actionRoute).toBe('/review?type=flashcard&id=1')
     expect(result[0].status).toBe('pending')
   })
 
@@ -239,9 +227,9 @@ describe('buildReviewQueue', () => {
     // 两个薄弱 + 一个未学习
     expect(weak).toHaveLength(2)
     expect(stale).toHaveLength(1)
-    // 薄弱项带正确路由（不再指向不存在的 /knowledge-graph）
-    expect(weak[0].actionRoute).toBe('/adaptive-path')
-    expect(stale[0].actionRoute).toBe('/adaptive-path')
+    // 路由必须落在真实存在的页面（App.jsx 只有 /adaptive-path）
+    expect(weak[0].actionRoute).toMatch(/^\/adaptive-path(\?node=.+)?$/)
+    expect(stale[0].actionRoute).toMatch(/^\/adaptive-path(\?node=.+)?$/)
     // 薄弱项关联 sourceId 与知识点 id
     expect(weak.map(w => w.sourceId).sort()).toEqual(['n1', 'n2'])
   })
