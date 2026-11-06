@@ -306,6 +306,7 @@ class KeyPool {
     }))
     this.waitQueue = [] // 等待队列：{ resolve, reject, timeout, cleanup }
     this.nextIndex = 0  // round-robin 指针
+    this._wakeTimer = null // 冷却到期唤醒定时器（NCL-04）
     // 排队上限与全局预算同一份 AI_MAX_QUEUE（ST-AUD-007）：
     // 队列满时立即拒绝，而不是无上限排队挂满整个 acquire 超时。
     this.maxQueue = maxQueue
@@ -349,6 +350,9 @@ class KeyPool {
         if (entry.onAbort && signal) signal.removeEventListener('abort', entry.onAbort)
       }
       this.waitQueue.push(entry)
+      // 入队时若有 Key 正在冷却，按最早到期时间安排唤醒：
+      // 否则只能等 release/markFailed 顺带触发，全部冷却时要白等到 120s 超时（NCL-04）
+      this._scheduleCooldownWake()
 
       // 超时处理
       if (timeoutMs > 0) {
@@ -399,7 +403,11 @@ class KeyPool {
     const now = Date.now()
     // 找空闲 slot
     const freeSlot = this.slots.find(s => !s.busy && now > s.cooldownUntil)
-    if (!freeSlot) return
+    if (!freeSlot) {
+      // 没有可用 slot 但有人在冷却：到点再试，别等调用方的 120s 超时
+      this._scheduleCooldownWake()
+      return
+    }
 
     const entry = this.waitQueue.shift()
     if (entry.cleanup) entry.cleanup()
@@ -409,6 +417,28 @@ class KeyPool {
     entry.resolve(freeSlot)
   }
 
+  /**
+   * 在最早一次冷却到期时唤醒排队者（NCL-04）。
+   * 只安排一个定时器，重复调用会重置；没有排队者或没有冷却中的 slot 时不做任何事。
+   * unref() 避免定时器把进程吊住（测试与服务优雅退出都不该被它阻塞）。
+   */
+  _scheduleCooldownWake() {
+    if (this.waitQueue.length === 0) return
+    if (this._wakeTimer) {
+      clearTimeout(this._wakeTimer)
+      this._wakeTimer = null
+    }
+    const now = Date.now()
+    const cooling = this.slots.filter(s => !s.busy && s.cooldownUntil > now)
+    if (cooling.length === 0) return
+    const nextAt = Math.min(...cooling.map(s => s.cooldownUntil))
+    this._wakeTimer = setTimeout(() => {
+      this._wakeTimer = null
+      this._wakeNext()
+    }, Math.max(0, nextAt - now) + 1)
+    if (typeof this._wakeTimer.unref === 'function') this._wakeTimer.unref()
+  }
+
   /** 重置所有冷却（用于手动恢复） */
   resetAll() {
     this.slots.forEach(s => {
@@ -416,6 +446,11 @@ class KeyPool {
       s.failures = 0
       s.cooldownUntil = 0
     })
+    if (this._wakeTimer) {
+      clearTimeout(this._wakeTimer)
+      this._wakeTimer = null
+    }
+    this._wakeNext()
   }
 }
 
@@ -439,8 +474,6 @@ async function callDeepSeek(messages, options = {}) {
   const thinking = policy.thinking
   // 重试次数：默认每个 Key 一次；AI_UPSTREAM_MAX_RETRIES 可收紧。
   // 无效值（负数/非整数/垃圾）一律回退到默认，否则循环不执行会抛出 null（N-06）。
-  // （KeyPool 的排队项仅在 release/markFailed 时被唤醒，冷却到期不会唤醒，
-  //   因此把重试设为 0 是让「上游全失败」路径可测的唯一办法）
   const maxRetries = options.maxRetries ?? normalizeMaxRetries(process.env.AI_UPSTREAM_MAX_RETRIES, API_KEYS.length)
   // 统一模型：不接受调用方覆盖，也不受 DEEPSEEK_MODEL 影响——请求级不变量（C-01）
   const requestModel = UNIFIED_MODEL
@@ -866,6 +899,7 @@ module.exports = {
   extractJSONArray,
   callDeepSeek,
   callDeepSeekWithDedupe,
+  KeyPool,
   keyPool,
   API_KEYS,
   parallelGenerateGraph,
