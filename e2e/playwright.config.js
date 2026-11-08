@@ -61,6 +61,10 @@ export default defineConfig({
     command: 'node dev-stack.mjs',
     cwd: e2eDirectory,
     env: {
+      // Playwright 的 webServer.env 会**替换**整个子进程环境，不是合并。
+      // 不带 PATH 时 dev-stack.mjs 里的 spawn('npm', ...) 直接 ENOENT，
+      // 表现为「webServer exited early」而不给原因（本机 e2e 全挂的根因）。
+      ...process.env,
       STUDYTRACE_VAULT_CONFIG_FILE: vaultConfigPath,
       STUDYTRACE_TOKEN_FILE: tokenPath,
       STUDYTRACE_E2E_PAIRING_TOKEN: pairingToken,
