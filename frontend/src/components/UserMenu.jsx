@@ -189,9 +189,9 @@ export default function UserMenu() {
         style={loginBtn.style}
         className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors"
       >
-        <Cloud size={18} weight="bold" />
-        <span>登录以同步学习统计</span>
-        <span className="ml-auto text-xs text-gray-400">
+        <Cloud size={18} weight="bold" className="shrink-0" />
+        <span className="whitespace-nowrap">登录以同步学习统计</span>
+        <span className="ml-auto shrink-0 whitespace-nowrap text-xs text-gray-400">
           {isOnline() ? '在线' : '离线'}
         </span>
       </button>

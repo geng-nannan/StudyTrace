@@ -8,6 +8,7 @@ import { useStore } from '../store/useStore.js'
 import { useApplePress } from '../utils/applePress.js'
 import { safeReturnTo } from '../utils/safeReturnTo.js'
 import LoadingSpinner from '../components/LoadingSpinner.jsx'
+import { PRODUCT } from '../config/product.js'
 
 export default function AuthPage() {
   const navigate = useNavigate()
@@ -127,7 +128,7 @@ export default function AuthPage() {
         {/* 品牌区 */}
         <div className="text-center mb-8">
           <h1 className="text-3xl font-bold text-primary">StudyTrace</h1>
-          <p className="text-gray-500 mt-2">知识整理与错题复习</p>
+          <p className="text-gray-500 mt-2">{PRODUCT.descriptor}</p>
         </div>
 
         {/* 表单卡片 */}

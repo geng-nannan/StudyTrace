@@ -7,21 +7,25 @@ import ConfirmDialog from './ConfirmDialog.jsx'
 import AiAssistant from './ai/AiAssistant.jsx'
 import UserMenu from './UserMenu.jsx'
 import CuteIcon from './CuteIcon.jsx'
-import { ChartBar, Notebook, Target, MagnifyingGlass, Keyboard as KeyboardIcon } from '@phosphor-icons/react'
+import { ChartBar, Notebook, Target, MagnifyingGlass, Keyboard as KeyboardIcon, Lightbulb, ChatCircleText } from '@phosphor-icons/react'
+import { PRODUCT, PRODUCT_TERMS } from '../config/product.js'
 
 const ICON_PROPS = { size: 20, weight: 'bold' }
 
 const navItems = [
   { path: '/dashboard', label: '今日', icon: ChartBar },
-  { path: '/notes', label: '知识库', icon: Notebook },
-  { path: '/wrong-answers', label: '错题库', icon: Target },
+  { path: '/notes', label: PRODUCT_TERMS.notes, icon: Notebook },
+  { path: '/wrong-answers', label: PRODUCT_TERMS.wrongAnswers, icon: Target },
+  { path: '/feynman', label: '费曼学习', icon: Lightbulb },
+  { path: '/reflections', label: '学习反思', icon: ChatCircleText },
 ]
 
-// 移动端底部导航（与 navItems 同序）
+// 移动端底部导航：只放最高频 4 项（5 项在 320px 宽下标签会换行/挤压）
 const MOBILE_NAV = [
   { path: '/dashboard', label: '今日', icon: ChartBar },
-  { path: '/notes', label: '知识库', icon: Notebook },
-  { path: '/wrong-answers', label: '错题库', icon: Target },
+  { path: '/notes', label: PRODUCT_TERMS.notes, icon: Notebook },
+  { path: '/wrong-answers', label: PRODUCT_TERMS.wrongAnswers, icon: Target },
+  { path: '/feynman', label: '费曼', icon: Lightbulb },
 ]
 
 export default function Layout() {
@@ -182,7 +186,7 @@ export default function Layout() {
         <div className="p-5 border-b border-gray-200 flex-shrink-0 flex items-center justify-between">
           <div>
             <h1 className="text-xl font-bold text-primary">StudyTrace</h1>
-            <p className="text-xs text-gray-400 mt-0.5">知识整理与错题复习</p>
+            <p className="text-xs text-gray-400 mt-0.5">{PRODUCT.descriptor}</p>
           </div>
           {/* 全局搜索小图标 */}
           <button

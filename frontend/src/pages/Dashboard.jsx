@@ -399,6 +399,30 @@ export default memo(function Dashboard() {
         </button>
       </div>
 
+      {/* 学习闭环入口：费曼 / 反思（移动端底部导航放不下，这里是唯一入口） */}
+      <div className="grid grid-cols-2 gap-3 pt-2">
+        <button
+          onClick={() => navigate('/feynman')}
+          className="flex items-center gap-2 px-4 py-3 bg-white border border-gray-200 rounded-xl text-sm text-gray-700 hover:bg-gray-50 transition-colors text-left"
+        >
+          <CuteIcon name="insight" size={18} />
+          <span>
+            <span className="block font-medium">费曼学习</span>
+            <span className="block text-xs text-gray-400">讲一遍才算懂</span>
+          </span>
+        </button>
+        <button
+          onClick={() => navigate('/reflections')}
+          className="flex items-center gap-2 px-4 py-3 bg-white border border-gray-200 rounded-xl text-sm text-gray-700 hover:bg-gray-50 transition-colors text-left"
+        >
+          <CuteIcon name="clipboard" size={18} />
+          <span>
+            <span className="block font-medium">学习反思</span>
+            <span className="block text-xs text-gray-400">复盘今天学了什么</span>
+          </span>
+        </button>
+      </div>
+
       {/* ════════ 4. 简化进度摘要 ════════ */}
       <div className="grid grid-cols-3 gap-3 pt-2 border-t border-gray-100">
         <div className="text-center">

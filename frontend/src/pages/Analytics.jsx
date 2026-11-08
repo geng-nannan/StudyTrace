@@ -11,9 +11,10 @@ import {
 } from '../services/learningProgress.js'
 import { BarChart3, BookOpen, Layers, TrendingUp } from 'lucide-react'
 import CuteIcon from '../components/CuteIcon.jsx'
+import { PRODUCT_TERMS } from '../config/product.js'
 
 const TABS = [
-  { key: 'overview', label: '学习进展', icon: 'analytics' },
+  { key: 'overview', label: PRODUCT_TERMS.analytics, icon: 'analytics' },
   { key: 'weekly', label: '本周总结', icon: 'clipboard' },
 ]
 
