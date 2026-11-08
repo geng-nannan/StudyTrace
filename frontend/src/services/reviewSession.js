@@ -74,8 +74,16 @@ function buildItemId(item, idx) {
   return item.id || `${item.sourceType}-${item.sourceId || idx}`
 }
 
-/** 会话中支持复习作答的项目类型 */
-const SUPPORTED_SESSION_TYPES = new Set(['flashcard', 'wrongAnswer'])
+/**
+ * 会话中支持复习作答的项目类型。
+ *
+ * ST-REL-12 真实浏览器补测发现：这里原先只有 flashcard / wrongAnswer，
+ * 于是 `?type=weakKnowledge` / `?type=staleKnowledge` 进来的知识点队列会在
+ * createSession() 里被整体过滤掉 —— 队列非空但会话为空，Review 直接渲染
+ * 「本轮复习完成」空态，知识点自评三按钮在真实浏览器里**永远到不了**。
+ * jsdom 用例把 reviewSession 整模块 mock 掉了，因此这个缺陷在单测里不可见。
+ */
+const SUPPORTED_SESSION_TYPES = new Set(['flashcard', 'wrongAnswer', 'weakKnowledge', 'staleKnowledge'])
 
 /**
  * 从原始队列创建固定快照（已按会话上限裁剪，仅保留可复习类型）。
