@@ -18,7 +18,6 @@ const STATUS_TABS = [
 ]
 
 export default function ExamPapers() {
-  const generateModalA11y = useModalA11y({ open: showGenerateModal, onClose: () => setShowGenerateModal(false) })
   const navigate = useNavigate()
   const examPapers = useStore((s) => s.examPapers)
   const examPapersPagination = useStore((s) => s.examPapersPagination)
@@ -46,6 +45,11 @@ export default function ExamPapers() {
   const [subjectFilter, setSubjectFilter] = useState('')
   const [showGenerateModal, setShowGenerateModal] = useState(false)
   const [mainTab, setMainTab] = useState('papers')
+
+  // ST-P1-05：生成试卷弹窗的焦点圈定 / Esc / 焦点归还。
+  // 必须放在 showGenerateModal 声明之后 —— hook 参数在渲染期求值，
+  // 写在前面会直接 TDZ（Cannot access 'showGenerateModal' before initialization）。
+  const generateModalA11y = useModalA11y({ open: showGenerateModal, onClose: () => setShowGenerateModal(false) })
 
   // 生成弹窗状态
   const [genConfig, setGenConfig] = useState({

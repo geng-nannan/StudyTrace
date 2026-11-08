@@ -67,13 +67,6 @@ const emptyExamForm = () => ({
 })
 
 export default function Planner() {
-  // ST-P1-05：三个弹窗各自的焦点圈定 / Esc / 焦点归还
-  const addTaskModalA11y = useModalA11y({ open: showAddModal, onClose: () => setShowAddModal(false) })
-  const examFormModalA11y = useModalA11y({
-    open: showExamForm,
-    onClose: () => { setShowExamForm(false); setExamEditId(null) },
-  })
-  const examDeleteModalA11y = useModalA11y({ open: Boolean(examConfirmDeleteId), onClose: () => setExamConfirmDeleteId(null) })
   const toast = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
   const studyTasks = useStore(s => s.studyTasks)
@@ -156,6 +149,10 @@ export default function Planner() {
 
   // Add custom task modal
   const [showAddModal, setShowAddModal] = useState(false)
+
+  // ST-P1-05：新增任务弹窗的 a11y 绑定（必须在 showAddModal 之后）
+  const addTaskModalA11y = useModalA11y({ open: showAddModal, onClose: () => setShowAddModal(false) })
+
   const [newTask, setNewTask] = useState({
     title: '',
     description: '',
@@ -203,6 +200,13 @@ export default function Planner() {
   const [examForm, setExamForm] = useState(emptyExamForm())
   const [examFormError, setExamFormError] = useState('')
   const [examConfirmDeleteId, setExamConfirmDeleteId] = useState(null)
+
+  // ST-P1-05：考试表单与删除确认弹窗的 a11y 绑定（必须在对应 state 之后）
+  const examFormModalA11y = useModalA11y({
+    open: showExamForm,
+    onClose: () => { setShowExamForm(false); setExamEditId(null) },
+  })
+  const examDeleteModalA11y = useModalA11y({ open: Boolean(examConfirmDeleteId), onClose: () => setExamConfirmDeleteId(null) })
 
   const { upcoming, past } = useMemo(() => {
     const sorted = [...exams].sort((a, b) => parseLocalDate(a.examDate) - parseLocalDate(b.examDate))

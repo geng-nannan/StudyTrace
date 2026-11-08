@@ -43,7 +43,6 @@ const FIRST_TIME_GUIDE = [
 ]
 
 export default function Feynman() {
-  const historyModalA11y = useModalA11y({ open: Boolean(historyDetail), onClose: () => setHistoryDetail(null) })
   const toast = useToast()
   const navigate = useNavigate()
 
@@ -98,6 +97,9 @@ export default function Feynman() {
 
   // 历史记录详情弹窗
   const [historyDetail, setHistoryDetail] = useState(null)
+
+  // ST-P1-05：学习记录详情弹窗的 a11y 绑定（必须在 historyDetail 之后）
+  const historyModalA11y = useModalA11y({ open: Boolean(historyDetail), onClose: () => setHistoryDetail(null) })
 
   const explainRef = useRef(null)
 

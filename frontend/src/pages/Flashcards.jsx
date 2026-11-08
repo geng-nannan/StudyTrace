@@ -11,7 +11,7 @@ import CuteIcon from '../components/CuteIcon.jsx'
 import { useModalA11y } from '../hooks/useModalA11y.js'
 
 export default function Flashcards() {
-  const importModalA11y = useModalA11y({ open: showImport, onClose: () => setShowImport(false) })
+
   const navigate = useNavigate()
   const toast = useToast()
   const flashcards = useStore((s) => s.flashcards)
@@ -36,6 +36,9 @@ export default function Flashcards() {
   const [generatedDrafts, setGeneratedDrafts] = useState([])
   const [genResult, setGenResult] = useState(null)
   const [showImport, setShowImport] = useState(false)
+
+  // ST-P1-05：批量导入弹窗的 a11y 绑定（必须在 showImport 之后，否则首屏 TDZ）
+  const importModalA11y = useModalA11y({ open: showImport, onClose: () => setShowImport(false) })
   const [importText, setImportText] = useState('')
   const [confirmState, setConfirmState] = useState(null)
   const { contextMenu, hideContextMenu } = useContextMenu()
