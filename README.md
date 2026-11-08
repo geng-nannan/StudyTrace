@@ -77,6 +77,10 @@ cp backend/.env.example backend/.env
 > （`frontend/vite.config.js` 的 `server.host`），用 `localhost` 可能被解析到
 > IPv6 `[::1]` 而连不上；本机系统代理对 `localhost` 的处理也各不相同
 > —— 这是「页面能开、接口 Failed to fetch」的常见来源。
+>
+> 安装依赖时如果公司代理要求认证，npm 会报 `FETCH_ERROR` / `Proxy connection ended before receiving CONNECT response`
+> （不同于断网时的 `ECONNREFUSED` / `ENOTFOUND`）。此时给 npm 配好代理并放行镜像域名，或临时 `export NO_PROXY=registry.npmjs.org` 后重试；
+> 失败是原子的，不会留下半装好的 `node_modules`。
 
 #### 🍎 macOS
 
