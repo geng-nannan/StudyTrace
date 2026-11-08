@@ -323,8 +323,19 @@ describe('知识点复习 → BKT（显式自评）', () => {
   it('Review 页不再硬编码 updateBKT(sourceId, true)', async () => {
     const fs = await import('node:fs/promises')
     const path = await import('node:path')
-    // vitest 的 cwd 是 --root 指定的 frontend 目录
-    const source = await fs.readFile(path.resolve(process.cwd(), 'frontend/src/pages/Review.jsx'), 'utf8')
+    // cwd 会随调用方式变化（仓库根 / frontend 目录），两种根都试一遍；
+    // 都不存在时明确失败，不静默跳过这条静态断言。
+    const candidates = ['src/pages/Review.jsx', 'frontend/src/pages/Review.jsx']
+    let source = null
+    for (const rel of candidates) {
+      try {
+        source = await fs.readFile(path.resolve(process.cwd(), rel), 'utf8')
+        break
+      } catch (err) {
+        if (err.code !== 'ENOENT') throw err
+      }
+    }
+    expect(source, '未找到 Review.jsx：cwd=' + process.cwd()).toBeTruthy()
     expect(source).not.toMatch(/updateBKT\?\.\(\s*currentItem\.sourceId\s*,\s*true\s*\)/)
     expect(source).toContain("handleKnowledgeSelfAssess('mastered')")
     expect(source).toContain("handleKnowledgeSelfAssess('notMastered')")
