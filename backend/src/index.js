@@ -2,7 +2,7 @@ const express = require('express')
 const http = require('http')
 const cors = require('cors')
 const helmet = require('helmet')
-const rateLimit = require('express-rate-limit')
+const { rateLimit, MemoryStore } = require('express-rate-limit')
 const compression = require('compression')
 const morgan = require('morgan')
 const {
@@ -98,20 +98,35 @@ const requireAuth = createAuthMiddleware()
 // ST-P0-06：认证入口独立限流。
 // requireAuth 排在所有业务限流器之前，且云模式下每个未命中缓存的请求都要打一次
 // Supabase /auth/v1/user。没有独立限流时，伪造 token 的洪泛在缓存未命中时
-// 会逐一放大成上游请求。这里按来源 IP 限制认证尝试速率，独立于业务限流配额，
-// skip 掉无 Authorization 头的请求（那些连上游都不会碰，401 由 requireAuth 直接返回）。
+// 会逐一放大成上游请求。这里按来源 IP 限制认证尝试速率，独立于业务限流配额。
+//
+// 注意（复核项 1 修正）：这里**不再 skip 无 Authorization 的请求**。
+// 之前的 skip 把「完全不带凭证」的流量排除在配额之外，恰好放过了最容易发起的
+// 那类洪泛——实测无凭证打 200 次 adaptive 端点全是 401、零 429。
+// 无凭证请求虽然不碰上游，但同样消耗连接、JSON 解析与错误日志，
+// 且它是绕过认证最廉价的方式，必须和带凭证的尝试共用同一份额度。
+const authAttemptLimiterStore = new MemoryStore()
 const authAttemptLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 120,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => !req.get('Authorization'),
+  // 显式注入 MemoryStore：v8 不再从 limiter 上暴露 store，
+  // 测试需要拿到它才能清空配额窗口、让各用例互不污染。
+  store: authAttemptLimiterStore,
   message: { error: '认证尝试过于频繁，请稍后再试', code: 'AUTH_RATE_LIMITED' },
 })
+// 把配额存储暴露给测试：用例之间需要清空窗口才能互不污染。
+// 生产路径不使用这个键，仅影响 app 的本地设置表。
+app.set('authAttemptLimiterStore', authAttemptLimiterStore)
 app.use('/api/ai', authAttemptLimiter)
 app.use('/api/local-notes', authAttemptLimiter)
 app.use('/api/config', authAttemptLimiter)
 app.use('/api/admin', authAttemptLimiter)
+// /api/adaptive-difficulty 此前只挂 requireAuth（复核项 1）：
+// 该前缀的认证尝试完全不占配额，无凭证/伪造凭证可无限制地打。
+// 对齐其它受保护前缀，同样先过认证入口限流。
+app.use('/api/adaptive-difficulty', authAttemptLimiter)
 // ST-P0-06：host 私域资源（全局 vault 配置 / 本地笔记 / 诊断）在认证之后
 // 再过一个独立的管理员闸门。认证只回答「你是谁」；本地配对令牌恒等于 host
 // 持有者（单机语义不变），云端登录用户默认全部拒绝，只有显式 allowlist 放行。

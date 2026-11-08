@@ -145,17 +145,37 @@ async function verifySupabaseToken(jwt, {
     expiresAt: now() + (identity ? successTtl : FAILURE_CACHE_TTL_MS),
   })
 
-  // 显式超时：上游无应答时在预算内 abort，避免无限挂起（ST-P0-06）
+  // 显式超时（ST-P0-06 复核项 2 重做）。
+  //
+  // 旧实现只做「setTimeout → controller.abort()」，且定时器还 unref 了。两个问题：
+  //   1) unref 让定时器不计入事件循环存活，空循环下 Node 直接退出，
+  //      abort 永不触发；单独跑表现为静默 exit 0，node --test 里表现为悬挂。
+  //   2) 更根本：abort 只是「发信号」，若上游实现忽略该信号（mock、某些 polyfill、
+  //      TCP 半死时 fetch 内部也不一定及时拒绝），await 依旧永不结算。
+  //
+  // 因此改成 **Promise.race**：超时分支自己产出一个会结算的 promise，
+  // 不依赖上游配合，也不依赖事件循环是否「愿意」为 unref 定时器醒来。
+  // 定时器保持 ref，结算后立即 clearTimeout。
   const controller = typeof AbortController === 'function' ? new AbortController() : null
-  const timer = controller
-    ? setTimeout(() => controller.abort(), Math.max(1, timeoutMs))
-    : null
-  if (timer && typeof timer.unref === 'function') timer.unref()
+  let timer = null
+  const timeoutBudget = Math.max(1, timeoutMs)
+  const timeoutPromise = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => {
+      if (controller) controller.abort()
+      const err = new Error(`Supabase 校验超时（${timeoutBudget}ms）`)
+      err.name = 'TimeoutError'
+      err.code = 'AUTH_VERIFY_TIMEOUT'
+      reject(err)
+    }, timeoutBudget)
+  })
   try {
-    const res = await impl(`${supabaseUrl.replace(/\/$/, '')}/auth/v1/user`, {
-      headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${jwt}` },
-      ...(controller ? { signal: controller.signal } : {}),
-    })
+    const res = await Promise.race([
+      impl(`${supabaseUrl.replace(/\/$/, '')}/auth/v1/user`, {
+        headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${jwt}` },
+        ...(controller ? { signal: controller.signal } : {}),
+      }),
+      timeoutPromise,
+    ])
     if (!res || !res.ok) {
       remember(null)
       return null

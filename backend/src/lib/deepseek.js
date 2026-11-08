@@ -64,10 +64,16 @@ function busyError(message = 'AI 服务当前排队已满，请稍后重试') {
  * - 到达统一截止时间 → abort('deadline')
  * 正常结束的响应（writableFinished）不触发取消。
  */
-function requestSignal(_req, res) {
+function requestSignal(_req, res, { deadlineMs = REQUEST_DEADLINE_MS } = {}) {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(CANCEL_DEADLINE), REQUEST_DEADLINE_MS)
-  if (typeof timer.unref === 'function') timer.unref()
+  // 不加 unref（ST-P0-06 复核项 2）：这是一个「必须能触发」的截止定时器。
+  // unref 后若事件循环里再无其它 ref 句柄，Node 直接退出、abort 永不触发；
+  // 若上层正 await 一个忽略 signal 的上游 promise，就会变成不可结算的悬挂。
+  // 正常路径由 finish/close/abort 三个钩子 clearTimeout，不会拖住进程退出。
+  //
+  // deadlineMs 可注入：让「到期即 abort」这条路径能在毫秒级被测试断言，
+  // 不必真的等满 170s 默认值。
+  const timer = setTimeout(() => controller.abort(CANCEL_DEADLINE), Math.max(1, deadlineMs))
   const stopTimer = () => clearTimeout(timer)
   res.on('finish', stopTimer)
   res.on('close', () => {
@@ -889,6 +895,8 @@ module.exports = {
   DEEPSEEK_MODEL,
   modelConfigWarning,
   REQUEST_DEADLINE_MS,
+  CANCEL_CLIENT,
+  CANCEL_DEADLINE,
   abortedError,
   busyError,
   requestSignal,
