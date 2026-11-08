@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
+import { gotoStable } from './navigation.js'
 
 async function mockVaultConfig(page) {
   await page.route('**/api/config/vault', route => route.fulfill({
@@ -87,7 +88,8 @@ test('key pages fit narrow viewports without document-level horizontal overflow'
   for (const width of [320, 375, 768]) {
     await page.setViewportSize({ width, height: 900 })
     for (const route of ['/settings', '/notes', '/wrong-answers', '/exams']) {
-      await page.goto(route)
+      // 应用首屏可能自行重定向；goto 会被打断（WebKit 直接抛错）。等 URL 稳定即可。
+      await gotoStable(page, route)
       await expect(page.locator('body')).toBeVisible()
       const dimensions = await page.evaluate(() => ({
         viewport: document.documentElement.clientWidth,

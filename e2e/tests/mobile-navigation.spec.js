@@ -9,6 +9,8 @@
  * 未覆盖：真实触屏设备、iOS Safari 安全区、屏幕阅读器人工走查（标未验证）。
  */
 import { expect, test } from '@playwright/test'
+import { gotoStable } from './navigation.js'
+import { skipIfNoTabTraversal } from './engineCapabilities.js'
 
 const VIEWPORTS = [
   { name: 'iPhone SE 320', width: 320, height: 568 },
@@ -45,8 +47,8 @@ for (const viewport of VIEWPORTS) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
 
     for (const path of PAGES) {
-      await page.goto(path)
-      await page.waitForLoadState('networkidle')
+      // 同上：等 URL 稳定的终态，避免与应用重定向竞争
+      await gotoStable(page, path)
 
       const root = page.locator('body')
       await expect(root).toBeVisible()
@@ -130,7 +132,8 @@ test('移动端「更多」面板显示账户区并可进入登录', async ({ pa
   await expect(panel).toHaveCount(0)
 })
 
-test('账户区键盘可达：Tab 进入、Esc 关闭后焦点回到「更多」', async ({ page }) => {
+test('账户区键盘可达：Tab 进入、Esc 关闭后焦点回到「更多」', async ({ page, browserName }) => {
+  if (skipIfNoTabTraversal(browserName)) return
   await page.setViewportSize({ width: 375, height: 667 })
   await page.goto('/dashboard')
 

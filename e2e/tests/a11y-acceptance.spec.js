@@ -14,6 +14,8 @@
  *  - Windows / Safari / Firefox
  */
 import { expect, test } from '@playwright/test'
+import { gotoStable } from './navigation.js'
+import { skipIfNoTabTraversal } from './engineCapabilities.js'
 
 async function mockVaultConfig(page) {
   await page.route('**/api/config/vault', route => route.fulfill({
@@ -73,7 +75,9 @@ function hasVisibleFocusRing(ring) {
 
 // ===================== 1. Auth 键盘顺序 =====================
 
-test('Auth：Tab 顺序为 邮箱 → 密码 → 提交，焦点始终可见', async ({ page }) => {
+test('Auth：Tab 顺序为 邮箱 → 密码 → 提交，焦点始终可见', async ({ page, browserName }) => {
+  // WebKit 构建不支持 Tab 推进焦点（引擎限制），见 engineCapabilities.js
+  if (skipIfNoTabTraversal(browserName)) return
   await mockVaultConfig(page)
   await page.goto('/auth', { waitUntil: 'networkidle' })
 
@@ -105,7 +109,8 @@ test('Auth：输入框有可访问名（label 关联真实生效）', async ({ p
 
 // ===================== 2. 移动「更多」面板 =====================
 
-test('移动「更多」面板：打开焦点进入、Tab 圈定不逃逸、Esc 关闭焦点回触发按钮', async ({ page }) => {
+test('移动「更多」面板：打开焦点进入、Tab 圈定不逃逸、Esc 关闭焦点回触发按钮', async ({ page, browserName }) => {
+  if (skipIfNoTabTraversal(browserName)) return
   await mockVaultConfig(page)
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto('/dashboard', { waitUntil: 'networkidle' })
@@ -145,7 +150,8 @@ test('移动「更多」面板：打开焦点进入、Tab 圈定不逃逸、Esc 
 
 // ===================== 3. 错题手动录入 =====================
 
-test('错题手动录入：弹窗焦点进入、Tab 不逃逸、Esc 关闭焦点回触发按钮', async ({ page }) => {
+test('错题手动录入：弹窗焦点进入、Tab 不逃逸、Esc 关闭焦点回触发按钮', async ({ page, browserName }) => {
+  if (skipIfNoTabTraversal(browserName)) return
   await mockVaultConfig(page)
   await page.goto('/wrong-answers', { waitUntil: 'networkidle' })
 
@@ -196,7 +202,8 @@ test('错题手动录入：表单控件全部有可访问名', async ({ page }) 
 
 // ===================== 4. 扫描弹窗与结果确认 =====================
 
-test('扫描弹窗：焦点进入、Tab 不逃逸、Esc 关闭焦点回触发按钮', async ({ page }) => {
+test('扫描弹窗：焦点进入、Tab 不逃逸、Esc 关闭焦点回触发按钮', async ({ page, browserName }) => {
+  if (skipIfNoTabTraversal(browserName)) return
   await mockVaultConfig(page)
   await page.goto('/wrong-answers', { waitUntil: 'networkidle' })
 
@@ -492,7 +499,9 @@ for (const width of OVERFLOW_VIEWPORTS) {
 
     const offenders = []
     for (const path of OVERFLOW_PAGES) {
-      await page.goto(path, { waitUntil: 'networkidle' })
+      // 应用首屏可能自行重定向，goto 会被打断（WebKit 抛 interrupted by another navigation）。
+      // 用确定性导航等 URL 稳定，而不是加大超时。
+      await gotoStable(page, path)
       const overflow = await page.evaluate(() => {
         const doc = document.documentElement
         return doc.scrollWidth - doc.clientWidth

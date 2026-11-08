@@ -114,7 +114,10 @@ export default defineConfig({
   outputDir: path.join(tempRoot, 'test-results'),
   use: {
     baseURL,
-    browserName: 'chromium',
+    // 引擎可切换（跨浏览器验收用）；默认仍是 chromium，行为不变。
+    // 用环境变量而不是 projects 矩阵：本项目 E2E 共享同一套 webServer，
+    // projects 并行会让多个引擎争同一对服务端口；按引擎串行跑更确定。
+    browserName: (process.env.STUDYTRACE_E2E_BROWSER || 'chromium'),
     headless: true,
     trace: 'retain-on-failure',
     // ST-P1-07 验收追加：浏览器进程必须显式绕过代理。
