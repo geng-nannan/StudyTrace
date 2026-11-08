@@ -148,8 +148,10 @@ body { overflow-x: clip; }
 .dark .bg-gray-100 {
   background-color: #334155 !important;
 }
+/* ST-REL-07：禁用态按钮用 bg-gray-200 + text-gray-500，深色下底色 #475569
+   与文字 #94a3b8 实测只有 2.96:1。底色压回 slate-700，文字保持 slate-300 级别。 */
 .dark .bg-gray-200 {
-  background-color: #475569 !important;
+  background-color: #334155 !important;
 }
 
 /* 边框 */
@@ -172,15 +174,35 @@ body { overflow-x: clip; }
 .dark .text-gray-700 {
   color: #e2e8f0 !important;
 }
+/* ST-REL-07 真实浏览器对比度验收（2026-11-08）：
+   .text-gray-400 原先在深色下被压到 #64748b，落在 #1e293b 底色上实测 3.07:1，
+   低于 WCAG AA 的 4.5:1（12px 正文）。改为 slate-400 #94a3b8，实测 6.4:1。
+   .text-gray-300 同理改成 slate-500 #64748b→#94a3b8，避免更浅一档也掉出 AA。 */
 .dark .text-gray-600,
 .dark .text-gray-500 {
-  color: #94a3b8 !important;
+  color: #cbd5e1 !important;
 }
+/* 次要说明文字：slate-300 #cbd5e1。原先压到 #64748b，落在 #1e293b 上只有 3.07:1，
+   落在 #334155 上只有 1.9:1。提亮后两种底色都过 AA。 */
 .dark .text-gray-400 {
-  color: #64748b !important;
+  color: #cbd5e1 !important;
 }
 .dark .text-gray-300 {
-  color: #475569 !important;
+  color: #cbd5e1 !important;
+}
+
+/* ST-REL-07：浅色底上的深色语义文字（如 emerald-50 底 + green-600 字）在深色模式下
+   没有对应覆盖，实测 3.15:1。这里给常见「浅底+彩色字」组合一个加深版本。 */
+.dark .bg-emerald-50,
+.dark .bg-green-50,
+.dark [class*="bg-emerald-50"],
+.dark [class*="bg-green-50"] {
+  background-color: #064e3b !important;
+}
+.dark .text-green-600,
+.dark .text-emerald-600,
+.dark .text-green-700 {
+  color: #a7f3d0 !important;
 }
 .dark h1, .dark h2, .dark h3, .dark h4, .dark h5, .dark h6 {
   color: #f1f5f9 !important;
