@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "playwright test"
+    "test": "node run-playwright.mjs",
+    "test:raw": "playwright test"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0"

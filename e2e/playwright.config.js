@@ -5,15 +5,19 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const port = 3337
+// ST-P1-07：端口必须可被自动分配。
+// 原先写死 3337/3338，任何第二个 Playwright 实例（另一 worktree、没退干净的上一次运行、
+// 本机另开的一次 e2e）都会撞端口，表现为「偶发失败」而不是明确报错。
+// 默认 0 = 让操作系统分配空闲端口；需要固定端口（例如手工调试）时用环境变量指定。
+// Playwright 会在 0 的情况下自行探测空闲端口并写回 use.baseURL / webServer.url。
+const port = Number(process.env.STUDYTRACE_E2E_WEB_PORT ?? '0')
 const baseURL = `http://127.0.0.1:${port}`
-const frontendDirectory = fileURLToPath(new URL('../frontend', import.meta.url))
 const e2eDirectory = fileURLToPath(new URL('.', import.meta.url))
-const backendPort = 3338
-const backendURL = `http://127.0.0.1:${backendPort}`
+const backendPort = Number(process.env.STUDYTRACE_E2E_API_PORT ?? '0')
 const tempRoot = mkdtempSync(path.join(tmpdir(), 'studytrace-playwright-'))
 const vaultPath = path.join(tempRoot, 'vault')
 const vaultConfigPath = path.join(tempRoot, 'vault-config.json')
+const backendPortFile = path.join(tempRoot, 'vault-port')
 const tokenPath = path.join(tempRoot, 'pairing-token')
 const pairingToken = randomBytes(32).toString('hex')
 
@@ -28,7 +32,9 @@ export default defineConfig({
   metadata: {
     studyTraceE2e: {
       pairingTokenFile: tokenPath,
-      vaultBaseURL: backendURL,
+      // 端口要等子进程真正 listen 后才知道（端口 0 = 系统分配），子进程把真实端口
+      // 写进这两个文件，用例通过 readPublishedPort() 读回。写的是端口号，不是密钥。
+      vaultPortFile: backendPortFile,
     },
   },
   testDir: './tests',
@@ -37,6 +43,10 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   workers: process.env.CI ? 2 : undefined,
   reporter: 'list',
+  // 产物目录也必须是本次运行独占的：两个 Playwright 实例共用一个 test-results/
+  // 会互相删对方的 trace / .playwright-artifacts-*，表现为「trace 解压失败」
+  // 与大量莫名超时（ST-P1-07 实测复现）。
+  outputDir: path.join(tempRoot, 'test-results'),
   use: {
     baseURL,
     browserName: 'chromium',
@@ -44,35 +54,27 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   globalTeardown: path.join(e2eDirectory, 'global-teardown.js'),
-  webServer: [
-    {
-      command: 'node vault-test-server.cjs',
-      cwd: e2eDirectory,
-      env: {
-        STUDYTRACE_VAULT_CONFIG_FILE: vaultConfigPath,
-        STUDYTRACE_TOKEN_FILE: tokenPath,
-        STUDYTRACE_E2E_PAIRING_TOKEN: pairingToken,
-        STUDYTRACE_E2E_VAULT_PORT: String(backendPort),
-        OBSIDIAN_VAULT_PATH: '',
-        SUPABASE_URL: '',
-        SUPABASE_ANON_KEY: '',
-      },
-      url: `${backendURL}/healthz`,
-      timeout: 60_000,
-      reuseExistingServer: false,
+  // 只有一个 webServer 条目：两个服务由 dev-stack.mjs 按**确定顺序**拉起
+  // （后端先 listen 并回写端口 → 前端用它作 /api 代理目标再启动）。
+  // Playwright 的 webServer 是并行启动的，两条独立条目无法表达这个依赖。
+  webServer: {
+    command: 'node dev-stack.mjs',
+    cwd: e2eDirectory,
+    env: {
+      STUDYTRACE_VAULT_CONFIG_FILE: vaultConfigPath,
+      STUDYTRACE_TOKEN_FILE: tokenPath,
+      STUDYTRACE_E2E_PAIRING_TOKEN: pairingToken,
+      STUDYTRACE_E2E_VAULT_PORT: String(backendPort),
+      STUDYTRACE_E2E_VAULT_PORT_FILE: backendPortFile,
+      STUDYTRACE_E2E_WEB_PORT: String(port),
+      OBSIDIAN_VAULT_PATH: '',
+      SUPABASE_URL: '',
+      SUPABASE_ANON_KEY: '',
+      VITE_SUPABASE_URL: '',
+      VITE_SUPABASE_ANON_KEY: '',
     },
-    {
-      command: `npm run dev -- --host 127.0.0.1 --port ${port} --strictPort`,
-      cwd: frontendDirectory,
-      env: {
-        ...process.env,
-        VITE_API_PROXY_TARGET: backendURL,
-        VITE_SUPABASE_URL: '',
-        VITE_SUPABASE_ANON_KEY: '',
-      },
-      url: `${baseURL}/`,
-      timeout: 60_000,
-      reuseExistingServer: false,
-    },
-  ],
+    url: baseURL + '/',
+    timeout: 60_000,
+    reuseExistingServer: false,
+  },
 })

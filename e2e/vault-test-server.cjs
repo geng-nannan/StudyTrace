@@ -36,8 +36,19 @@ app.use('/api', (req, _res, next) => {
 app.use('/api/config', requireAuth, configRouter)
 app.use('/api/local-notes', requireAuth, localNotesRouter)
 
-const port = Number(process.env.STUDYTRACE_E2E_VAULT_PORT || 3338)
+// ST-P1-07：端口 0 = 由操作系统分配空闲端口（并发运行 Playwright 时不抢端口）。
+// 分配结果在 listening 回调里回写到 STUDYTRACE_E2E_VAULT_PORT_FILE，供配置与用例读取。
+const port = Number(process.env.STUDYTRACE_E2E_VAULT_PORT || 0)
 const server = app.listen(port, '127.0.0.1')
+
+server.on('listening', () => {
+  const { port: actualPort } = server.address()
+  const portFile = process.env.STUDYTRACE_E2E_VAULT_PORT_FILE
+  if (portFile) {
+    fs.writeFileSync(portFile, `${actualPort}\n`, 'utf8')
+  }
+  console.log(`[E2E vault] listening on 127.0.0.1:${actualPort}`)
+})
 
 function shutdown() {
   server.close(() => process.exit(0))

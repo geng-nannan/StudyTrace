@@ -75,7 +75,10 @@ test('密码与 recovery token 不进入 console', async ({ page }) => {
   await page.getByLabel('新密码', { exact: true }).fill('UltraSecret!42')
   await page.getByLabel('确认新密码').fill('UltraSecret!42')
   await page.getByRole('button', { name: '保存新密码' }).click()
-  await page.waitForTimeout(1500)
+  // 等一个确定的终态而不是睡 1.5s 猜「日志都刷完了」。
+  // e2e 里不配 Supabase（云调用被隔离），提交后必然落到「云服务未配置」错误视图；
+  // 这个视图出现即说明本次提交的整条代码路径（含所有 console 输出）已经走完。
+  await expect(page.getByText('云服务未配置')).toBeVisible()
 
   const dump = logs.join(' ')
   expect(dump).not.toContain('UltraSecret!42')

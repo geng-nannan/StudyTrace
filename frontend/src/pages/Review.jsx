@@ -404,6 +404,32 @@ export default function Review() {
 
   // ── Render ──
 
+  // 加载态与错误态必须排在「没有队列」之前（ST-P1-07）。
+  // 原先 totalCount 先判空就 return，而 session 还没初始化、session 又依赖加载完成，
+  // 于是加载期间会先闪一次「今天的复习已经完成」的空态；加载被拖慢时用户/测试
+  // 看到的就是错误的空态而不是加载态。空态只在「确实加载完了且真的没有内容」时成立。
+  if (waDataLoading) {
+    return <div className="p-8 text-center text-sm text-gray-500">正在加载复习数据…</div>
+  }
+
+  if (waDataError) {
+    return (
+      <div role="alert" className="mx-auto mt-10 max-w-lg rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
+        <p className="text-sm text-red-700">{waDataError}</p>
+        <button onClick={() => {
+          setWaDataLoading(true)
+          setWaDataError(null)
+          loadDueWrongAnswersFromDB().then(() => setWaDataLoading(false)).catch(error => {
+            setWaDataError(error?.message || '加载到期错题失败')
+            setWaDataLoading(false)
+          })
+        }} className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm text-white">
+          重试加载
+        </button>
+      </div>
+    )
+  }
+
   // No queue at all
   if (totalCount === 0 && !sessionComplete) {
     return (
@@ -457,28 +483,6 @@ export default function Review() {
             </button>
           </div>
         </div>
-      </div>
-    )
-  }
-
-  if (waDataLoading) {
-    return <div className="p-8 text-center text-sm text-gray-500">正在加载复习数据…</div>
-  }
-
-  if (waDataError) {
-    return (
-      <div role="alert" className="mx-auto mt-10 max-w-lg rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
-        <p className="text-sm text-red-700">{waDataError}</p>
-        <button onClick={() => {
-          setWaDataLoading(true)
-          setWaDataError(null)
-          loadDueWrongAnswersFromDB().then(() => setWaDataLoading(false)).catch(error => {
-            setWaDataError(error?.message || '加载到期错题失败')
-            setWaDataLoading(false)
-          })
-        }} className="mt-3 rounded-lg bg-red-600 px-4 py-2 text-sm text-white">
-          重试加载
-        </button>
       </div>
     )
   }
