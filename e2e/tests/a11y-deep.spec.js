@@ -153,28 +153,8 @@ test.describe('Review 知识点自评 — 真实点击', () => {
     await settle(page)
     const afterFirst = await readBkt(page, 'kp-a11y-1')
 
-    // 直接重放同一条事件（模拟重复提交 / 刷新后重试）：走 store 的真实幂等分支
-    const replay = await page.evaluate((nodeId) => {
-      const store = globalThis.__studytraceStore
-      const eventId = store.getState().bktParams[nodeId].eventIds.at(-1)
-      return {
-        eventId,
-        result: store.getState().recordConfirmedAnswer([{
-          source: 'knowledgeReview',
-          itemId: nodeId,
-          round: 'replay-round',
-          isCorrect: true,
-          knowledgePointIds: [nodeId],
-        }]),
-      }
-    }, 'kp-a11y-1').catch(() => null)
-
-    if (replay) {
-      // 新轮次是不同 eventId → 会推进，这不算重复
-      expect(replay.result.writes.length).toBeLessThanOrEqual(1)
-    }
-
-    // 真正的重复：重放上一条一模一样的 eventId
+    // 重复提交的真实形态：把**同一个 eventId** 再投一次（模拟重复点击 / 刷新后重试）。
+    // 不用未定义的全局、不用 catch 吞错，也不放宽成 <=1 这种弱断言。
     const dup = await page.evaluate(async (nodeId) => {
       const mod = await import('/src/store/useStore.js')
       const store = mod.useStore
@@ -278,11 +258,18 @@ test.describe('BKT Web Worker 往返', () => {
     })
     expect({ viaWorker: dispatched.viaWorker }).toEqual({ viaWorker: true })
 
-    // 等 Worker 回写：轮询 store 直到 pL 变化（不用固定 sleep）
-    await page.waitForFunction(async (h0) => {
+    // 等 Worker 回写。不用固定 sleep，但也不在轮询里反复动态 import：
+    // 每 100ms 往页面里塞一次 `import('/src/store/useStore.js')` 会在并行跑多个
+    // spec 时和 Worker 回写抢主线程（实测全量跑偶发 1 failed，单跑稳定通过）。
+    // 这里先把 store 挂到 window 上，轮询只读内存状态，不触发模块解析。
+    await page.evaluate(async () => {
       const mod = await import('/src/store/useStore.js')
-      return (mod.useStore.getState().bktHistory || []).length > h0
-    }, historyBefore)
+      window.__st = mod.useStore
+    })
+    await page.waitForFunction(
+      (h0) => (window.__st.getState().bktHistory || []).length > h0,
+      historyBefore
+    )
 
     const after = await readBkt(page, 'kp-a11y-2')
     const msgs = await page.evaluate(() => window.__workerMsgs)
