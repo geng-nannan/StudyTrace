@@ -33,6 +33,12 @@ function normalizeScorePoints(rawPoints, maxScore) {
       evidence: typeof p.evidence === 'string' ? p.evidence.trim() : '',
       // 模型自评的把握程度：缺省视为有把握（只在明确 false 时提示用户核对）
       confident: p.confident !== false,
+      // ST-P0-02：regrade 的对齐说明必须透到前端——否则「这一点需要人工复核」
+      // 只剩一个 confident:false，用户不知道是因为多轮有分歧，还是因为模型
+      // 换序/漏项导致根本对不上。字段可选，不影响其它调用方。
+      ...(typeof p.alignNote === 'string' && p.alignNote.trim()
+        ? { alignNote: p.alignNote.trim() }
+        : {}),
     }))
 
   if (cleaned.length === 0) return []

@@ -12,6 +12,137 @@ const { clientSafeMessage, safeErrorSummary } = require('../../utils/errorRespon
 const { normalizeGrading } = require('../../utils/grading.js')
 const { readFields, sendFieldError, sendBusyIfNeeded } = require('./shared.js')
 
+/** 得分点文本规范化：只用于**配对比对**，不改变任何对外文本 */
+function normalizePointKey(text) {
+  return String(text == null ? '' : text)
+    .replace(/\s+/g, '')
+    .replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .trim()
+}
+
+/** 得分点的稳定标识（模型若能复述就优先用它，文本改写也不影响对齐） */
+function pointIdentity(point) {
+  for (const key of ['pointId', 'id']) {
+    const value = point && point[key]
+    if (typeof value === 'string' && value.trim()) return `id:${value.trim()}`
+    if (typeof value === 'number' && Number.isFinite(value)) return `id:${value}`
+  }
+  return null
+}
+
+/**
+ * 把一轮模型输出的逐点判定挂到基准得分点上（ST-P0-02）。
+ *
+ * 旧实现是 `v[idx]`——按数组索引硬套。模型只要换序/漏项/多项，
+ * A 点的判定就会写进 B 点：总分可能碰巧不变，但「哪一点没答到」直接错掉。
+ *
+ * 对齐顺序：稳定标识 → 唯一文本（规范化后）→ 失败。
+ * 失败/歧义一律不猜，交给调用方标「需复核」。
+ *
+ * @returns {Array<{status:'matched', verdict:object} | {status:'ambiguous'|'missing'|'conflict', note:string}>}
+ */
+function alignRoundVerdicts(basePoints, roundPoints) {
+  const bases = basePoints.map((base, idx) => ({
+    idx,
+    id: pointIdentity(base),
+    key: normalizePointKey(base.point),
+  }))
+
+  // 候选池：标识计数与文本计数都只用来判断「是否唯一」，不做任何模糊匹配
+  const byId = new Map()
+  const byKey = new Map()
+  const push = (map, key, value) => {
+    if (!map.has(key)) map.set(key, [])
+    map.get(key).push(value)
+  }
+  for (const verdict of roundPoints) {
+    if (!verdict || typeof verdict !== 'object') continue
+    const id = pointIdentity(verdict)
+    if (id) push(byId, id, verdict)
+    const key = normalizePointKey(verdict.point)
+    if (key) push(byKey, key, verdict)
+  }
+
+  const baseIdCount = new Map()
+  const baseKeyCount = new Map()
+  for (const base of bases) {
+    if (base.id) baseIdCount.set(base.id, (baseIdCount.get(base.id) || 0) + 1)
+    if (base.key) baseKeyCount.set(base.key, (baseKeyCount.get(base.key) || 0) + 1)
+  }
+
+  // 本轮输出里是否出现过任何标识：决定「标识缺失」是「模型不写标识」还是「漏了这一条」
+  const hasIdSignal = byId.size > 0
+  const used = new Set()
+  const claims = new Map() // verdict -> base idx[]
+  const aligned = bases.map(base => {
+    // 1) 稳定标识：基准标识唯一且本轮恰好一条同名判定才算数
+    if (base.id && baseIdCount.get(base.id) === 1) {
+      const candidates = byId.get(base.id) || []
+      if (candidates.length === 1) {
+        const verdict = candidates[0]
+        if (!claims.has(verdict)) claims.set(verdict, [])
+        claims.get(verdict).push(base.idx)
+        used.add(verdict)
+        return { status: 'matched', verdict }
+      }
+      if (candidates.length > 1) {
+        return { status: 'ambiguous', note: '同一得分点标识在模型输出里出现了多次，无法确定以哪条为准' }
+      }
+      // 这个标识在模型输出里根本没出现（模型没有复述 pointId）——
+      // 标注不到任何东西，继续走唯一文本匹配；真正的「标识在但缺这一条」
+      // 由下面的 hasIdSignal 分支处理。
+    }
+    // 模型复述了**别的**标识，却唯独没复述这一条的：标识是更强的信号，
+    // 不允许回落到文本（否则同一份输出里标识与文本两套口径会互相打架）。
+    if (base.id && hasIdSignal && !byId.has(base.id)) {
+      if (baseKeyCount.get(base.key) !== 1) {
+        return { status: 'missing', note: '模型本轮没有返回这个得分点（其标识未出现在输出里）' }
+      }
+      const textCandidates = (byKey.get(base.key) || []).filter(v => !pointIdentity(v) && !used.has(v))
+      if (textCandidates.length === 1) {
+        const verdict = textCandidates[0]
+        if (!claims.has(verdict)) claims.set(verdict, [])
+        claims.get(verdict).push(base.idx)
+        used.add(verdict)
+        return { status: 'matched', verdict }
+      }
+      return { status: 'missing', note: '模型本轮没有返回这个得分点（其标识未出现在输出里）' }
+    }
+    // 2) 唯一文本
+    if (!base.key) {
+      return { status: 'missing', note: '该得分点文本为空，无法与模型输出对应' }
+    }
+    const candidates = (byKey.get(base.key) || []).filter(v => !used.has(v))
+    if (candidates.length === 1 && baseKeyCount.get(base.key) === 1) {
+      const verdict = candidates[0]
+      if (!claims.has(verdict)) claims.set(verdict, [])
+      claims.get(verdict).push(base.idx)
+      used.add(verdict)
+      return { status: 'matched', verdict }
+    }
+    if (baseKeyCount.get(base.key) > 1 || candidates.length > 1) {
+      return {
+        status: 'ambiguous',
+        note: '得分点文本重复，模型输出无法唯一对应到这一条（不按顺序猜）',
+      }
+    }
+    return { status: 'missing', note: '模型本轮没有判定这个得分点' }
+  })
+
+  // 同一条判定被多个基准点认领 → 谁都不能算「确定」
+  for (const [verdict, idxs] of claims) {
+    if (idxs.length < 2) continue
+    for (const idx of idxs) {
+      aligned[idx] = {
+        status: 'conflict',
+        note: '同一条模型判定被多个得分点认领，无法确定归属',
+        verdict,
+      }
+    }
+  }
+  return aligned
+}
+
 router.post('/ai/verify-answer', async (req, res) => {
   // 参数校验：字段类型先过关，再组装提示词（ST-AUD-006：
   // 畸形字段在这里立即 400，不得逃逸成 unhandledRejection）
@@ -139,6 +270,9 @@ router.post('/ai/regrade', async (req, res) => {
       minMessage: '缺少得分点清单（需先完成一次识别）',
       maxMessage: '得分点过多，最多支持 6 个',
       items: {
+        // 稳定标识（ST-P0-02）：readFields 只保留声明过的字段，不在这里声明
+        // 就会被白名单静默丢掉，regrade 就只能靠文本猜对应关系。
+        pointId: { type: 'string', label: '得分点标识', default: '' },
         point: { type: 'string', label: '得分点文本', default: '' },
         weight: { type: 'number', label: '得分点分值', min: 0, max: 1000, default: 1 },
       },
@@ -156,7 +290,8 @@ router.post('/ai/regrade', async (req, res) => {
   const systemPrompt = `你是一个初中试卷评分助手。用户会给你一道题、学生的作答、参考答案，以及**已经确定好的得分点清单**。
 
 ## 你的任务
-**只做逐点判定**：不得增删、合并、拆分或改写得分点，得分点文本必须**原样返回**。
+**只做逐点判定**：不得增删、合并、拆分或改写得分点，得分点文本必须**原样返回**；
+清单里若带了序号/标识，请一并原样带回到每条判定里（服务端据此对齐，不靠顺序猜）。
 
 对每个得分点判断学生是否答到：
 - hit：学生答案的**大意**覆盖了该要点（允许同义表述、不必逐字），并引用最能代表该要点的学生原句作为 evidence
@@ -211,23 +346,36 @@ ${pointList}`
       return res.status(502).json({ error: '精确评分失败，请稍后重试' })
     }
 
-    // 逐点多数票（按索引与基准得分点配对，基准文本为准）
+    // 逐点多数票（ST-P0-02）：每轮先把判定**对齐**到基准得分点，再投票。
+    // 绝不按数组索引取值——模型换序/漏项/多项时，索引会把 A 点的判定写进 B 点。
+    const alignedByRound = verdicts.map(round => alignRoundVerdicts(scorePoints, round))
     const merged = scorePoints.map((base, idx) => {
-      const votes = verdicts
-        .map(v => (v[idx] && ['hit', 'miss', 'partial'].includes(v[idx].hit)) ? v[idx] : null)
+      const perRound = alignedByRound.map(round => round[idx] || { status: 'missing', note: '' })
+      const votes = perRound
+        .map(slot => (slot.status === 'matched' && ['hit', 'miss', 'partial'].includes(slot.verdict.hit))
+          ? slot.verdict
+          : null)
         .filter(Boolean)
       const hitVotes = votes.filter(v => v.hit === 'hit').length
       const hit = votes.length > 0 ? hitVotes * 2 > votes.length : false
       const unanimous = votes.length > 1 && votes.every(v => v.hit === votes[0].hit)
       // 取一条与最终判定一致的 evidence，避免出现"判 miss 却带依据"的矛盾
       const evidence = (votes.find(v => (v.hit === 'hit') === hit) || {}).evidence || ''
+      // 对不上的轮次（歧义/缺项/抢配）一律不许静默：把说明原样带给前端，
+      // 让用户知道这一点的判定需要人工复核。
+      const alignNotes = perRound
+        .map(slot => (slot.status === 'matched' ? '' : String(slot.note || '').trim()))
+        .filter(Boolean)
+      const alignNote = Array.from(new Set(alignNotes)).join('；')
+      const aligned = alignNote === ''
       return {
         point: String(base.point || '').trim(),
         weight: Number(base.weight) || 1,
         hit: hit ? 'hit' : 'miss',
-        // 多轮一致 → 有把握；有分歧 → 不确定（这是客观标定，优于模型自评）
-        confident: unanimous,
+        // 多轮一致 → 有把握；有分歧或对齐不完整 → 不确定（客观标定，优于模型自评）
+        confident: unanimous && aligned,
         evidence: typeof evidence === 'string' ? evidence.trim() : '',
+        ...(aligned ? {} : { alignNote }),
       }
     })
 
