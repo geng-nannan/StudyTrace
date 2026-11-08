@@ -12,12 +12,30 @@ const { clientSafeMessage, safeErrorSummary } = require('../../utils/errorRespon
 const { normalizeGrading } = require('../../utils/grading.js')
 const { readFields, sendFieldError, sendBusyIfNeeded } = require('./shared.js')
 
-/** 得分点文本规范化：只用于**配对比对**，不改变任何对外文本 */
+// 尾部「分值标注」：模型被要求「原样返回」清单文本，而 pointList 里每行都拼了分值，
+// 于是它回显成「移项得到 2x = 8（2 分）」。只认**行尾**的标注，正文里的「扣 2 分的原因」
+// 不会被剥掉（否则不同得分点会被归一化成同一个键，等于制造歧义）。
+const TRAILING_WEIGHT = new RegExp('[\\s\\u3000]*[（(\\[【]?[\\s\\u3000]*[0-9]+(?:\\.[0-9]+)?[\\s\\u3000]*(?:分|points?|点)[\\s\\u3000]*[）)\\]】]?[\\s\\u3000]*$', 'i')
+// 行首序号：「1. 」「1、」「1)」「(1)」「【1】」「第1步」
+const LEADING_ORDER = new RegExp('^[\\s\\u3000]*(?:[（(\\[【]\\s*[0-9]+\\s*[）)\\]】]|[0-9]+\\s*[.、．)）:：]|第\\s*[0-9一二三四五六七八九十]+\\s*步[:：]?)[\\s\\u3000]*')
+
+/**
+ * 得分点文本规范化：只用于**配对比对**，不改变任何对外文本。
+ *
+ * 剥掉的是「模型复述清单时的格式噪声」——序号前缀与尾部分值标注——
+ * 剩下的正文必须逐字相等才算同一个得分点。**这不是模糊匹配**：
+ * 不做编辑距离、不做包含判断，剥完仍只有唯一匹配才采纳。
+ */
 function normalizePointKey(text) {
-  return String(text == null ? '' : text)
-    .replace(/\s+/g, '')
+  let out = String(text == null ? '' : text)
     .replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
-    .trim()
+  // 反复剥：序号 + 分值可能叠加，分值括号里也可能还有空格
+  let previous = null
+  while (previous !== out) {
+    previous = out
+    out = out.replace(LEADING_ORDER, '').replace(TRAILING_WEIGHT, '')
+  }
+  return out.replace(/\s+/g, '').trim()
 }
 
 /** 得分点的稳定标识（模型若能复述就优先用它，文本改写也不影响对齐） */
@@ -283,14 +301,19 @@ router.post('/ai/regrade', async (req, res) => {
   const { subject, questionText, passageText, studentAnswer, correctAnswer, scorePoints, maxScore } = check.values
   const signal = requestSignal(req, res)
 
+  // 清单**不要**把分值拼进得分点文本：实测模型会严格「原样返回」，
+  // 于是 point 字段回显成「移项得到 2x = 8（2 分）」，与基准文本不再相等。
+  // 分值单独放在行尾的「[N 分]」里，并在 prompt 里点名 point 只要正文。
   const pointList = scorePoints
-    .map((p, i) => `${i + 1}. ${String(p.point || '').trim()}（${p.weight ?? 1} 分）`)
+    .map((p, i) => `${i + 1}. ${String(p.point || '').trim()}  [${p.weight ?? 1} 分]`)
     .join('\n')
 
   const systemPrompt = `你是一个初中试卷评分助手。用户会给你一道题、学生的作答、参考答案，以及**已经确定好的得分点清单**。
 
 ## 你的任务
-**只做逐点判定**：不得增删、合并、拆分或改写得分点，得分点文本必须**原样返回**；
+**只做逐点判定**：不得增删、合并、拆分或改写得分点。
+清单每行的「[N 分]」是分值，**不属于得分点文本**：point 字段只回正文，原样返回正文，
+不要带序号、不要带「[N 分]」或「（N 分）」这类分值标注。
 清单里若带了序号/标识，请一并原样带回到每条判定里（服务端据此对齐，不靠顺序猜）。
 
 对每个得分点判断学生是否答到：
@@ -410,4 +433,6 @@ ${pointList}`
 
 // ==================== 试卷生成 ====================
 
+// 导出归一化器供测试直接钉真值表（路由本身仍是默认导出）
 module.exports = router
+module.exports.normalizePointKey = normalizePointKey
