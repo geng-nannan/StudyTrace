@@ -101,8 +101,10 @@ test('key pages fit narrow viewports without document-level horizontal overflow'
 test('Obsidian notes use authenticated HTTP and survive reload from a temporary vault', async ({ page }, testInfo) => {
   const title = `Vault E2E ${randomUUID()}`
   const content = '通过本地认证 HTTP 路由写入临时 vault，并在重新加载后读回。'
-  const { pairingTokenFile, vaultBaseURL } = testInfo.config.metadata.studyTraceE2e
+  const { pairingTokenFile, vaultPortFile } = testInfo.config.metadata.studyTraceE2e
   const pairingToken = readFileSync(pairingTokenFile, 'utf8').trim()
+  // 后端端口由系统分配（ST-P1-07），必须从 run 回写的端口文件读，不能写死
+  const vaultBaseURL = `http://127.0.0.1:${readFileSync(vaultPortFile, 'utf8').trim()}`
   expect(pairingToken).toBeTruthy()
   const serverHealth = await page.request.get(`${vaultBaseURL}/healthz`)
   expect(await serverHealth.json()).toEqual({
@@ -367,7 +369,8 @@ test('a downloaded backup restores notes in a fresh browser context', async ({ p
   const backupPath = testInfo.outputPath(download.suggestedFilename())
   await download.saveAs(backupPath)
 
-  const restoreContext = await browser.newContext({ baseURL: 'http://127.0.0.1:3337' })
+  // 不自己拼 baseURL：端口由系统分配，继承测试夹具的 use.baseURL
+  const restoreContext = await browser.newContext()
   try {
     const restorePage = await restoreContext.newPage()
     await mockVaultConfig(restorePage)
