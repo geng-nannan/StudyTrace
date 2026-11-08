@@ -227,6 +227,30 @@ function isAcceptableAdminId(item) {
   return true
 }
 
+// 非法配置告警的一次性标记：同一进程只提示一次，避免每个请求刷屏。
+// 单位是「进程」，不是「配置」——配置只在启动时读一次，重复告警没有新信息。
+let adminConfigWarningEmitted = false
+
+/**
+ * 告警：云端管理员 allowlist 因非法配置被整体作废。
+ *
+ * 只输出**条目数量**，绝不输出原始值——配置里可能混进邮箱、真实 UUID、
+ * 甚至误贴的 token，日志一旦落盘就等于泄露。诊断只需要知道「配置坏了 + 坏了几条」，
+ * 具体哪一条由运维自己去比对环境变量。
+ *
+ * @param {number} rejectedCount 被整体作废的条目数
+ */
+function warnAdminAllowlistRejected(rejectedCount) {
+  if (adminConfigWarningEmitted) return
+  adminConfigWarningEmitted = true
+  console.warn(`[Auth] 云端管理员 allowlist 已作废，${rejectedCount} 项被拒`)
+}
+
+/** 仅供测试：重置「已告警」标记（不导出到中间件公开 API） */
+function resetAdminConfigWarningForTest() {
+  adminConfigWarningEmitted = false
+}
+
 /**
  * 读取云端管理员 allowlist（测试与部署可显式覆盖）。
  *
@@ -251,20 +275,29 @@ function parseAdminIds(raw) {
     // 非字符串、非数组的配置（数字/对象等）一律按「无管理员」处理
     return result
   }
+  // 整份作废时统一走这里：告警（带上被拒条目数）后返回空集，
+  // 让调用方回落到「没有云端管理员」的安全默认。
+  const rejectAll = (rejectedCount) => {
+    warnAdminAllowlistRejected(rejectedCount)
+    return new Set()
+  }
+  // 显式给的配置却是空的（'' / '   ' / []）算配置错误：回落到「无管理员」并告警，
+  // 否则运维把变量写空会以为已经配好管理员，只看见莫名其妙的 403。
+  if (items.length === 0) return rejectAll(0)
   for (const item of items) {
     // 空槽（数组里的 null/undefined）等价于「该项未配置」；其它非字符串一律可疑
     if (item === undefined || item === null) continue
-    if (typeof item !== 'string') return new Set()
+    if (typeof item !== 'string') return rejectAll(items.length)
     const trimmed = item.trim()
     // 空项 / 纯空白项：如 'a,,b'、'a,' → 配置本身有错，整体作废（fail closed）
-    if (!trimmed) return new Set()
+    if (!trimmed) return rejectAll(items.length)
     if (trimmed.startsWith('[') || trimmed.endsWith(']')) {
       // JSON 数组写法等整串注入 → 整体作废
-      return new Set()
+      return rejectAll(items.length)
     }
     if (!isAcceptableAdminId(trimmed)) {
       // 保留字 / 非字符串 / 可疑字符 → 整体作废
-      return new Set()
+      return rejectAll(items.length)
     }
     result.add(trimmed)
   }
@@ -417,5 +450,6 @@ module.exports = {
     resolveAdminPolicy,
     resolveJwtCacheTtlMs,
     parseAdminIds,
+    resetAdminConfigWarningForTest,
   },
 }
