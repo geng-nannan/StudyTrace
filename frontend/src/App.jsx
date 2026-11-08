@@ -73,7 +73,7 @@ const PAGE_LOADERS = Object.freeze({
 })
 
 // 懒加载所有页面（性能优化：按需加载）
-function RoutedPage({ loaders = EMPTY_LOADERS, children, withoutErrorBoundary = false }) {
+function RoutedPage({ loaders = EMPTY_LOADERS, children }) {
   const loadState = useEnsureSliceLoaded(loaders)
   if (loadState.status === 'loading') return <LoadingSpinner />
   if (loadState.status === 'error') {
@@ -86,16 +86,19 @@ function RoutedPage({ loaders = EMPTY_LOADERS, children, withoutErrorBoundary = 
       </div>
     )
   }
-  const content = withoutErrorBoundary ? children : <ErrorBoundary>{children}</ErrorBoundary>
+  // ST-P1-04：所有页面（含 Dashboard / Notes）统一挂错误边界。
+  // 之前这两个核心页显式跳过，渲染异常会整页白屏且无恢复入口。
   return (
     <Suspense fallback={<LoadingSpinner />}>
-      <PageTransition>{content}</PageTransition>
+      <PageTransition>
+        <ErrorBoundary>{children}</ErrorBoundary>
+      </PageTransition>
     </Suspense>
   )
 }
 
-const Dashboard = () => <RoutedPage loaders={PAGE_LOADERS.dashboard} withoutErrorBoundary><LazyDashboard /></RoutedPage>
-const Notes = () => <RoutedPage loaders={PAGE_LOADERS.notes} withoutErrorBoundary><LazyNotes /></RoutedPage>
+const Dashboard = () => <RoutedPage loaders={PAGE_LOADERS.dashboard}><LazyDashboard /></RoutedPage>
+const Notes = () => <RoutedPage loaders={PAGE_LOADERS.notes}><LazyNotes /></RoutedPage>
 const Flashcards = () => <RoutedPage loaders={PAGE_LOADERS.flashcards}><LazyFlashcards /></RoutedPage>
 const Review = () => <RoutedPage loaders={PAGE_LOADERS.review}><LazyReview /></RoutedPage>
 const Settings = () => <RoutedPage><LazySettings /></RoutedPage>
@@ -146,7 +149,7 @@ function App() {
       <BrowserRouter>
         <Routes>
           {/* 认证页面 — 独立布局，无侧边栏 */}
-          <Route path="/auth" element={<Suspense fallback={<LoadingSpinner />}><LazyAuth /></Suspense>} />
+          <Route path="/auth" element={<Suspense fallback={<LoadingSpinner />}><ErrorBoundary><LazyAuth /></ErrorBoundary></Suspense>} />
           <Route path="/" element={<Layout />}>
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="dashboard" element={<Dashboard />} />
