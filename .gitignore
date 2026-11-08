@@ -1,6 +1,20 @@
 node_modules/
 dist/
+# ST-P1-03：环境变量文件一律忽略，只放行 *.example 模板。
+# 原写法只挡了 .env / .env.local / .env.*.local，漏掉了 .env.production、.env.test、
+# .env.staging 等 dotenv 会按 NODE_ENV 真正加载的文件——密钥一旦写进这些后缀就会入库。
+# 例外：frontend/.env.development 与 frontend/.env.production 是**已入库的非敏感配置**
+# （只有 VITE_API_BASE_URL / VITE_APP_TITLE / VITE_API_PROXY_TARGET），且 verify.yml 的构建
+# 步骤依赖它们。因此这两条 ! 白名单是有意为之，由
+# frontend/src/__tests__/regression/sensitiveFileIgnore.test.js 逐条锁定：
+# 白名单之外的任何 .env* 都不许被跟踪。
 .env
+.env.*
+# 模板文件（不含任何真实值）必须能入库；注意 .env.* 也会匹配 .env.example，
+# 所以模板的白名单必须写在它之后，且按文件名匹配（不限层级）。
+!.env.example
+!frontend/.env.development
+!frontend/.env.production
 *.log
 logs/
 *.pid
