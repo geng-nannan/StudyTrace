@@ -9,6 +9,7 @@ import UserMenu from './UserMenu.jsx'
 import CuteIcon from './CuteIcon.jsx'
 import { ChartBar, Notebook, Target, MagnifyingGlass, Keyboard as KeyboardIcon, Lightbulb, ChatCircleText } from '@phosphor-icons/react'
 import { PRODUCT, PRODUCT_TERMS } from '../config/product.js'
+import { APP_VERSION_LABEL } from '../config/version.js'
 
 const ICON_PROPS = { size: 20, weight: 'bold' }
 
@@ -217,7 +218,7 @@ export default function Layout() {
 
         <div className="p-3 border-t border-gray-200 space-y-1 flex-shrink-0">
           <UserMenu />
-          <p className="text-xs text-gray-400 text-center pt-2">v2.0.0 · StudyTrace</p>
+          <p className="text-xs text-gray-400 text-center pt-2">{APP_VERSION_LABEL} · StudyTrace</p>
         </div>
       </aside>
 

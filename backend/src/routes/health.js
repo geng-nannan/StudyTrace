@@ -33,7 +33,9 @@ function collectDiagnostics() {
       loadAvg15: loadAvg[2].toFixed(2),
     },
     env: process.env.NODE_ENV || 'development',
-    version: require('../../package.json').version || '1.0.0',
+    // ST-P1-02：版本只从本包 package.json 读取，不再写死兜底值。
+    // 前后端 package.json 的 version 必须一致，由 test/versionSingleSource.test.js 守住。
+    version: require('../../package.json').version,
   }
 }
 

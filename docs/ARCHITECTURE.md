@@ -26,7 +26,7 @@ config/         → 环境变量配置
 | `analyticsSlice` | 热力图/连续天数/学习统计 |
 | `examPaperSlice` | 试卷生成/批改/回写 |
 | `plannerSlice` | 学习计划/周视图 |
-| `wrongAnswerSlice` | 错题管理/扫描/FSRS-5 闭环 |
+| `wrongAnswerSlice` | 错题管理/扫描/FSRS-5 闭环（按写冲突拆成 `store/slices/wrong-answer/{review,shared,stats}.js` 三个模块，对外仍是同一个 slice） |
 | `bktSlice` | BKT 掌握度追踪 |
 | `pathSlice` | 自适应学习路径/ZPD 推荐 |
 | `appSlice` | 主题/按需加载/导入导出/缓存清理 |
@@ -89,20 +89,36 @@ Zustand 内存       → 运行时状态，从 IndexedDB 异步填充
 ```
 backend/
 ├── src/
-│   ├── index.js         → Express 入口（含 CSP、CORS、限流、生产模式静态托管）
+│   ├── index.js         → Express 入口（CSP、CORS、限流、鉴权挂载、生产模式静态托管）
+│   ├── middleware/
+│   │   └── auth.js      → 统一认证（本地配对令牌 / 云 Supabase JWT）+ host 管理员闸门
+│   ├── lib/
+│   │   └── deepseek.js  → 上游传输层，含 KeyPool 密钥轮换与排队
+│   ├── prompts/
+│   │   ├── scan.js      → 扫描系统指令（外置，152 行）
+│   │   └── paired.js    → 原卷+答题卡双来源指令
 │   ├── routes/
-│   │   ├── ai.js        → AI 代理路由（/api/ai/*，内含 KeyPool 密钥轮换实现）
-│   │   ├── adaptive.js  → 自适应引擎（/api/adaptive-difficulty/adjust 等；多数端点暂无前端调用）
+│   │   ├── ai.js        → AI 路由门面（33 行，仅 use() 挂载下列子路由）
+│   │   ├── ai/
+│   │   │   ├── scan.js     → 错题识别（/ai/wrong-answer、/wrong-answer-paired）
+│   │   │   ├── grading.js  → 核验与重评（/ai/verify-answer、/ai/regrade）
+│   │   │   ├── exam.js     → 试卷生成与批改（/ai/generate-exam、/ai/grade-exam）
+│   │   │   ├── generate.js → 图谱/闪卡/思维导图/周报等生成类端点
+│   │   │   ├── meta.js     → 健康检查与上游探测（/ai/health）
+│   │   │   └── shared.js   → 子路由共用校验与工具（无路由）
+│   │   ├── adaptive.js  → 自适应引擎（/api/adaptive-difficulty/adjust 等）
 │   │   ├── local-notes.js → Obsidian vault Markdown 笔记读写（/api/local-notes）
 │   │   ├── config.js    → 配置接口（/api/config，Obsidian vault 路径等）
-│   │   └── health.js    → 健康检查
-│   └── utils/           → 工具（safeNotePath.js、corsPolicy.js 等）
-├── test/                → 后端测试（50 条，含 CORS 策略）
-├── .env.example         → 环境变量模板
+│   │   └── health.js    → 健康检查 + 诊断信息收集
+│   └── utils/           → 纯工具（aiLimits、corsPolicy、safeNotePath、grading、scanValidation 等）
+├── test/                → 后端测试（387 条，见下方「测试」）
+└── .env.example         → 环境变量模板
 ```
 
-> 说明：早期文档中的 `src/services/`（KeyPool）与 `src/config/` 目录实际不存在，
-> KeyPool 实现位于 `routes/ai.js` 内。
+> **KeyPool 位置**：早期文档写的是 `src/services/`（不存在），后来又写成
+> 「位于 `routes/ai.js` 内」。2026-11-06 后端 AI 路由拆分后，KeyPool 实现在
+> `**backend/src/lib/deepseek.js**`；`routes/ai.js` 已收成 33 行门面，不再含任何实现。
+
 
 ## 安全
 
@@ -110,6 +126,51 @@ backend/
 - CORS 白名单校验
 - AI 接口按权重分级限流
 - 生产启动通过轻量脚本，不启动 Vite 开发服务器
+
+### 认证与授权（ST-P0-06 之后）
+
+两种运行模式，由环境变量决定：
+
+| 模式 | 判定 | 凭证 |
+|------|------|------|
+| 本地配对（默认） | 未配置 `SUPABASE_URL`+`SUPABASE_ANON_KEY` | `backend/.auth-token`（0600，不入 git） |
+| 云模式 | 配置了上述两项 | Supabase JWT，经 `/auth/v1/user` 校验 |
+
+**认证只回答「你是谁」，不等于「你能碰 host 资源」**：
+
+- `requireAuth` 通过后把身份写进 `req.session`：`{kind:'local'}` / `{kind:'cloud', userId}` / `{kind:'admin'}`
+- host 私域资源（`/api/config`、`/api/local-notes`、`/api/admin/diagnostics`）另过
+  `requireHostAdmin`：本地配对恒通过（单机语义不变）；云端默认 403，
+  只有 `STUDYTRACE_CLOUD_ADMIN_IDS` allowlist 或独立 `STUDYTRACE_HOST_ADMIN_TOKEN` 放行
+- `userId` 只取上游 `/auth/v1/user` 响应体，不解析未验签的 JWT 声明
+- Supabase 校验带 `AbortSignal` 超时（默认 5s），上游故障有界失败
+- 认证入口有独立限流，位于业务限流之前（未认证流量不再免疫限流）
+
+## 版本号单一真值（ST-P1-02）
+
+| 位置 | 来源 |
+|------|------|
+| `frontend/package.json` `version` | **唯一真值** |
+| `backend/package.json` `version` | 必须与前端一致（同一发布单元），由测试守住 |
+| 前端界面 / 诊断输出 / 备份导出 | `src/config/version.js` 导出 `APP_VERSION`，构建期由 vite `define` 注入 `__APP_VERSION__` |
+| 后端 `/api/admin/diagnostics` | 直接读 `backend/package.json` |
+
+修复前的实际状况是三个前端位置各写一个号：侧边栏 `v2.0.0`、关于页 `1.1.0`、
+诊断输出 `2.0.0`，而 package.json 是 `1.0.0`。现在源码里不再允许出现版本号字面量，
+由 `frontend/src/__tests__/regression/versionSingleSource.test.js` 与
+`backend/test/versionSingleSource.test.js` 两个守卫扫描兜住。
+
+## 测试
+
+| 层 | 数量 | 命令 |
+|----|------|------|
+| 后端 | **387** 条（`node --test`） | `npm --prefix backend test` |
+| 前端 | **1044** 用例 / 84 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
+| E2E | **12** 条（Playwright：`core-workflows` 7 + `password-recovery` 5） | `npm --prefix e2e test` |
+
+> 以上数字为 2026-11-08 本机实测（后端 387/387、前端 1044/1044 全绿）。
+> 文档里的历史数字（后端 50、前端 677 等）是 v1.0.0 封版语境，已不代表当前规模。
+> 数字随提交变动，引用前请以实际运行结果为准。
 
 ## 技术栈
 
