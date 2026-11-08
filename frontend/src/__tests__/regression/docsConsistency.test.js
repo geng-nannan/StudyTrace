@@ -23,11 +23,21 @@ import path from 'node:path'
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const read = (rel) => readFileSync(path.resolve(ROOT, rel), 'utf8')
 
-/** 从 Layout.jsx 抽出 navItems 的 [{ path, label }]，label 可能是 PRODUCT_TERMS 常量 */
+/**
+ * 从 Layout.jsx 抽出 navItems 的 [{ path, label }]，label 可能是 PRODUCT_TERMS 常量
+ *
+ * ST-P1-04：navItems 已迁移到 components/navigation.js（桌面/移动/更多面板共用一份），
+ * Layout.jsx 改为 import。守卫因此改读新文件；仍在 Layout.jsx 里找不到就说明
+ * 有人又分叉了导航配置，这里直接报错而不是静默通过。
+ */
 function sidebarNav() {
-  const src = read('frontend/src/components/Layout.jsx')
-  const block = src.match(/const navItems = \[([\s\S]*?)\n\]/)
-  if (!block) throw new Error('Layout.jsx 里找不到 navItems')
+  const layoutSrc = read('frontend/src/components/Layout.jsx')
+  if (!layoutSrc.includes("./navigation.js")) {
+    throw new Error('Layout.jsx 应从 components/navigation.js 导入导航配置')
+  }
+  const src = read('frontend/src/components/navigation.js')
+  const block = src.match(/export const NAV_ITEMS = Object\.freeze\(\[([\s\S]*?)\n\]\)/)
+  if (!block) throw new Error('navigation.js 里找不到 NAV_ITEMS')
   const terms = read('frontend/src/config/product.js')
   const termMap = {}
   for (const m of terms.matchAll(/^\s*(\w+): '([^']+)',/gm)) termMap[m[1]] = m[2]

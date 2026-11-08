@@ -7,26 +7,11 @@ import ConfirmDialog from './ConfirmDialog.jsx'
 import AiAssistant from './ai/AiAssistant.jsx'
 import UserMenu from './UserMenu.jsx'
 import CuteIcon from './CuteIcon.jsx'
-import { ChartBar, Notebook, Target, MagnifyingGlass, Keyboard as KeyboardIcon, Lightbulb, ChatCircleText } from '@phosphor-icons/react'
-import { PRODUCT, PRODUCT_TERMS } from '../config/product.js'
+import { MagnifyingGlass, Keyboard as KeyboardIcon, FloppyDisk, FolderOpen, Question, X, DotsThree } from '@phosphor-icons/react'
+import { PRODUCT } from '../config/product.js'
+import { NAV_ITEMS as navItems, MOBILE_NAV, MORE_NAV_SECTIONS, isNavItemActive, isMoreNavActive } from './navigation.js'
 
 const ICON_PROPS = { size: 20, weight: 'bold' }
-
-const navItems = [
-  { path: '/dashboard', label: '今日', icon: ChartBar },
-  { path: '/notes', label: PRODUCT_TERMS.notes, icon: Notebook },
-  { path: '/wrong-answers', label: PRODUCT_TERMS.wrongAnswers, icon: Target },
-  { path: '/feynman', label: '费曼学习', icon: Lightbulb },
-  { path: '/reflections', label: '学习反思', icon: ChatCircleText },
-]
-
-// 移动端底部导航：只放最高频 4 项（5 项在 320px 宽下标签会换行/挤压）
-const MOBILE_NAV = [
-  { path: '/dashboard', label: '今日', icon: ChartBar },
-  { path: '/notes', label: PRODUCT_TERMS.notes, icon: Notebook },
-  { path: '/wrong-answers', label: PRODUCT_TERMS.wrongAnswers, icon: Target },
-  { path: '/feynman', label: '费曼', icon: Lightbulb },
-]
 
 export default function Layout() {
   const location = useLocation()
@@ -177,7 +162,71 @@ export default function Layout() {
     else if (type === 'feynman') navigate('/feynman')
   }
 
-  const isActive = (path) => location.pathname === path
+  const isActive = (path) => isNavItemActive(location.pathname, path)
+
+  // ── 移动端「更多」面板（ST-P1-04）──
+  // 窄屏下侧边栏隐藏，设置/分析/备份/帮助与二级学习页必须有入口，否则只能靠记 URL。
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreBtnRef = useRef(null)
+  const exportAllData = useStore((s) => s.exportAllData)
+  const prepareDataExport = useStore((s) => s.prepareDataExport)
+  const importAllData = useStore((s) => s.importAllData)
+  const moreFileInputRef = useRef(null)
+
+  useEffect(() => {
+    if (!moreOpen) return
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        setMoreOpen(false)
+        moreBtnRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [moreOpen])
+
+  // 路由变化即收起面板，避免打开新页面后遮罩仍盖着
+  useEffect(() => {
+    setMoreOpen(false)
+  }, [location.pathname])
+
+  const handleMoreExport = async () => {
+    try {
+      await prepareDataExport?.()
+      const data = await exportAllData?.()
+      if (data === undefined || data === null) throw new Error('导出内容为空')
+      const blob = new Blob([data], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `StudyTrace备份_${new Date().toISOString().split('T')[0]}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+      toast.success('数据已导出')
+    } catch {
+      toast.error('导出失败，请重试')
+    }
+    setMoreOpen(false)
+  }
+
+  const handleMoreImport = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = async (ev) => {
+      try {
+        const result = await importAllData?.(ev.target.result)
+        if (result && result.success === false) throw new Error(result.error || '导入失败')
+        toast.success('数据已导入，页面将刷新')
+        setTimeout(() => window.location.reload(), 800)
+      } catch {
+        toast.error('导入失败，请检查备份文件')
+      }
+    }
+    reader.readAsText(file)
+    e.target.value = ''
+    setMoreOpen(false)
+  }
 
   return (
     <div className="flex h-screen bg-gray-50">
@@ -198,11 +247,12 @@ export default function Layout() {
           </button>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+        <nav aria-label="主导航" className="flex-1 p-3 space-y-1 overflow-y-auto">
           {navItems.map((item) => (
             <Link
               key={item.path}
               to={item.path}
+              aria-current={isActive(item.path) ? 'page' : undefined}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-sm ${
                 isActive(item.path)
                   ? 'bg-primary/10 text-primary font-semibold'
@@ -274,19 +324,132 @@ export default function Layout() {
         <Outlet />
       </main>
 
-      {/* ── 移动端底部导航 ── */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 flex items-center justify-around z-50 safe-area-bottom">
-        {MOBILE_NAV.map((item) => (
-          <Link
-            key={item.path}
-            to={item.path}
-            className={`flex flex-col items-center gap-0.5 py-2 px-3 min-w-0 flex-1 transition-colors ${
-              isActive(item.path) ? 'text-primary' : 'text-gray-400'
-            }`}
+      {/* ── 移动端「更多」面板（ST-P1-04）── */}
+      {moreOpen && (
+        <div className="md:hidden fixed inset-0 z-[60]" onClick={() => setMoreOpen(false)}>
+          <div className="absolute inset-0 bg-black/40" />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="更多"
+            className="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl max-h-[80vh] overflow-y-auto pb-[env(safe-area-inset-bottom)]"
+            onClick={(e) => e.stopPropagation()}
           >
-            <item.icon size={20} weight={isActive(item.path) ? 'bold' : 'regular'} />
-            <span className="text-[10px] font-medium">{item.label}</span>
-          </Link>
+            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 sticky top-0 bg-white">
+              <span className="text-sm font-semibold text-gray-700">更多</span>
+              <button
+                type="button"
+                aria-label="关闭更多面板"
+                onClick={() => { setMoreOpen(false); moreBtnRef.current?.focus() }}
+                className="p-1.5 text-gray-400 hover:text-gray-600 rounded-md"
+              >
+                <X size={18} weight="bold" />
+              </button>
+            </div>
+
+            {MORE_NAV_SECTIONS.map((section) => (
+              <div key={section.title} className="px-2 py-2 border-b border-gray-100 last:border-b-0">
+                <p className="px-2 py-1 text-xs font-semibold text-gray-400">{section.title}</p>
+                <div className="grid grid-cols-2 gap-1">
+                  {section.items.map((item) => (
+                    <Link
+                      key={item.path}
+                      to={item.path}
+                      onClick={() => setMoreOpen(false)}
+                      className={`flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm transition-colors ${
+                        isActive(item.path) ? 'bg-primary/10 text-primary font-semibold' : 'text-gray-600 hover:bg-gray-100'
+                      }`}
+                    >
+                      <item.icon size={18} weight={isActive(item.path) ? 'bold' : 'regular'} />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            ))}
+
+            <div className="px-2 py-2">
+              <p className="px-2 py-1 text-xs font-semibold text-gray-400">数据与帮助</p>
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  onClick={handleMoreExport}
+                  className="flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm text-gray-600 hover:bg-gray-100 text-left"
+                >
+                  <FloppyDisk size={18} weight="bold" />
+                  <span className="truncate">导出备份</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => moreFileInputRef.current?.click()}
+                  className="flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm text-gray-600 hover:bg-gray-100 text-left"
+                >
+                  <FolderOpen size={18} weight="bold" />
+                  <span className="truncate">导入备份</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setMoreOpen(false); setShowShortcuts(true) }}
+                  className="flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm text-gray-600 hover:bg-gray-100 text-left"
+                >
+                  <KeyboardIcon size={18} weight="bold" />
+                  <span className="truncate">帮助与快捷键</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openSearch}
+                  className="flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm text-gray-600 hover:bg-gray-100 text-left"
+                >
+                  <Question size={18} weight="bold" />
+                  <span className="truncate">搜索全部内容</span>
+                </button>
+              </div>
+              <input
+                ref={moreFileInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={handleMoreImport}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── 移动端底部导航 ── */}
+      <nav
+        aria-label="移动端主导航"
+        className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 flex items-center justify-around z-50 safe-area-bottom"
+      >
+        {MOBILE_NAV.map((item) => (
+          item.type === 'more' ? (
+            <button
+              key="more"
+              ref={moreBtnRef}
+              type="button"
+              aria-label="更多"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((v) => !v)}
+              className={`flex flex-col items-center gap-0.5 py-2 px-3 min-w-0 flex-1 transition-colors ${
+                moreOpen || isMoreNavActive(location.pathname) ? 'text-primary' : 'text-gray-400'
+              }`}
+            >
+              <DotsThree size={20} weight={moreOpen || isMoreNavActive(location.pathname) ? 'bold' : 'regular'} />
+              <span className="text-[10px] font-medium">更多</span>
+            </button>
+          ) : (
+            <Link
+              key={item.path}
+              to={item.path}
+              aria-current={isActive(item.path) ? 'page' : undefined}
+              className={`flex flex-col items-center gap-0.5 py-2 px-3 min-w-0 flex-1 transition-colors ${
+                isActive(item.path) ? 'text-primary' : 'text-gray-400'
+              }`}
+            >
+              <item.icon size={20} weight={isActive(item.path) ? 'bold' : 'regular'} />
+              <span className="text-[10px] font-medium">{item.label}</span>
+            </Link>
+          )
         ))}
       </nav>
 
