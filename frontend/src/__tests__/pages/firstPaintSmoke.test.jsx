@@ -79,6 +79,8 @@ function syncReaders() {
     getWrongAnswerTrend: () => [],
     getWrongAnswerReviewStats: () => ({ graduated: 0, graduationRate: 0, dueCount: 0 }),
     getAllTags: () => [],
+    getTagsWithColors: () => [],
+    getCardTags: () => [],
   }
 }
 
@@ -88,6 +90,7 @@ function baseStore(overrides = {}) {
     notes: [], flashcards: [], wrongAnswers: [], graphNodes: [], graphLinks: [], folders: [],
     exams: [], studyTasks: [], examPapers: [], feynmanSessions: [], reflections: [],
     bktParams: {}, bktHistory: [], reviewLog: [], tags: [], globalTags: [], achievements: [],
+    starredCards: [], cardTags: [], hiddenNodes: [], lockedNodes: [], nodeComments: {},
     theme: 'light', settings: {}, goals: {},
     forceParams: { charge: -300, linkDistance: 120, collisionRadius: 40 },
     edgeWidthMode: 'byStrength', graphParams: {},
@@ -195,6 +198,16 @@ describe('首屏渲染 TDZ 回归', () => {
     const { default: Page } = await import('../../pages/Feynman.jsx')
     renderPage(<Page />, '/feynman')
     expect(screen.getByRole('heading', { level: 1, name: /费曼学习法/ })).toBeInTheDocument()
+    expectNoCrash()
+  })
+
+  it('Flashcards 首屏渲染：闪卡列表出现，无 TDZ', { timeout: 20000 }, async () => {
+    mockData = baseStore({
+      flashcards: [{ id: 'fc-1', front: '二次函数顶点式是什么？', back: 'y=a(x-h)²+k', state: 1, tags: [], nextReviewDate: '2026-11-04T02:00:00.000Z', createdAt: '2026-11-01T02:00:00.000Z' }],
+    })
+    const { default: Page } = await import('../../pages/Flashcards.jsx')
+    renderPage(<Page />, '/flashcards')
+    expect(screen.getByText('二次函数顶点式是什么？')).toBeInTheDocument()
     expectNoCrash()
   })
 
