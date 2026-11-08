@@ -140,11 +140,18 @@ test('adaptive adjust 的畸形入参一律 400，不落 500、不出 NaN', asyn
 
 // ==================== 未认证流量不得先付 body 解析成本 ====================
 // 派生活动：requireAuth 必须在 body parser 之前。修复前三棵写盘前缀是「先解析 2MB
-// 再 401」，且限流器挂在鉴权之后，未认证流量永远不占配额。
-// 断言只用状态码分布，不测耗时（耗时断言在 CI 上必然 flaky）。
+// 再 401」。
+//
+// ST-P0-06 复核项 1 修正：原用例还断言「未认证请求不应占用限流配额」，
+// 那条断言把缺陷本身写成了规格——authAttemptLimiter 的 skip 恰好豁免了
+// 无凭证流量，使无凭证洪泛完全不受限。现在无凭证请求与带凭证请求共用配额，
+// 因此本用例只保留它真正要守的东西：
+//   1) 每个请求都必须被认证层拒绝（401），绝不能落到业务层；
+//   2) 一旦触发认证入口限流，只能返回 429 + AUTH_RATE_LIMITED，
+//      不允许出现其它状态码（例如 400/500/解析错误）。
 const WRITE_PREFIXES = ['/api/local-notes', '/api/config', '/api/adaptive-difficulty']
 
-test('未认证 2MB 请求在 body parser 之前即被 401，且不触发 429', async () => {
+test('未认证 2MB 请求在 body parser 之前即被拒绝，不落到业务层', async () => {
   await withServer(async (base) => {
     const bigBody = JSON.stringify({ pad: 'x'.repeat(2 * 1024 * 1024) })
     for (const prefix of WRITE_PREFIXES) {
@@ -158,12 +165,17 @@ test('未认证 2MB 请求在 body parser 之前即被 401，且不触发 429', 
         statuses.push(res.status)
         await res.arrayBuffer().catch(() => {})
       }
+      const distribution = statuses.reduce((a, s) => ((a[s] = (a[s] || 0) + 1), a), {})
       assert.deepEqual(
-        statuses.filter((s) => s !== 401),
+        statuses.filter((s) => s !== 401 && s !== 429),
         [],
-        `${prefix} 未认证请求必须全部 401，实际分布：${JSON.stringify(statuses.reduce((a, s) => ((a[s] = (a[s] || 0) + 1), a), {}))}`
+        `${prefix} 未认证请求只能 401 或 429，实际分布：${JSON.stringify(distribution)}`
       )
-      assert.equal(statuses.filter((s) => s === 429).length, 0, `${prefix} 未认证请求不应占用限流配额`)
+      // 必须真的被认证层拦下：401 占主体，429 至多因入口限流出现
+      assert.ok(
+        distribution[401] > 0,
+        `${prefix} 必须存在被认证层拒绝的请求，实际分布：${JSON.stringify(distribution)}`
+      )
     }
   })
 })

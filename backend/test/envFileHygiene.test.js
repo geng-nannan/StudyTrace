@@ -43,6 +43,10 @@ const MENTION_ALLOWLIST = new Map([
     'backend/test/cloudModeHttpBoundary.test.js',
     'ST-P0-06 云模式端到端：mkdtemp 临时目录下的假令牌文件，仅设 STUDYTRACE_TOKEN_FILE，从不读真实令牌',
   ],
+  [
+    'backend/test/adaptiveAuthLimiter.test.js',
+    'ST-P0-06 认证限流：mkdtemp 临时目录下的假令牌文件，仅设 STUDYTRACE_TOKEN_FILE，从不读真实令牌',
+  ],
 ])
 
 /** 递归收集测试与 CI 文件 */
