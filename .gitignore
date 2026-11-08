@@ -80,3 +80,7 @@ deliverables/scan-improvement-2026-10-11/evidence/*.log
 
 # 渲染出的 PDF 属产物：源 md 已入库，PDF 可随时重出，不入库（仓库既有纪律：只入 md/html）
 deliverables/**/output/pdf/
+
+# ST-REL-02：视觉审计截图是测试产物（约 4MB），不纳入版本控制；
+# 需要时按 docs/VISUAL-AUDIT.md 用 STUDYTRACE_VISUAL_AUDIT=1 重新生成。
+frontend/visual-audit/
