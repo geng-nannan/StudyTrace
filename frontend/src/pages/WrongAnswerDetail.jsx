@@ -5,7 +5,9 @@ import { useToast } from '../components/ToastProvider.jsx'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import { formatDate } from '../utils/format.js'
 import CuteIcon from '../components/CuteIcon.jsx'
-import { CheckCircle, ArrowRight } from '@phosphor-icons/react'
+// 按图标子路径导入（桶导入冷加载 ≈900ms，见 Dashboard.jsx 同处说明）
+import { CheckCircle } from '@phosphor-icons/react/dist/icons/CheckCircle'
+import { ArrowRight } from '@phosphor-icons/react/dist/icons/ArrowRight'
 import { verdictOf, SCORE_BANDS } from '../domain/scoring.js'
 
 // ─── Constants ────────────────────────────────────────────────
