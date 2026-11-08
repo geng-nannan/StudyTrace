@@ -15,6 +15,18 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fs from 'node:fs'
 
+/**
+ * 截图前把渲染收敛到确定状态：等字体就绪 + 连续两帧提交。
+ * 不用固定 sleep（那只是碰运气）：字体没加载完的截图会漏字形，
+ * 一帧没提交完的截图会截到过渡中的中间态。
+ */
+async function settle(page) {
+  await page.evaluate(async () => {
+    if (document.fonts && document.fonts.ready) await document.fonts.ready
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
+}
+
 const enabled = process.env.STUDYTRACE_VISUAL_AUDIT === '1'
 const phase = process.env.STUDYTRACE_VISUAL_PHASE || 'after'
 const outputRoot = path.resolve(
@@ -99,7 +111,7 @@ test.describe('视觉审计截图', () => {
           store.getState().loadBKTFromDB?.()
           store.getState().loadDashboardSummaryFromDB?.()
         }, { tables: SAMPLE_TABLES })
-        await page.waitForTimeout(300)
+        await settle(page)
 
         for (const target of PAGES) {
           await page.goto(target.path, { waitUntil: 'networkidle' })
@@ -107,7 +119,7 @@ test.describe('视觉审计截图', () => {
           await page.evaluate((t) => {
             document.documentElement.classList.toggle('dark', t === 'dark')
           }, theme)
-          await page.waitForTimeout(350)
+          await settle(page)
           const file = path.join(outputRoot, `${target.name}-${viewport.name}-${theme}.png`)
           await page.screenshot({ path: file, fullPage: true })
           expect(fs.existsSync(file)).toBe(true)
