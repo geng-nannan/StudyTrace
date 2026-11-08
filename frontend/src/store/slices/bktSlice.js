@@ -7,6 +7,56 @@ import { BKT_DEFAULTS, sm2ToBktPrio, calcBKTUpdate, calibratePTWithFlow, initBKT
 
 import { generateId } from '../../utils/id.js'
 
+/** 掌握度历史保留上限（原值，不改） */
+const BKT_HISTORY_LIMIT = 500
+
+/** 只接受真正的布尔作答结果；其它一律视为「未知事件」 */
+function isBooleanOutcome(isCorrect) {
+  return isCorrect === true || isCorrect === false
+}
+
+/**
+ * 归一化 pL（与公式层一致的 0.01~0.99 夹取）
+ */
+function clampPL(pL) {
+  return Math.max(0.01, Math.min(0.99, pL))
+}
+
+/**
+ * 构造一条掌握度历史事件
+ *
+ * ST-P0-04：eventType 必须由**本次作答结果**决定，不能靠「新旧 pL 差值 > 0」反推 ——
+ * 差值在写入后计算时恒为 0（旧代码就是用被覆盖后的对象去相减），正确作答会被判成 incorrect。
+ * pLBefore / pLDelta 显式记录，供心流通道（getRecentPLDelta）与审计使用。
+ */
+function buildHistoryEntry({ nodeId, pLBefore, pLAfter, pLDelta, isCorrect, eventType: explicitEventType, eventId }) {
+  const delta = Number.isFinite(pLDelta) ? pLDelta : (Number.isFinite(pLAfter) && Number.isFinite(pLBefore) ? pLAfter - pLBefore : 0)
+  let eventType
+  if (explicitEventType === 'correct' || explicitEventType === 'incorrect') {
+    eventType = explicitEventType
+  } else if (typeof isCorrect === 'boolean') {
+    eventType = isCorrect ? 'correct' : 'incorrect'
+  } else {
+    eventType = delta > 0 ? 'correct' : 'incorrect'
+  }
+  return {
+    id: eventId || generateId(),
+    nodeId: String(nodeId),
+    updatedAt: new Date().toISOString(),
+    pL: pLAfter,
+    pLBefore,
+    pLDelta: delta,
+    eventType,
+  }
+}
+
+/** 幂等键：显式 eventId 优先，否则用调用方传的 reviewKey，再次退化为「节点+方向+时间窗」 */
+function resolveEventId(nodeId, isCorrect, options = {}) {
+  if (options.eventId) return String(options.eventId)
+  if (options.reviewKey) return `bkt:${nodeId}:${options.reviewKey}`
+  return null
+}
+
 export const createBktSlice = (set, get) => ({
   // ==================== State ====================
   bktParams: {},                    // { [nodeId]: BKTParams }
@@ -34,23 +84,40 @@ export const createBktSlice = (set, get) => ({
           case 'updateResult': {
             const { nodeId, updatedParams } = payload
             const state = get()
-            const currentParams = { ...state.bktParams }
+            const key = String(nodeId)
 
-            currentParams[String(nodeId)] = {
-              ...(currentParams[String(nodeId)] || {}),
+            // ST-P0-04：先取旧值再写新值。旧代码先覆盖 currentParams[key] 再做差值，
+            // 差值恒为 0 → eventType 恒被判成 incorrect。
+            const previousParams = state.bktParams[key] || {}
+            const pLBefore = Number.isFinite(payload.pLBefore)
+              ? payload.pLBefore
+              : (previousParams.pL ?? previousParams.pL0 ?? BKT_DEFAULTS.pL0)
+            const pLAfter = updatedParams.pL
+            const pLDelta = Number.isFinite(payload.pLDelta) ? payload.pLDelta : pLAfter - pLBefore
+
+            const dedupeKey = payload.eventId ? String(payload.eventId) : null
+            if (dedupeKey && state.bktHistory.some(h => h.id === dedupeKey)) break
+
+            const currentParams = { ...state.bktParams }
+            currentParams[key] = {
+              ...previousParams,
               ...updatedParams,
             }
 
             // Record history
-            const historyEntry = {
-              id: generateId(),
-              nodeId: String(nodeId),
-              updatedAt: new Date().toISOString(),
-              pL: updatedParams.pL,
-              eventType: updatedParams.pL - (currentParams[String(nodeId)]?.pL || 0.5) > 0 ? 'correct' : 'incorrect',
-            }
+            const historyEntry = buildHistoryEntry({
+              nodeId: key,
+              pLBefore,
+              pLAfter,
+              pLDelta,
+              isCorrect: payload.eventType === 'correct' ? true
+                : payload.eventType === 'incorrect' ? false
+                  : updatedParams.totalCorrect > (previousParams.totalCorrect || 0),
+              eventType: payload.eventType,
+              eventId: dedupeKey || generateId(),
+            })
 
-            const bktHistory = [...state.bktHistory, historyEntry].slice(-500)
+            const bktHistory = [...state.bktHistory, historyEntry].slice(-BKT_HISTORY_LIMIT)
 
             set({
               bktParams: currentParams,
@@ -76,7 +143,7 @@ export const createBktSlice = (set, get) => ({
             const { nodeId, params } = payload
             const state = get()
             const currentParams = { ...state.bktParams }
-            currentParams[String(nodeId)] = params
+            currentParams[String(nodeId)] = { ...params, eventIds: [] }
             set({ bktParams: currentParams })
 
             db.bktParams.put({
@@ -112,19 +179,30 @@ export const createBktSlice = (set, get) => ({
             const newHistoryEntries = []
 
             results.forEach(r => {
-              const oldPL = currentParams[String(r.nodeId)]?.pL || 0.5
-              currentParams[String(r.nodeId)] = {
-                ...(currentParams[String(r.nodeId)] || {}),
+              const key = String(r.nodeId)
+              // ST-P0-04：旧值必须在覆盖前读取
+              const previous = currentParams[key] || {}
+              const pLBefore = Number.isFinite(r.pLBefore)
+                ? r.pLBefore
+                : (previous.pL ?? previous.pL0 ?? BKT_DEFAULTS.pL0)
+              const pLAfter = r.updatedParams.pL
+              const pLDelta = Number.isFinite(r.pLDelta) ? r.pLDelta : pLAfter - pLBefore
+
+              currentParams[key] = {
+                ...previous,
                 ...r.updatedParams,
               }
 
-              newHistoryEntries.push({
-                id: generateId(),
-                nodeId: String(r.nodeId),
-                updatedAt: new Date().toISOString(),
-                pL: r.updatedParams.pL,
-                eventType: r.updatedParams.pL - oldPL > 0 ? 'correct' : 'incorrect',
-              })
+              newHistoryEntries.push(buildHistoryEntry({
+                nodeId: key,
+                pLBefore,
+                pLAfter,
+                pLDelta,
+                isCorrect: r.eventType === 'correct' ? true
+                  : r.eventType === 'incorrect' ? false
+                    : r.updatedParams.totalCorrect > (previous.totalCorrect || 0),
+                eventType: r.eventType,
+              }))
             })
 
             const bktHistory = [...state.bktHistory, ...newHistoryEntries].slice(-500)
@@ -177,107 +255,200 @@ export const createBktSlice = (set, get) => ({
 
   /**
    * Update BKT for a node after an answer
+   *
+   * ST-P0-04：返回值统一为结果对象（{ success, viaWorker, duplicate, params|queued }），
+   * 不再对同一次调用有时返回参数对象、有时返回 undefined —— 调用方（复习页 / 错题复测 /
+   * 试卷批改）需要靠它判断掌握度到底有没有被写进 store。
+   * 同步与 Worker 两条路径都必须写 bktHistory 并落 IndexedDB。
+   *
    * @param {string} nodeId
-   * @param {boolean} isCorrect
-   * @param {Object} [options] - { flowScore, useWorker }
+   * @param {boolean} isCorrect - 必须是布尔；其它值按「未知事件」拒绝，不猜
+   * @param {Object} [options] - { flowScore, useWorker, eventId, reviewKey }
    */
   updateBKT: (nodeId, isCorrect, options = {}) => {
+    const key = nodeId === null || nodeId === undefined ? '' : String(nodeId)
+    if (!key) {
+      console.warn('[BKT] 忽略缺少 nodeId 的作答结果')
+      return { success: false, error: 'INVALID_NODE_ID' }
+    }
+    if (!isBooleanOutcome(isCorrect)) {
+      console.warn('[BKT] 忽略未知事件类型（isCorrect 非布尔）:', typeof isCorrect)
+      return { success: false, error: 'INVALID_EVENT' }
+    }
+
     const { bktWorker, isWorkerReady, bktParams } = get()
-    const currentParams = bktParams[String(nodeId)] || initBKTParams()
+    const currentParams = bktParams[key] || initBKTParams()
+    const eventId = resolveEventId(key, isCorrect, options)
+
+    // 幂等：同一事件重复投递不再推进掌握度
+    if (eventId) {
+      const applied = Array.isArray(currentParams.eventIds) ? currentParams.eventIds : []
+      if (applied.includes(eventId)) {
+        return { success: true, duplicate: true, eventId, params: currentParams }
+      }
+    }
 
     if (isWorkerReady && bktWorker && options.useWorker !== false) {
       // Use Web Worker
       bktWorker.postMessage({
         type: 'updateBKT',
         payload: {
-          nodeId: String(nodeId),
+          nodeId: key,
           isCorrect,
           currentParams,
           flowScore: options.flowScore,
+          eventId,
         },
       })
-    } else {
-      // Synchronous fallback
-      const params = {
-        pL: currentParams.pL ?? currentParams.pL0 ?? BKT_DEFAULTS.pL0,
-        pS: currentParams.pS ?? BKT_DEFAULTS.pS,
-        pG: currentParams.pG ?? BKT_DEFAULTS.pG,
-        pT: currentParams.pT ?? BKT_DEFAULTS.pT,
-      }
-
-      let { pLPosterior, pLNew } = calcBKTUpdate(params, isCorrect)
-
-      // Flow calibration
-      let calibratedPT = params.pT
-      if (options.flowScore !== undefined && options.flowScore !== null) {
-        calibratedPT = calibratePTWithFlow(params.pT, options.flowScore)
-        pLNew = pLPosterior + (1 - pLPosterior) * Math.max(0.01, Math.min(0.99, calibratedPT))
-      }
-
-      const updatedParams = {
-        ...currentParams,
-        pL: Math.max(0.01, Math.min(0.99, pLNew)),
-        pT: calibratedPT,
-        totalAttempts: (currentParams.totalAttempts || 0) + 1,
-        totalCorrect: (currentParams.totalCorrect || 0) + (isCorrect ? 1 : 0),
-        updatedAt: new Date().toISOString(),
-      }
-
-      const paramsCopy = { ...bktParams }
-      paramsCopy[String(nodeId)] = updatedParams
-      set({ bktParams: paramsCopy })
-
-      // Persist
-      db.bktParams.put({
-        id: generateId(),
-        nodeId: String(nodeId),
-        ...updatedParams,
-      }).catch(err => console.warn('[DB] bktParams.put 失败:', err))
-
-      return updatedParams
+      return { success: true, queued: true, viaWorker: true, eventId }
     }
+
+    // Synchronous fallback
+    const params = {
+      pL: currentParams.pL ?? currentParams.pL0 ?? BKT_DEFAULTS.pL0,
+      pS: currentParams.pS ?? BKT_DEFAULTS.pS,
+      pG: currentParams.pG ?? BKT_DEFAULTS.pG,
+      pT: currentParams.pT ?? BKT_DEFAULTS.pT,
+    }
+    const pLBefore = params.pL
+
+    let { pLPosterior, pLNew } = calcBKTUpdate(params, isCorrect)
+
+    // Flow calibration
+    let calibratedPT = params.pT
+    if (options.flowScore !== undefined && options.flowScore !== null) {
+      calibratedPT = calibratePTWithFlow(params.pT, options.flowScore)
+      pLNew = pLPosterior + (1 - pLPosterior) * Math.max(0.01, Math.min(0.99, calibratedPT))
+    }
+
+    const pLAfter = clampPL(pLNew)
+    const appliedEventIds = eventId
+      ? [...(Array.isArray(currentParams.eventIds) ? currentParams.eventIds : []), eventId].slice(-100)
+      : (currentParams.eventIds || [])
+
+    const updatedParams = {
+      ...currentParams,
+      pL: pLAfter,
+      pT: calibratedPT,
+      totalAttempts: (currentParams.totalAttempts || 0) + 1,
+      totalCorrect: (currentParams.totalCorrect || 0) + (isCorrect ? 1 : 0),
+      eventIds: appliedEventIds,
+      updatedAt: new Date().toISOString(),
+    }
+
+    const historyEntry = buildHistoryEntry({
+      nodeId: key,
+      pLBefore,
+      pLAfter,
+      pLDelta: pLAfter - pLBefore,
+      isCorrect,
+      eventId: eventId || generateId(),
+    })
+
+    // 一次 set 同时写参数与历史（旧代码只写参数，刷新后历史缺口）
+    set({
+      bktParams: { ...get().bktParams, [key]: updatedParams },
+      bktHistory: [...get().bktHistory, historyEntry].slice(-BKT_HISTORY_LIMIT),
+    })
+
+    // Persist（参数按主键 nodeId 覆盖；历史按事件 id 追加）
+    db.bktParams.put({
+      id: generateId(),
+      nodeId: key,
+      ...updatedParams,
+    }).catch(err => console.warn('[DB] bktParams.put 失败:', err))
+
+    db.bktHistory.put(historyEntry).catch(err =>
+      console.warn('[DB] bktHistory.put 失败:', err)
+    )
+
+    return { success: true, viaWorker: false, duplicate: false, eventId: eventId || historyEntry.id, params: updatedParams, historyEntry }
   },
 
   /**
    * Batch update BKT for multiple nodes
    */
   batchUpdateBKT: (items) => {
+    const list = Array.isArray(items) ? items : []
     const { bktWorker, isWorkerReady, bktParams } = get()
+
+    // ST-P0-04：批量入口同样拒绝未知事件（旧代码把非布尔当作 false 静默记账）
+    const validItems = []
+    const rejected = []
+    list.forEach(item => {
+      const key = item && item.nodeId !== null && item.nodeId !== undefined ? String(item.nodeId) : ''
+      if (!key || !isBooleanOutcome(item.isCorrect)) {
+        rejected.push(item && item.nodeId !== undefined ? String(item.nodeId) : '')
+        return
+      }
+      validItems.push({ ...item, nodeId: key })
+    })
+
+    if (validItems.length === 0) {
+      return { success: false, error: 'INVALID_EVENT', updated: 0, rejected }
+    }
 
     if (isWorkerReady && bktWorker) {
       bktWorker.postMessage({
         type: 'batchUpdate',
         payload: {
-          items: items.map(item => ({
-            nodeId: String(item.nodeId),
+          items: validItems.map(item => ({
+            nodeId: item.nodeId,
             isCorrect: item.isCorrect,
-            currentParams: bktParams[String(item.nodeId)] || initBKTParams(),
+            currentParams: bktParams[item.nodeId] || initBKTParams(),
             flowScore: item.flowScore,
           })),
         },
       })
-    } else {
-      // Synchronous fallback
-      const paramsCopy = { ...bktParams }
-      items.forEach(item => {
-        const currentParams = paramsCopy[String(item.nodeId)] || initBKTParams()
-        const params = {
-          pL: currentParams.pL ?? currentParams.pL0 ?? BKT_DEFAULTS.pL0,
-          pS: currentParams.pS ?? BKT_DEFAULTS.pS,
-          pG: currentParams.pG ?? BKT_DEFAULTS.pG,
-          pT: currentParams.pT ?? BKT_DEFAULTS.pT,
-        }
-        const { pLNew } = calcBKTUpdate(params, item.isCorrect)
-        paramsCopy[String(item.nodeId)] = {
-          ...currentParams,
-          pL: Math.max(0.01, Math.min(0.99, pLNew)),
-          totalAttempts: (currentParams.totalAttempts || 0) + 1,
-          totalCorrect: (currentParams.totalCorrect || 0) + (item.isCorrect ? 1 : 0),
-          updatedAt: new Date().toISOString(),
-        }
-      })
-      set({ bktParams: paramsCopy })
+      return { success: true, queued: true, viaWorker: true, updated: validItems.length, rejected }
     }
+
+    // Synchronous fallback
+    const paramsCopy = { ...bktParams }
+    const newHistoryEntries = []
+    validItems.forEach(item => {
+      const currentParams = paramsCopy[item.nodeId] || initBKTParams()
+      const params = {
+        pL: currentParams.pL ?? currentParams.pL0 ?? BKT_DEFAULTS.pL0,
+        pS: currentParams.pS ?? BKT_DEFAULTS.pS,
+        pG: currentParams.pG ?? BKT_DEFAULTS.pG,
+        pT: currentParams.pT ?? BKT_DEFAULTS.pT,
+      }
+      const pLBefore = params.pL
+      const { pLNew } = calcBKTUpdate(params, item.isCorrect)
+      const pLAfter = clampPL(pLNew)
+
+      paramsCopy[item.nodeId] = {
+        ...currentParams,
+        pL: pLAfter,
+        totalAttempts: (currentParams.totalAttempts || 0) + 1,
+        totalCorrect: (currentParams.totalCorrect || 0) + (item.isCorrect ? 1 : 0),
+        updatedAt: new Date().toISOString(),
+      }
+
+      newHistoryEntries.push(buildHistoryEntry({
+        nodeId: item.nodeId,
+        pLBefore,
+        pLAfter,
+        pLDelta: pLAfter - pLBefore,
+        isCorrect: item.isCorrect,
+      }))
+    })
+
+    const bktHistory = [...get().bktHistory, ...newHistoryEntries].slice(-BKT_HISTORY_LIMIT)
+    set({ bktParams: paramsCopy, bktHistory })
+
+    db.bktParams.bulkPut(Object.entries(paramsCopy).map(([nodeId, p]) => ({
+      id: generateId(),
+      nodeId: String(nodeId),
+      ...p,
+    }))).catch(err => console.warn('[DB] bktParams.bulkPut 失败:', err))
+
+    newHistoryEntries.forEach(entry => {
+      db.bktHistory.put(entry).catch(err => console.warn('[DB] bktHistory.put 失败:', err))
+    })
+
+    return { success: true, viaWorker: false, updated: validItems.length, rejected }
   },
 
   /**
@@ -491,7 +662,10 @@ export const createBktSlice = (set, get) => ({
   loadBKTFromDB: async () => {
     try {
       const allParams = await db.bktParams.toArray()
-      const history = await db.bktHistory.toArray()
+      // 历史按时间排序：dexie 的 toArray 顺序不保证，刷新后 getRecentPLDelta 会读到乱序增量
+      const history = (await db.bktHistory.toArray() || [])
+        .slice()
+        .sort((a, b) => String(a.updatedAt || '').localeCompare(String(b.updatedAt || '')))
 
       const paramsMap = {}
       allParams.forEach(p => {

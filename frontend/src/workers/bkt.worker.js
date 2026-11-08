@@ -26,7 +26,7 @@ self.onmessage = function (e) {
   try {
     switch (type) {
       case 'updateBKT': {
-        const { nodeId, isCorrect, currentParams, flowScore } = payload
+        const { nodeId, isCorrect, currentParams, flowScore, eventId } = payload
         const params = {
           pL0: currentParams.pL0 ?? BKT_DEFAULTS.pL0,
           pT: currentParams.pT ?? BKT_DEFAULTS.pT,
@@ -64,12 +64,16 @@ self.onmessage = function (e) {
           updatedAt: new Date().toISOString(),
         }
 
+        // ST-P0-04：pLBefore / eventType 显式回传，主线程不必靠「写入后相减」反推方向
         self.postMessage({
           type: 'updateResult',
           payload: {
             nodeId,
             updatedParams,
+            pLBefore,
             pLDelta: updatedParams.pL - pLBefore,
+            eventType: isCorrect ? 'correct' : 'incorrect',
+            eventId: eventId ?? null,
           },
         })
         break
@@ -134,6 +138,7 @@ self.onmessage = function (e) {
 
           return {
             nodeId: item.nodeId,
+            pLBefore,
             updatedParams: {
               pL0: params.pL0,
               pT: pTCalibrated,
