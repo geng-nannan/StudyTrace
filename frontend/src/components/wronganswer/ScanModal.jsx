@@ -7,6 +7,7 @@ import { useToast } from '../ToastProvider.jsx'
 import CuteIcon from '../CuteIcon.jsx'
 import PageCornerEditor from './PageCornerEditor.jsx'
 import { useModalA11y } from '../../hooks/useModalA11y.js'
+import InlineSpinner from '../shared/InlineSpinner.jsx'
 import { rectifyImageFile } from '../../lib/pageRectify.js'
 
 const SUBJECTS = ['语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '道法', '其他']
@@ -876,7 +877,7 @@ export default function ScanModal({ open, onClose, onComplete }) {
           {isScanning && (
             <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
               <div className="flex items-center gap-3">
-                <div className="w-5 h-5 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
+                <InlineSpinner size="md" className="text-blue-400" />
                 <p className="text-sm text-blue-700">
                   {scanningStatus.progress || '正在识别...'}
                 </p>
@@ -935,7 +936,7 @@ export default function ScanModal({ open, onClose, onComplete }) {
           >
             {isScanning ? (
               <span className="flex items-center gap-2">
-                <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <InlineSpinner size="sm" className="text-white" />
                 识别中...
               </span>
             ) : (

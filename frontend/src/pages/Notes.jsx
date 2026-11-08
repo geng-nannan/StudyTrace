@@ -1324,7 +1324,7 @@ export default function Notes() {
                     <button onClick={handleCloseEditor}
                       className="px-4 py-1.5 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">取消</button>
                     <button onClick={handleSave} disabled={!formTitle.trim()}
-                      className="px-4 py-1.5 text-sm bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50">
+                      className="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50">
                       {editingNote ? '保存修改' : '创建笔记'}
                     </button>
                   </div>
