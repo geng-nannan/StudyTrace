@@ -695,6 +695,23 @@ export const createExamPaperSlice = (set, get) => ({
       })
     })
 
+    // ST-P0-04b：把每题已确认的 isCorrect 接进 BKT 主链路。
+    // 只认 isConfirmedGradingResult 的结果；未评分 / 评分失败 / needsReview 一律不写。
+    // 轮次用「试卷 id + 判分指纹」：同一份判分结果重复批改 → eventId 不变 → 不二次推进。
+    if (typeof get().recordConfirmedAnswer === 'function') {
+      const entries = confirmedResults.map(gr => {
+        const question = questions.find(q => q.index === gr.questionIndex)
+        return {
+          source: 'examPaper',
+          itemId: `${paperId}:q${gr.questionIndex}`,
+          round: `${paperId}:${fingerprint}`,
+          isCorrect: gr.isCorrect === true ? true : gr.isCorrect === false ? false : null,
+          knowledgePointIds: question?.knowledgePointIds || [],
+        }
+      })
+      if (entries.length > 0) get().recordConfirmedAnswer(entries)
+    }
+
     // 记录已应用增量，保证同一份判分结果重复批改时不叠加（幂等）
     get().updateExamPaper(paperId, {
       masterySyncKey: fingerprint,
