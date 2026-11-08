@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loopbackEnv } from './run-playwright.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const FRONTEND = path.resolve(HERE, '..', 'frontend')
@@ -38,6 +39,9 @@ async function waitForPortFile(file, timeoutMs = 30_000) {
 
 const portFile = process.env.STUDYTRACE_E2E_VAULT_PORT_FILE
 if (!portFile) throw new Error('缺少 STUDYTRACE_E2E_VAULT_PORT_FILE')
+
+/** 两个子进程都必须带上回环 bypass：验收环境有 HTTP(S)_PROXY，vite/后端探活都会走代理 */
+const baseEnv = loopbackEnv()
 
 const children = []
 function spawnChild(command, args, options) {
@@ -64,7 +68,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => shutdown(0))
 }
 
-const backend = spawnChild(process.execPath, ['vault-test-server.cjs'], { cwd: HERE })
+const backend = spawnChild(process.execPath, ['vault-test-server.cjs'], { cwd: HERE, env: baseEnv })
 backend.once('exit', (code) => {
   if (!shuttingDown) {
     console.error(`vault-test-server 提前退出（code ${code}）`)
@@ -75,11 +79,17 @@ backend.once('exit', (code) => {
 const backendPort = await waitForPortFile(portFile)
 const proxyTarget = `http://127.0.0.1:${backendPort}`
 
-const frontendPort = process.env.STUDYTRACE_E2E_WEB_PORT || '0'
+// 端口一定由配置申请好并通过环境变量传入；缺省就报错，
+// 不能落到 '0'——vite 会把 --port 0 当作「没指定」退回 5173，于是 Playwright
+// 探活的那个端口上根本没服务（实测：页面 net::ERR_CONNECTION_REFUSED）。
+const frontendPort = process.env.STUDYTRACE_E2E_WEB_PORT
+if (!frontendPort || frontendPort === '0') {
+  throw new Error('缺少 STUDYTRACE_E2E_WEB_PORT（前端端口必须由 playwright.config.js 解析后传入）')
+}
 const frontend = spawnChild(
   'npm',
   ['run', 'dev', '--', '--host', '127.0.0.1', '--port', frontendPort, '--strictPort'],
-  { cwd: FRONTEND, env: { ...process.env, VITE_API_PROXY_TARGET: proxyTarget } },
+  { cwd: FRONTEND, env: { ...baseEnv, VITE_API_PROXY_TARGET: proxyTarget } },
 )
 frontend.once('exit', (code) => {
   if (!shuttingDown) shutdown(code || 1)
