@@ -468,3 +468,143 @@ test('task-9 拒绝响应与日志都不得泄露管理员配置值', () => {
   assert.equal(body.includes('user-a'), false, '响应体不得泄露 allowlist 内容')
   assert.equal(logs.join('\n').includes(secretToken), false, '日志不得打印管理员令牌')
 })
+
+// ==================== task-16: 非法 allowlist 的一次性告警（只报数量，不报值） ====================
+
+/** 捕获 console.warn，返回 { messages, restore } */
+function captureWarnings() {
+  const messages = []
+  const original = console.warn
+  console.warn = (...args) => messages.push(args.map(String).join(' '))
+  return { messages, restore: () => { console.warn = original } }
+}
+
+/**
+ * 每个用例一条典型的敏感型非法配置。注意 @ 本身不在可疑字符表里，
+ * 单独一条 'admin@example.test' 是「合法 id + 非法值」——它仍然不能冒充管理员，
+ * 但不会触发「整份作废告警」。要触发告警必须在同一份配置里带空项/保留字/数字等。
+ */
+const LEAKY_INVALID_CONFIGS = [
+  'user@example.test,admin',
+  'user@example.test,uid-a,,uid-b',
+  '123e4567-e89b-12d3-a456-426614174000,local',
+  'ghp_REPLACEMENTTOKENNOTREAL123,root',
+  'sk-not-a-real-key-0000,uid-a,,uid-b',
+  '{"token":"should-not-print"}',
+]
+
+test('task-16 非法 allowlist 会告警一次，消息含「已作废」与数量', () => {
+  const { _internal: authInternal } = require('../src/middleware/auth.js')
+  authInternal.resetAdminConfigWarningForTest()
+  const cap = captureWarnings()
+  try {
+    authInternal.resolveAdminPolicy({ cloudAdminIds: 'uid-a , , uid-b' })
+  } finally {
+    cap.restore()
+  }
+  assert.equal(cap.messages.length, 1, '非法配置必须告警一次，实际 ' + cap.messages.length + ' 条')
+  const [message] = cap.messages
+  assert.ok(message.includes('[Auth]'), '[Auth] 前缀缺失: ' + message)
+  assert.ok(message.includes('allowlist 已作废'), '消息必须含「allowlist 已作废」: ' + message)
+  assert.ok(/\d+ 项被拒/.test(message), '消息必须含「N 项被拒」: ' + message)
+})
+
+test('task-16 告警消息不含原始配置值、邮箱、UUID、token 片段', () => {
+  const { _internal: authInternal } = require('../src/middleware/auth.js')
+  for (const raw of LEAKY_INVALID_CONFIGS) {
+    authInternal.resetAdminConfigWarningForTest()
+    const cap = captureWarnings()
+    let policy
+    try {
+      policy = authInternal.resolveAdminPolicy({ cloudAdminIds: raw })
+    } finally {
+      cap.restore()
+    }
+    assert.equal(policy.cloudAdminIds.size, 0, JSON.stringify(raw) + ' 应被整份作废')
+    assert.equal(cap.messages.length, 1, JSON.stringify(raw) + ' 应告警一次')
+    const message = cap.messages[0]
+    // 原始值逐段都不得出现（原始串本身、逗号切开的各段）
+    assert.equal(message.includes(raw), false, '不得回显整串配置: ' + message)
+    for (const piece of raw.split(',').map(s => s.trim()).filter(Boolean)) {
+      assert.equal(message.includes(piece), false, '不得回显配置片段 ' + JSON.stringify(piece) + ': ' + message)
+    }
+    assert.equal(message.includes('@'), false, '不得含邮箱片段: ' + message)
+    assert.equal(/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(message), false, '不得含 UUID: ' + message)
+    assert.equal(/ghp_|sk-|token/i.test(message), false, '不得含 token 片段: ' + message)
+  }
+})
+
+test('task-16 同进程只告警一次：重复解析/多次创建中间件仍只有一条', () => {
+  const { _internal: authInternal } = require('../src/middleware/auth.js')
+  authInternal.resetAdminConfigWarningForTest()
+  const cap = captureWarnings()
+  try {
+    for (let i = 0; i < 5; i++) {
+      authInternal.resolveAdminPolicy({ cloudAdminIds: 'uid-a,,uid-b' })
+    }
+    requireHostAdmin({ adminToken: '', cloudAdminIds: 'local' })
+    requireHostAdmin({ adminToken: '', cloudAdminIds: '{"x":1}' })
+    createAuthMiddleware({ supabaseUrl: 'https://s.test', supabaseAnonKey: 'k', cloudAdminIds: 'root' })
+  } finally {
+    cap.restore()
+  }
+  assert.equal(cap.messages.length, 1, '同进程只应告警一次，实际 ' + cap.messages.join(' | '))
+})
+
+test('task-16 合法配置与空配置不告警', () => {
+  const { _internal: authInternal } = require('../src/middleware/auth.js')
+  const cap = captureWarnings()
+  try {
+    // 注意：空数组 [] / 空串同样会走 fail closed 分支（见下一条用例），不属于本用例
+    for (const [raw, expected] of [
+      ['uid-a,uid-b', 2],
+      [['uid-a', 'uid-b'], 2],
+      [undefined, 0],
+      [null, 0],
+    ]) {
+      authInternal.resetAdminConfigWarningForTest()
+      const policy = authInternal.resolveAdminPolicy({ cloudAdminIds: raw })
+      assert.equal(policy.cloudAdminIds.size, expected, JSON.stringify(raw) + ' 应被视为合法配置（' + expected + ' 条）')
+    }
+  } finally {
+    cap.restore()
+  }
+  assert.equal(cap.messages.length, 0, '合法/空配置不得告警，实际 ' + cap.messages.join(' | '))
+})
+
+test('task-16 显式给空的配置（空串/空数组）按「无管理员」处理并告警一次', () => {
+  const { _internal: authInternal } = require('../src/middleware/auth.js')
+  for (const raw of ['', '   ', []]) {
+    authInternal.resetAdminConfigWarningForTest()
+    const cap = captureWarnings()
+    let policy
+    try {
+      policy = authInternal.resolveAdminPolicy({ cloudAdminIds: raw })
+    } finally {
+      cap.restore()
+    }
+    assert.equal(policy.cloudAdminIds.size, 0, JSON.stringify(raw) + ' 必须回落到无管理员')
+    assert.equal(cap.messages.length, 1, JSON.stringify(raw) + ' 应告警一次（配置写错了，不要静默）')
+    assert.ok(/\d+ 项被拒/.test(cap.messages[0]), '消息必须含数量: ' + cap.messages[0])
+  }
+})
+
+test('task-16 告警不改变 fail closed 行为：仍 403、不放行、不抛错', () => {
+  const { _internal: authInternal } = require('../src/middleware/auth.js')
+  authInternal.resetAdminConfigWarningForTest()
+  const cap = captureWarnings()
+  let admin
+  try {
+    admin = requireHostAdmin({ adminToken: '', cloudAdminIds: 'user@example.test,admin' })
+  } finally {
+    cap.restore()
+  }
+  assert.equal(cap.messages.length, 1, '构造闸门时应告警一次')
+  for (const userId of ['user@example.test', 'uid-a', 'local', 'admin']) {
+    const ctx = makeCtx('Bearer jwt-x')
+    ctx.req.session = { kind: 'cloud', userId }
+    assert.doesNotThrow(() => admin(ctx.req, ctx.res, ctx.next))
+    assert.equal(ctx.getState().nextCalled, false, '告警不得改变 fail closed: ' + userId)
+    assert.equal(ctx.getState().statusCode, 403)
+  }
+})
