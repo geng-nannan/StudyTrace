@@ -4,7 +4,7 @@
  * 把模型返回的原始评分字段，归一化成可信赖、可核对、不会越界的结果：
  * - 满分缺失时按题型给默认值（解答题 4 分；选择/填空 1 分）
  * - 得分强制夹取到 [0, 满分]（模型偶尔会给出 4.5/4 这类越界值）
- * - 解答题按得分率分档：full ≥0.85、partial ≥0.6、weak <0.6
+ * - 解答题按得分率分档：full ≥0.85、partial 0.80~0.85、weak <0.80
  * - 得分点权重之和归一化到满分（模型给的分值可能不自洽）
  * - 得分点判定只接受 hit / partial / miss 三态，其余按 miss 处理（保守）
  *
@@ -14,8 +14,22 @@
 
 const DEFAULT_ESSAY_MAX = 4
 const DEFAULT_SIMPLE_MAX = 1
+/**
+ * 学习链路的「正确 / 掌握」边界 = 得分率 80%（楠的既定口径，不是考试及格线）。
+ *
+ * - isCorrect 与 partial 档都用它作唯一分界：得分率 ≥ 0.80 视为「学会」，
+ *   会进入 BKT 掌握度更新与错题本判定。
+ * - 考试及格线（如 60%）**不是**这个阈值的语义，绝不复用 isCorrect 表达；
+ *   将来若需要「及格」判定，另设 isPassing（例如 scoreRate ≥ 0.6），两者互不影响。
+ */
+const PARTIAL_THRESHOLD = 0.8
+/**
+ * 「要点齐全」的上界。PARTIAL_THRESHOLD(0.80) ~ FULL_THRESHOLD(0.85) 是
+ * 部分掌握窄带：此时 isCorrect 已为 true（学生已掌握该题），但 verdict 仍是
+ * partial，用来提示「还有细节缺漏」。上界刻意保留 0.85，不随下界一起下降——
+ * 它只影响展示用的分档颗粒度，不影响正确性判定。
+ */
 const FULL_THRESHOLD = 0.85
-const PARTIAL_THRESHOLD = 0.6
 const MAX_POINTS = 6
 
 const VALID_HITS = ['hit', 'partial', 'miss']
@@ -163,7 +177,8 @@ function normalizeGrading(q = {}) {
 
   const scoreRate = maxScore > 0 ? score / maxScore : 0
 
-  // 解答题按得分率判定；选择/填空以字符匹配结果为准
+  // 解答题按得分率判定（≥80% 即正确）；选择/填空以字符匹配结果为准。
+  // 注意：这是「学习掌握」语义，不是「考试及格」语义，不要拿 60% 来替代。
   const isCorrect = gradingFailed ? false : (isEssay ? scoreRate >= PARTIAL_THRESHOLD : q.isCorrect === true)
 
   const verdict = gradingFailed

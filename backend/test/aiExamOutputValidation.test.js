@@ -68,8 +68,9 @@ test('ST-P0-03 grade-exam: 模型自报 isCorrect 与得分离散时按项目规
   const cases = [
     [4, true, false],    // 20% 得分却报正确
     [5, true, false],    // 25%
-    [11.9, true, false], // 59.5% 仍不足 60%
-    [12, false, true],   // 60% 达标却报错误
+    [12, true, false],   // 60% 是旧及格线口径，不得再判正确
+    [15.9, true, false], // 79.5% 仍不足 80%
+    [16, false, true],   // 80% 恰好达标却报错误
     [20, false, true],   // 满分却报错误
     [0, true, false],    // 0 分却报正确
   ]
@@ -95,7 +96,7 @@ test('ST-P0-03 grade-exam: 模型自报与规则一致时不改变结果', () =>
 test('ST-P0-03 grade-exam: 重算规则与 grading.js 的解答题阈值一致', () => {
   const { normalizeGrading } = require('../src/utils/grading.js')
   const questions = [{ index: 1, points: 20 }]
-  for (const score of [0, 1, 5, 11.9, 12, 13, 17, 20]) {
+  for (const score of [0, 1, 5, 11.9, 12, 15.9, 16, 17, 20]) {
     const r = validateGradedExamResults([{ questionIndex: 1, score, isCorrect: true }], questions)
     const expected = normalizeGrading({ questionType: 'essay', score, maxScore: 20 }).isCorrect
     assert.equal(r.gradedResults[0].isCorrect, expected, '得分 ' + score + '/20 的 isCorrect 应与 grading.js 一致')
@@ -115,3 +116,32 @@ test('ST-P0-03 grade-exam: 分数上限/非法数值/缺题等既有边界仍被
 })
 
 
+
+// ==================== task-8: grade-exam 与 grading.js 同用 80% 边界 ====================
+
+test('task-8 grade-exam: 0.79 / 0.80 / 0.85 边界与 grading.js 完全一致', () => {
+  const { normalizeGrading } = require('../src/utils/grading.js')
+  const questions = [{ index: 1, questionType: 'essay', points: 100 }]
+  const cases = [[79, false], [80, true], [85, true], [84.9, true], [59, false], [60, false]]
+  for (const [score, expected] of cases) {
+    const r = validateGradedExamResults([{ questionIndex: 1, score, isCorrect: !expected }], questions)
+    assert.equal(r.ok, true)
+    assert.equal(r.gradedResults[0].isCorrect, expected, '得分 ' + score + '/100 应判 ' + expected)
+    const g = normalizeGrading({ questionType: 'essay', score, maxScore: 100 }).isCorrect
+    assert.equal(g, expected, 'grading.js 同分应给同一结论')
+  }
+})
+
+test('task-8 grade-exam: 客观题不受 80% 阈值影响（采信得分是否为正）', () => {
+  const questions = [
+    { index: 1, questionType: 'choice', points: 5 },
+    { index: 2, questionType: 'fill', points: 5 },
+  ]
+  const r = validateGradedExamResults([
+    { questionIndex: 1, score: 1, isCorrect: false },
+    { questionIndex: 2, score: 0, isCorrect: true },
+  ], questions)
+  assert.equal(r.ok, true)
+  assert.equal(r.gradedResults[0].isCorrect, true, '客观题有分即对，不套 80% 阈值')
+  assert.equal(r.gradedResults[1].isCorrect, false)
+})

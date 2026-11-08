@@ -25,9 +25,11 @@ function reviewType(question) {
 }
 
 /**
- * 单题正确性的既定规则（ST-P0-03）：
- * - 解答题：得分率 ≥ PARTIAL_THRESHOLD(0.6) 视为正确——与 utils/grading.js 的
+ * 单题正确性的既定规则（ST-P0-03 / task-8）：
+ * - 解答题：得分率 ≥ PARTIAL_THRESHOLD(0.8) 视为正确——与 utils/grading.js 的
  *   normalizeGrading 完全一致，避免两条链路给出不同结论。
+ *   这是「学习掌握」口径（80%），不是考试及格线（60%）；及格线若要做，
+ *   另设 isPassing，不复用这里的 isCorrect，也不把 60% 混进 BKT。
  * - 客观题：由客观判分决定，但在本路由里没有字符匹配依据，只能采信模型给的分数；
  *   有分数时按得分率三档（全对 / 一半 / 全错）还原，无分数时才退回模型自报。
  * 模型自报的 isCorrect 与重算结果不一致时，一律以重算结果为准。

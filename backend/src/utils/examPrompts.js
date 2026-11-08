@@ -143,7 +143,7 @@ function getGradeExamPrompt(questions, answers) {
 }
 
 ## 注意事项
-1. isCorrect: 得分率 ≥ 80% 为 true，否则为 false
+1. isCorrect: 得分率 ≥ 80% 为 true，否则为 false（这是「学会 / 没学会」的掌握线，不是 60% 的考试及格线；不要按及格线判断）
 2. score: 实际得分（0 到 points 之间）
 3. aiFeedback: 简要说明扣分原因和改进建议`
 
