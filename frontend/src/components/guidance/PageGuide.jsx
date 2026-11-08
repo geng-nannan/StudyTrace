@@ -6,7 +6,8 @@
  * 可在 HelpMenu 中重新打开。
  */
 import { useState } from 'react'
-import { Lightbulb, X } from '@phosphor-icons/react'
+import { Lightbulb } from '@phosphor-icons/react/dist/icons/Lightbulb'
+import { X } from '@phosphor-icons/react/dist/icons/X'
 
 export default function PageGuide({ title, description, steps, onDismiss }) {
   const [dismissed, setDismissed] = useState(false)

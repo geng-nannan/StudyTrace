@@ -16,7 +16,17 @@ import NoteMindmapTool from '../components/notes/NoteMindmapTool.jsx'
 import { useToast } from '../components/ToastProvider.jsx'
 import aiClient from '../services/aiClient.js'
 import CuteIcon from '../components/CuteIcon.jsx'
-import { NotePencil, MagnifyingGlass, Cards, BookOpenText, Graph, Link as LinkIcon, Notebook } from '@phosphor-icons/react'
+// 按图标的子路径导入：首屏冷启动成本与图标总数无关。
+// 直接从 '@phosphor-icons/react' 桶导入会把 7000+ 图标一次性编译并求值
+// （本机实测 ≈744ms，慢机器上线性放大，Notes 首屏因此撞超时）。
+// 新图标从这里继续按需加，不要退回桶导入（有守卫测试盯着）。
+import { NotePencil } from '@phosphor-icons/react/dist/icons/NotePencil'
+import { MagnifyingGlass } from '@phosphor-icons/react/dist/icons/MagnifyingGlass'
+import { Cards } from '@phosphor-icons/react/dist/icons/Cards'
+import { BookOpenText } from '@phosphor-icons/react/dist/icons/BookOpenText'
+import { Graph } from '@phosphor-icons/react/dist/icons/Graph'
+import { Link as LinkIcon } from '@phosphor-icons/react/dist/icons/Link'
+import { Notebook } from '@phosphor-icons/react/dist/icons/Notebook'
 const ICON = { size: 18, weight: 'bold' }
 
 const NOTE_TEMPLATES = [

@@ -8,7 +8,21 @@
  * - 标签必须与 PRODUCT_TERMS 一致，移动端不得为了塞下而截断命名（费曼 ≠ 费曼学习）。
  * - 只放路由入口；备份/帮助这类「动作」由 Layout 作为 button 渲染，不进 path 表。
  */
-import { ChartBar, Notebook, Target, Lightbulb, ChatCircleText, Gear, ChartLineUp, Cards, ArrowsClockwise, Exam, CalendarDots, Graph, DotsThree as DotsThreeIcon } from '@phosphor-icons/react'
+// 按图标子路径导入：这里是全站导航的共享模块，从桶导入会把 7000+ 图标的编译与
+// 求值成本摊到每一个引用到导航的页面（本机实测桶冷加载 ≈744ms）。
+import { ChartBar } from '@phosphor-icons/react/dist/icons/ChartBar'
+import { Notebook } from '@phosphor-icons/react/dist/icons/Notebook'
+import { Target } from '@phosphor-icons/react/dist/icons/Target'
+import { Lightbulb } from '@phosphor-icons/react/dist/icons/Lightbulb'
+import { ChatCircleText } from '@phosphor-icons/react/dist/icons/ChatCircleText'
+import { Gear } from '@phosphor-icons/react/dist/icons/Gear'
+import { ChartLineUp } from '@phosphor-icons/react/dist/icons/ChartLineUp'
+import { Cards } from '@phosphor-icons/react/dist/icons/Cards'
+import { ArrowsClockwise } from '@phosphor-icons/react/dist/icons/ArrowsClockwise'
+import { Exam } from '@phosphor-icons/react/dist/icons/Exam'
+import { CalendarDots } from '@phosphor-icons/react/dist/icons/CalendarDots'
+import { Graph } from '@phosphor-icons/react/dist/icons/Graph'
+import { DotsThree as DotsThreeIcon } from '@phosphor-icons/react/dist/icons/DotsThree'
 import { PRODUCT_TERMS } from '../config/product.js'
 
 /**
