@@ -96,12 +96,13 @@ describe('技术债守卫', () => {
     expect(jsxWithImportant).toEqual([])
 
     const css = await read('index.css')
-    const count = (css.match(/!important/g) || []).length
-    // 2026-11-08 盘点值 46。
-    // ST-REL-07 真实浏览器对比度验收修了 3 组深色模式文字/底色覆盖（+6 条），
-    // 全部是 .dark 作用域下与既有 46 条同形态的规则，不是新机制。
-    // 阈值上调到 52，仍保持「只许持平、不许再涨」。
-    expect(count).toBeLessThanOrEqual(52)
+    // 只统计真实的 CSS 声明行（`属性: 值 !important;`），
+    // 不把注释里提到 !important 的文字算进去——否则写文档说明会推高计数。
+    const declarations = css
+      .split('\n')
+      .filter(line => /^\s*[a-z-]+\s*:.*!important\s*;?\s*$/i.test(line))
+    // 2026-11-08 盘点值 46；阈值不上调，只许持平或下降。
+    expect(declarations.length).toBeLessThanOrEqual(46)
   })
 
   it('z-index 层级不出现新的散落魔数（只允许 token 与已登记的几档）', async () => {
