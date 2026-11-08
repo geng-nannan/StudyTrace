@@ -7,6 +7,7 @@ import { isSupabaseReady } from '../lib/supabase.js'
 import { migrateV7KnowledgeModel } from '../db/migration.js'
 import CuteIcon from '../components/CuteIcon.jsx'
 import { getPairingToken, setPairingToken, buildAuthHeaders } from '../services/apiClient.js'
+import { APP_VERSION } from '../config/version.js'
 
 const TABS = [
   { id: 'appearance', label: '外观', icon: 'settings' },
@@ -795,7 +796,7 @@ function AdvancedSettings() {
               <p className="text-sm font-medium text-gray-700 mb-1">关于</p>
               <p className="text-xs text-gray-400 mb-2">StudyTrace 学习管理工具</p>
               <div className="space-y-1 text-sm text-gray-600">
-                <div className="flex justify-between"><span>版本</span><span className="font-medium">1.1.0</span></div>
+                <div className="flex justify-between"><span>版本</span><span className="font-medium">{APP_VERSION}</span></div>
                 <div className="flex justify-between"><span>技术栈</span><span>React + Tailwind + D3</span></div>
                 <div className="flex justify-between"><span>数据存储</span><span>本地浏览器</span></div>
               </div>
@@ -807,7 +808,7 @@ function AdvancedSettings() {
               <p className="text-xs text-gray-400 mb-2">用于排查问题的技术信息</p>
               <button onClick={() => {
                 console.log('[Diagnostic]', {
-                  version: '2.0.0',
+                  version: APP_VERSION,
                   algorithm: reviewAlgorithm,
                   interleaved,
                   notesCount,

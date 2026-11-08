@@ -24,6 +24,8 @@ export default [
       globals: {
         ...globals.browser,
         ...globals.es2021,
+        // ST-P1-02：构建期由 vite define 注入的版本号（见 src/config/version.js）
+        __APP_VERSION__: 'readonly',
       },
       parserOptions: {
         ecmaFeatures: { jsx: true },

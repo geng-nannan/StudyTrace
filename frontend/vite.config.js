@@ -1,9 +1,20 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+// ST-P1-02：版本号单一真值 = frontend/package.json 的 version。
+// 构建期注入 __APP_VERSION__，源码只允许通过 src/config/version.js 读取，
+// 这样界面、诊断、备份导出三处显示的一定是发布时那个版本号。
+const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf8'))
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   return {
+    // 版本单一真值注入（见 src/config/version.js）
+    define: {
+      __APP_VERSION__: JSON.stringify(pkg.version),
+    },
     plugins: [react()],
     server: {
       port: 3000,

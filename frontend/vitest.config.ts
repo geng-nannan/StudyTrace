@@ -1,11 +1,19 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import { readFileSync } from 'node:fs'
+
+// ST-P1-02：与 vite.config.js 保持一致——测试环境也注入同一份 package.json 版本号，
+// 否则 src/config/version.js 在测试里读到的是另一个值，守卫就失效了。
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 
 // 注意：本地跑覆盖率偶发 `ENOENT ... coverage/.tmp/coverage-N.json`（不是测试失败，是 v8
 // 覆盖率临时文件的竞态）。CI 用裸 `npx vitest run --coverage` 正常，撞到就 `rm -rf coverage`
 // 重跑，别去改阈值或删 reporter。成因尚未稳定复现，故不在此断言具体机制。
 
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+  },
   plugins: [react()],
   test: {
     globals: true,
