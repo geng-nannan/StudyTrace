@@ -96,9 +96,13 @@ describe('技术债守卫', () => {
     expect(jsxWithImportant).toEqual([])
 
     const css = await read('index.css')
-    const count = (css.match(/!important/g) || []).length
-    // 2026-11-08 盘点值 46；允许持平，禁止新增
-    expect(count).toBeLessThanOrEqual(46)
+    // 只统计真实的 CSS 声明行（`属性: 值 !important;`），
+    // 不把注释里提到 !important 的文字算进去——否则写文档说明会推高计数。
+    const declarations = css
+      .split('\n')
+      .filter(line => /^\s*[a-z-]+\s*:.*!important\s*;?\s*$/i.test(line))
+    // 2026-11-08 盘点值 46；阈值不上调，只许持平或下降。
+    expect(declarations.length).toBeLessThanOrEqual(46)
   })
 
   it('z-index 层级不出现新的散落魔数（只允许 token 与已登记的几档）', async () => {

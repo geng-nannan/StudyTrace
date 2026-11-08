@@ -21,13 +21,38 @@ const FOCUSABLE = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',')
 
+/**
+ * 元素是否真的参与 Tab 序列。
+ *
+ * ST-REL-07 真实浏览器验收抓到的缺陷：面板里有一个 `<input type="file">`
+ * 用 display:none 隐藏（只靠按钮.click() 触发选文件）。它被算成了「最后一个
+ * 可聚焦元素」，于是 Tab 从「搜索全部内容」跳到它之后，焦点圈定的边界判定失效，
+ * 再按一次 Tab 就跑到面板背后的底部导航上——焦点逃逸。
+ *
+ * 不能用 offsetParent 判断：jsdom 里恒为 null，且 fixed 定位元素的 offsetParent
+ * 也可能是 null。这里直接用 computedStyle 的 display/visibility 判定，
+ * 两条环境都成立。
+ */
+function isTabReachable(el) {
+  if (!el || !el.isConnected) return false
+  if (el.getAttribute('aria-hidden') === 'true') return false
+  if (el.hasAttribute('disabled')) return false
+  if (el.closest('[inert]')) return false
+  // type=hidden 与本就不参与 Tab 的 file 控件：file 只有在 visible 时才算
+  const style = typeof window !== 'undefined' && window.getComputedStyle
+    ? window.getComputedStyle(el)
+    : null
+  if (style) {
+    if (style.display === 'none') return false
+    if (style.visibility === 'hidden' || style.visibility === 'collapse') return false
+    if (style.opacity === '0') return false
+  }
+  return true
+}
+
 function getFocusable(container) {
   if (!container) return []
-  // 注意：不能用 offsetParent 判断可见性——jsdom 里恒为 null，真实环境里
-  // fixed/absolute 定位的元素 offsetParent 也可能是 null。
-  return Array.from(container.querySelectorAll(FOCUSABLE))
-    .filter(el => el.getAttribute('aria-hidden') !== 'true')
-    .filter(el => !el.hasAttribute('disabled'))
+  return Array.from(container.querySelectorAll(FOCUSABLE)).filter(isTabReachable)
 }
 
 /** 原生可聚焦元素（不含 tabindex=-1，也不含带 disabled 的表单控件） */

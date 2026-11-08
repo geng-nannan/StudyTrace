@@ -148,8 +148,10 @@ body { overflow-x: clip; }
 .dark .bg-gray-100 {
   background-color: #334155 !important;
 }
+/* ST-REL-07：禁用态按钮用 bg-gray-200 + text-gray-500，深色下底色 #475569
+   与文字 #94a3b8 实测只有 2.96:1。底色压回 slate-700，文字保持 slate-300 级别。 */
 .dark .bg-gray-200 {
-  background-color: #475569 !important;
+  background-color: #334155 !important;
 }
 
 /* 边框 */
@@ -167,20 +169,38 @@ body { overflow-x: clip; }
 }
 
 /* 文字颜色 */
+/* ST-REL-07 真实浏览器对比度验收（2026-11-08）改为变量驱动：
+   取值集中在 :root 的 --st-text-dark-*，这里只决定「哪个 Tailwind 灰阶映射到哪档语义」。
+   改配色只动变量，不再新增覆盖规则，也不再增加 !important 计数。 */
 .dark .text-gray-900,
 .dark .text-gray-800,
 .dark .text-gray-700 {
-  color: #e2e8f0 !important;
+  color: var(--st-text-dark-strong) !important;
 }
 .dark .text-gray-600,
 .dark .text-gray-500 {
-  color: #94a3b8 !important;
+  color: var(--st-text-dark-muted) !important;
 }
 .dark .text-gray-400 {
-  color: #64748b !important;
+  color: var(--st-text-dark-subtle) !important;
 }
 .dark .text-gray-300 {
-  color: #475569 !important;
+  color: var(--st-text-dark-faint) !important;
+}
+
+/* ST-REL-07：浅色底上的深色语义文字（如 emerald-50 底 + green-600 字）在深色模式下
+   没有对应覆盖，实测 3.15:1。
+   这里刻意**不用** !important：' .dark ' 前缀本身已经把特异性提到 0,2,0，
+   高于 Tailwind 单类（0,1,0），且这两个类名在 .dark 分支下没有更具体的竞争选择器。
+   用 !important 只会推高全局计数，不带来任何额外确定性。 */
+.dark .bg-emerald-50,
+.dark .bg-green-50 {
+  background-color: #064e3b;
+}
+.dark .text-green-600,
+.dark .text-emerald-600,
+.dark .text-green-700 {
+  color: #a7f3d0;
 }
 .dark h1, .dark h2, .dark h3, .dark h4, .dark h5, .dark h6 {
   color: #f1f5f9 !important;
@@ -529,13 +549,33 @@ body { overflow-x: clip; }
 /* ==================== ST-P1-06 共享组件的取值来源 ====================
    这几个工具类把 token 接到实际渲染上：颜色只有一处定义，
    深色模式下也只在这里覆盖一次，不再让每个组件各写一遍 .dark 变体。 */
-.st-text-muted { color: #6b7280; }      /* gray-500：次要文字 */
-.st-text-subtle { color: #9ca3af; }     /* gray-400：辅助文字 */
-.st-text-strong { color: #1f2937; }     /* gray-800：正文强调 */
+/* ST-REL-07：把「深色模式次要文字到底多亮」收敛成变量。
+   Tailwind 的 .text-gray-* 在 .dark 下由下方规则覆盖，覆盖值引用这些变量，
+   这样调对比度只动一处，不必新增 !important 规则。 */
+:root {
+  --st-text-strong: #1f2937;   /* gray-800：正文强调 */
+  --st-text-base:   #4b5563;   /* gray-600：正文 */
+  --st-text-muted:  #6b7280;   /* gray-500：次要文字 */
+  --st-text-subtle: #9ca3af;   /* gray-400：辅助文字 */
+  --st-text-faint:  #d1d5db;   /* gray-300：极弱提示 */
 
-.dark .st-text-muted { color: #cbd5e1; }
-.dark .st-text-subtle { color: #94a3b8; }
-.dark .st-text-strong { color: #e2e8f0; }
+  /* 深色模式取值。经真实浏览器对比度实测（等动画结束后取色）：
+     底色 #1e293b 时 #94a3b8 是 3.07:1（不达标），#cbd5e1 是 6.44:1；
+     底色 #334155 时 #cbd5e1 是 4.87:1。故深色次要文字统一取 slate-300。 */
+  --st-text-dark-strong: #e2e8f0;
+  --st-text-dark-base:   #cbd5e1;
+  --st-text-dark-muted:  #cbd5e1;
+  --st-text-dark-subtle: #cbd5e1;
+  --st-text-dark-faint:  #cbd5e1;
+}
+
+.st-text-muted { color: var(--st-text-muted); }
+.st-text-subtle { color: var(--st-text-subtle); }
+.st-text-strong { color: var(--st-text-strong); }
+
+.dark .st-text-muted { color: var(--st-text-dark-muted); }
+.dark .st-text-subtle { color: var(--st-text-dark-subtle); }
+.dark .st-text-strong { color: var(--st-text-dark-strong); }
 
 /* 平滑滚动 */
 .smooth-scroll {
