@@ -10,6 +10,16 @@
  *
  * 令牌传递方式：Authorization: Bearer <token>
  * 未认证统一返回 401 + code=AUTH_REQUIRED，不泄露任何内部信息。
+ *
+ * ST-P0-06 授权边界：
+ *   requireAuth 只回答「你是谁」，不再等价于「你能碰 host 资源」。
+ *   通过认证后把身份写进 req.session：
+ *     { kind: 'local' }            本机配对令牌持有者 = host 持有者
+ *     { kind: 'cloud', userId }    经 Supabase 校验的云端登录用户
+ *   host 私域资源（全局 vault 配置 / 本地笔记 / diagnostics）另由
+ *   requireHostAdmin 把关：本地配对恒通过；云端只有显式 allowlist
+ *   (STUDYTRACE_CLOUD_ADMIN_IDS) 或持有独立管理员令牌才通过。
+ *   绝不把「已登录」当「管理员」。
  */
 const crypto = require('crypto')
 const fs = require('fs')
@@ -21,6 +31,11 @@ const TOKEN_CACHE_TTL_MS = 5 * 60 * 1000
 // token 放大成上游 DoS。失败只缓存短 TTL，真实用户重新登录不受影响。
 const FAILURE_CACHE_TTL_MS = 30 * 1000
 const TOKEN_CACHE_MAX = 500
+
+// ST-P0-06：Supabase 校验必须是有界的。此前 fetch 不带 AbortSignal，
+// 上游半死（TCP 已连、永不返回）时每个请求都会挂到 Node 默认超时，
+// 而鉴权排在限流之前，等于把上游故障放大成本服务的连接耗尽。
+const DEFAULT_VERIFY_TIMEOUT_MS = 5 * 1000
 
 function defaultTokenFile() {
   // 允许把令牌文件移出仓库目录：测试用临时文件，避免读到真实配对令牌（C-02）
@@ -68,6 +83,8 @@ function safeEqual(a, b) {
 /**
  * 云模式：调用 Supabase 校验 JWT（带 TTL 缓存，避免每请求一次网络往返；
  * 成功缓存 5 分钟，失败缓存 30 秒）
+ *
+ * 返回身份或 null：null 表示「未通过校验」，调用方不得据此推断任何用户身份。
  */
 function rememberVerifyResult(cache, jwt, entry) {
   cache.set(jwt, entry)
@@ -76,28 +93,61 @@ function rememberVerifyResult(cache, jwt, entry) {
   }
 }
 
-async function verifySupabaseToken(jwt, { supabaseUrl, supabaseAnonKey, cache, fetchImpl }) {
-  const now = Date.now()
+async function verifySupabaseToken(jwt, {
+  supabaseUrl,
+  supabaseAnonKey,
+  cache,
+  fetchImpl,
+  timeoutMs = DEFAULT_VERIFY_TIMEOUT_MS,
+  now = Date.now,
+}) {
+  const timestamp = now()
   const hit = cache.get(jwt)
-  if (hit && hit.expiresAt > now) return hit.ok
+  if (hit && hit.expiresAt > timestamp) return hit.identity
   if (hit) cache.delete(jwt)
 
   const impl = fetchImpl || global.fetch
-  if (!impl) return false
+  if (!impl) return null
+  // identity: null = 未通过；{ userId } = 通过（userId 可能为 null，未知上游格式）
+  const remember = (identity) => rememberVerifyResult(cache, jwt, {
+    identity,
+    expiresAt: now() + (identity ? TOKEN_CACHE_TTL_MS : FAILURE_CACHE_TTL_MS),
+  })
+
+  // 显式超时：上游无应答时在预算内 abort，避免无限挂起（ST-P0-06）
+  const controller = typeof AbortController === 'function' ? new AbortController() : null
+  const timer = controller
+    ? setTimeout(() => controller.abort(), Math.max(1, timeoutMs))
+    : null
+  if (timer && typeof timer.unref === 'function') timer.unref()
   try {
     const res = await impl(`${supabaseUrl.replace(/\/$/, '')}/auth/v1/user`, {
       headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${jwt}` },
+      ...(controller ? { signal: controller.signal } : {}),
     })
-    if (!res.ok) {
-      rememberVerifyResult(cache, jwt, { ok: false, expiresAt: now + FAILURE_CACHE_TTL_MS })
-      return false
+    if (!res || !res.ok) {
+      remember(null)
+      return null
     }
-    rememberVerifyResult(cache, jwt, { ok: true, expiresAt: now + TOKEN_CACHE_TTL_MS })
-    return true
+    let userId = null
+    try {
+      const body = typeof res.json === 'function' ? await res.json() : res.body
+      if (body && typeof body.id === 'string' && body.id) userId = body.id
+    } catch (_err) {
+      // 上游响应不是 JSON 时仍然算通过（Supabase 已认可该 JWT），只是没有 userId
+      userId = null
+    }
+    const identity = { userId }
+    remember(identity)
+    return identity
   } catch (_err) {
     // 上游不可达/超时同样按失败短缓存，避免无效 token 把超时请求打成雪崩
-    rememberVerifyResult(cache, jwt, { ok: false, expiresAt: now + FAILURE_CACHE_TTL_MS })
-    return false
+    remember(null)
+    return null
+  } finally {
+    if (timer) clearTimeout(timer)
+    // 明确释放 abort 定时器引用，防止长生命周期测试进程被拖住
+    if (controller) controller.signal.onabort = null
   }
 }
 
@@ -109,12 +159,99 @@ function unauthorized(res, req) {
   })
 }
 
+function forbiddenHostResource(res, req) {
+  res.status(403).json({
+    error: '该操作仅限本机持有者：云端账号不能访问本机 vault 配置、本地笔记与诊断信息',
+    code: 'HOST_ADMIN_REQUIRED',
+    ...(req && req.id ? { requestId: req.id } : {}),
+  })
+}
+
+/** 读取云端管理员 allowlist（测试与部署可显式覆盖） */
+function parseAdminIds(raw) {
+  return new Set(
+    String(raw || '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+  )
+}
+
+/**
+ * 解析主机管理员判定所需配置。只在创建时读一次环境变量。
+ * @param {object} options
+ * @param {string} [options.adminToken] 独立 host 管理员令牌（默认 STUDYTRACE_HOST_ADMIN_TOKEN）
+ * @param {string|Iterable} [options.cloudAdminIds] 云端管理员 allowlist（默认 STUDYTRACE_CLOUD_ADMIN_IDS）
+ */
+function resolveAdminPolicy(options = {}) {
+  const adminToken = options.adminToken || process.env.STUDYTRACE_HOST_ADMIN_TOKEN || ''
+  const rawIds = options.cloudAdminIds !== undefined
+    ? options.cloudAdminIds
+    : process.env.STUDYTRACE_CLOUD_ADMIN_IDS
+  const cloudAdminIds = rawIds instanceof Set
+    ? rawIds
+    : parseAdminIds(Array.isArray(rawIds) ? rawIds.join(',') : rawIds)
+  return { adminToken, cloudAdminIds }
+}
+
+/**
+ * host 私域资源闸门（ST-P0-06）。必须在 requireAuth 之后挂载。
+ *
+ * 放行条件（任一）：
+ *   1. req.session.kind === 'local' —— 本机配对令牌 = 单机语义保持原样；
+ *   2. 独立 host 管理员令牌匹配（与用户登录凭证无关的第二种凭证）；
+ *   3. 云端身份的 userId 在显式 allowlist 中（默认空 = 全部云用户被拒）。
+ * 其余一律 403 HOST_ADMIN_REQUIRED，且不透露 host 侧任何细节。
+ */
+function requireHostAdmin(options = {}) {
+  const { adminToken, cloudAdminIds } = resolveAdminPolicy(options)
+
+  return function hostAdminGate(req, res, next) {
+    const session = req && req.session
+    if (session && session.kind === 'local') {
+      next()
+      return
+    }
+
+    const header = req.get ? req.get('Authorization') || '' : ''
+    const match = /^Bearer\s+(.+)$/i.exec(header)
+    const presented = match ? match[1].trim() : ''
+
+    // requireAuth 已把独立管理员令牌识别成 session.kind === 'admin'：
+    // 这是与用户登录凭证分离的第二种凭证，直接放行。
+    if (session && session.kind === 'admin') {
+      next()
+      return
+    }
+
+    // 同理，闸门自身也认令牌——但只在请求未绑定云端身份时生效。
+    // 已绑定云端身份的请求即便携带管理员令牌也拒绝：否则拿到令牌的
+    // 云用户等于越界成 host 管理员。
+    if (adminToken && presented && safeEqual(presented, adminToken) && !session) {
+      req.session = { kind: 'admin', admin: true }
+      next()
+      return
+    }
+
+    if (session && session.kind === 'cloud' && session.userId && cloudAdminIds.has(session.userId)) {
+      req.session = { ...session, admin: true }
+      next()
+      return
+    }
+
+    forbiddenHostResource(res, req)
+  }
+}
+
 /**
  * 创建认证中间件
  * @param {object} options
  * @param {string} [options.tokenFile] 本地令牌文件路径（默认 backend/.auth-token）
  * @param {string} [options.supabaseUrl] 覆盖 process.env.SUPABASE_URL
  * @param {string} [options.supabaseAnonKey] 覆盖 process.env.SUPABASE_ANON_KEY
+ * @param {string} [options.adminToken] 独立 host 管理员令牌
+ * @param {string} [options.cloudAdminIds] 云端管理员 allowlist
+ * @param {number} [options.verifyTimeoutMs] Supabase 校验超时
  * @param {Function} [options.fetchImpl] 测试注入用
  */
 function createAuthMiddleware(options = {}) {
@@ -124,6 +261,7 @@ function createAuthMiddleware(options = {}) {
   const localToken = cloudMode
     ? null
     : loadOrCreateLocalToken(options.tokenFile)
+  const { adminToken, cloudAdminIds } = resolveAdminPolicy(options)
   const cache = new Map()
 
   return async function requireAuth(req, res, next) {
@@ -135,9 +273,24 @@ function createAuthMiddleware(options = {}) {
       return
     }
 
+    // 独立管理员令牌：只证明「你是本机管理员」，不是普通用户登录态
+    if (adminToken && safeEqual(token, adminToken)) {
+      req.session = { kind: 'admin', admin: true }
+      next()
+      return
+    }
+
+    let identity = { userId: null }
     let ok = false
     if (cloudMode) {
-      ok = await verifySupabaseToken(token, { supabaseUrl, supabaseAnonKey, cache, fetchImpl: options.fetchImpl })
+      identity = await verifySupabaseToken(token, {
+        supabaseUrl,
+        supabaseAnonKey,
+        cache,
+        fetchImpl: options.fetchImpl,
+        ...(options.verifyTimeoutMs ? { timeoutMs: options.verifyTimeoutMs } : {}),
+      })
+      ok = Boolean(identity)
     } else {
       ok = safeEqual(token, localToken)
     }
@@ -146,12 +299,24 @@ function createAuthMiddleware(options = {}) {
       unauthorized(res, req)
       return
     }
+    // 云模式：userId 只取自上游 /auth/v1/user 的响应体。
+    // 不从本地解码 JWT 声明取 sub——未经验证的声明可被伪造。
+    req.session = cloudMode
+      ? { kind: 'cloud', userId: identity.userId || null }
+      : { kind: 'local' }
     next()
   }
 }
 
 module.exports = {
   createAuthMiddleware,
+  requireHostAdmin,
   loadOrCreateLocalToken,
-  _internal: { safeEqual, verifySupabaseToken, unauthorized },
+  _internal: {
+    safeEqual,
+    verifySupabaseToken,
+    unauthorized,
+    forbiddenHostResource,
+    resolveAdminPolicy,
+  },
 }

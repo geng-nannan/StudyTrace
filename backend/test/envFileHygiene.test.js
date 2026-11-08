@@ -35,6 +35,14 @@ const MENTION_ALLOWLIST = new Map([
     'backend/test/auth.test.js',
     '安全测试自身：用 mkdtemp 造临时令牌文件，并反断言响应体不含令牌路径',
   ],
+  [
+    'backend/test/cloudAuthzBoundary.test.js',
+    'ST-P0-06 授权边界：mkdtemp 临时目录下的假令牌文件，只用于验证本地配对语义，从不读真实令牌',
+  ],
+  [
+    'backend/test/cloudModeHttpBoundary.test.js',
+    'ST-P0-06 云模式端到端：mkdtemp 临时目录下的假令牌文件，仅设 STUDYTRACE_TOKEN_FILE，从不读真实令牌',
+  ],
 ])
 
 /** 递归收集测试与 CI 文件 */
