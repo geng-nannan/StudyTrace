@@ -2,6 +2,7 @@ import { useState, useCallback, useMemo } from 'react'
 import { useStore } from '../../store/useStore.js'
 import { useToast } from '../ToastProvider.jsx'
 import CuteIcon from '../CuteIcon.jsx'
+import { useModalA11y } from '../../hooks/useModalA11y.js'
 
 const TYPE_LABELS = {
   choice: '📝 选择题',
@@ -75,6 +76,8 @@ function toneOfConfidence(value) {
 export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFields }) {
   const toast = useToast()
   const saveScanBatch = useStore(s => s.saveScanBatch)
+  // ST-P1-05：焦点圈定 / Esc / 关闭后焦点归还
+  const { containerRef, onOverlayKeyDown } = useModalA11y({ open: true, onClose })
 
   const [questions, setQuestions] = useState(() =>
     (scanResult?.questions || []).map(q => ({
@@ -292,15 +295,24 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
   const subjectNeedsPassage = /语文|英语/.test(scanResult.subject || '')
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={onClose}>
+    <div
+      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+      onClick={onClose}
+      onKeyDown={onOverlayKeyDown}
+    >
       <div
+        ref={containerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="result-review-title"
+        tabIndex={-1}
         className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <div>
-            <h2 className="text-lg font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="clipboard" size={19} />识别结果确认</h2>
+            <h2 id="result-review-title" className="text-lg font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="clipboard" size={19} />识别结果确认</h2>
             <p className="text-sm text-gray-500 mt-0.5">
               共 {totalQuestions} 题，
               {isPairedScan ? (
@@ -331,7 +343,8 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
           </div>
           <button
             onClick={onClose}
-            className="text-gray-400 hover:text-gray-600 text-xl leading-none p-1"
+            aria-label="关闭识别结果确认"
+            className="text-gray-400 hover:text-gray-600 text-xl leading-none p-1 tap-target"
           >
             ✕
           </button>

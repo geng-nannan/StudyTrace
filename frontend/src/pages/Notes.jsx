@@ -1140,17 +1140,18 @@ export default function Notes() {
                 {/* 编辑表单（可滚动区） */}
                 <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">标题</label>
-                    <input type="text" value={formTitle} onChange={e => { setOrganizationDraft(null); setFormTitle(e.target.value); markUnsaved() }} placeholder="输入笔记标题..."
+                    <label htmlFor="note-form-title" className="block text-xs font-medium text-gray-600 mb-1">标题</label>
+                    <input id="note-form-title" type="text" value={formTitle} onChange={e => { setOrganizationDraft(null); setFormTitle(e.target.value); markUnsaved() }} placeholder="输入笔记标题..."
                       className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50" />
                   </div>
                   <div className="flex-1 flex flex-col min-h-0">
-                    <label className="block text-xs font-medium text-gray-600 mb-1">{previewMode ? '内容预览' : '内容（支持 Markdown 和 [[双向链接]]）'}</label>
+                    <span id="note-form-content-label" className="block text-xs font-medium text-gray-600 mb-1">{previewMode ? '内容预览' : '内容（支持 Markdown 和 [[双向链接]]）'}</span>
                     {previewMode ? (
-                      <div className="flex-1 px-4 py-3 border border-gray-200 rounded-lg bg-gray-50 overflow-y-auto text-sm prose prose-sm max-w-none"
+                      <div role="region" aria-labelledby="note-form-content-label"
+                        className="flex-1 px-4 py-3 border border-gray-200 rounded-lg bg-gray-50 overflow-y-auto text-sm prose prose-sm max-w-none"
                         dangerouslySetInnerHTML={{ __html: renderMarkdown(formContent) }} />
                     ) : (
-                      <textarea value={formContent} onChange={e => { setOrganizationDraft(null); setFormContent(e.target.value); markUnsaved() }} placeholder="记录你的学习笔记..."
+                      <textarea id="note-form-content" aria-labelledby="note-form-content-label" value={formContent} onChange={e => { setOrganizationDraft(null); setFormContent(e.target.value); markUnsaved() }} placeholder="记录你的学习笔记..."
                         rows={12}
                         className="flex-1 min-h-[300px] px-4 py-3 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 resize-none font-mono" />
                     )}
@@ -1184,8 +1185,8 @@ export default function Notes() {
                       {/* 模板选择器 */}
                       {!editingNote && (
                         <div>
-                          <label className="block text-xs font-medium text-gray-600 mb-2">模板</label>
-                          <div className="flex flex-wrap gap-2">
+                          <span id="note-template-label" className="block text-xs font-medium text-gray-600 mb-2">模板</span>
+                          <div role="group" aria-labelledby="note-template-label" className="flex flex-wrap gap-2">
                             {NOTE_TEMPLATES.map(tpl => (
                               <button key={tpl.name} onClick={() => applyTemplate(tpl)}
                                 className="px-3 py-1.5 text-xs bg-white rounded-lg border border-gray-200 hover:border-primary hover:text-primary transition-all">
@@ -1196,8 +1197,9 @@ export default function Notes() {
                         </div>
                       )}
                       <div>
-                        <label className="block text-xs font-medium text-gray-600 mb-1">分类</label>
+                        <label htmlFor="note-form-category" className="block text-xs font-medium text-gray-600 mb-1">分类</label>
                         <input
+                          id="note-form-category"
                           type="text"
                           value={formCategory}
                           onChange={e => { setOrganizationDraft(null); setFormCategory(e.target.value); markUnsaved() }}
@@ -1207,7 +1209,7 @@ export default function Notes() {
                       </div>
                       {/* 标签 */}
                       <div>
-                        <label className="block text-xs font-medium text-gray-600 mb-1">标签</label>
+                        <span id="note-form-tags-label" className="block text-xs font-medium text-gray-600 mb-1">标签</span>
                         <GlobalTagSelector
                           mode="multi"
                           selected={formTags}
@@ -1221,8 +1223,8 @@ export default function Notes() {
                   {/* 相关笔记 */}
                   {editingNote && relatedNotes.length > 0 && (
                     <div>
-                      <label className="block text-xs font-medium text-gray-600 mb-1"><LinkIcon size={14} weight="bold" className="inline" /> 相关笔记</label>
-                      <div className="flex flex-wrap gap-1.5">
+                      <span id="note-related-label" className="block text-xs font-medium text-gray-600 mb-1"><LinkIcon size={14} weight="bold" className="inline" /> 相关笔记</span>
+                      <div role="group" aria-labelledby="note-related-label" className="flex flex-wrap gap-1.5">
                         {relatedNotes.map(rn => (
                           <button key={rn.id} onClick={() => openEdit(rn)}
                             className="text-xs px-2.5 py-1 bg-gray-100 text-gray-600 rounded-full hover:bg-primary/10 hover:text-primary transition-colors">

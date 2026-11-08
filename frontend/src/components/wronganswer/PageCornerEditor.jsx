@@ -11,6 +11,7 @@
  */
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { defaultCorners, validateCorners } from '../../lib/pageRectify.js'
+import { useModalA11y } from '../../hooks/useModalA11y.js'
 
 const clamp01 = v => Math.min(1, Math.max(0, v))
 const CORNER_LABELS = ['左上', '右上', '右下', '左下']
@@ -22,6 +23,9 @@ export default function PageCornerEditor({ open, file, initialCorners, onCancel,
   const [activeIdx, setActiveIdx] = useState(null)
   const imgRef = useRef(null)
   const dragRef = useRef(null)
+
+  // ST-P1-05：焦点圈定 / Esc / 关闭后焦点归还（原来的 window keydown 只管 Esc）
+  const { containerRef, onOverlayKeyDown } = useModalA11y({ open, onClose: onCancel })
 
   const url = useMemo(() => (file ? URL.createObjectURL(file) : null), [file])
 
@@ -35,13 +39,6 @@ export default function PageCornerEditor({ open, file, initialCorners, onCancel,
     setImgError('')
     setActiveIdx(null)
   }, [open, initialCorners])
-
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e) => { if (e.key === 'Escape') onCancel() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, onCancel])
 
   const moveTo = useCallback((clientX, clientY) => {
     const idx = dragRef.current
@@ -102,11 +99,19 @@ export default function PageCornerEditor({ open, file, initialCorners, onCancel,
       className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4"
       onClick={(e) => e.stopPropagation()}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onCancel() }}
+      onKeyDown={onOverlayKeyDown}
     >
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div
+        ref={containerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="page-corner-title"
+        tabIndex={-1}
+        className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden"
+      >
         <div className="px-5 py-3 border-b border-gray-100 flex items-center justify-between">
           <div>
-            <p className="text-sm font-medium text-gray-800">框出纸面四角</p>
+            <p id="page-corner-title" className="text-sm font-medium text-gray-800">框出纸面四角</p>
             <p className="text-xs text-gray-400 mt-0.5">
               拖动四个圆点对准纸张的四个角，会把桌面、相邻页和梯形透视一起裁掉
             </p>
@@ -114,7 +119,8 @@ export default function PageCornerEditor({ open, file, initialCorners, onCancel,
           <button
             type="button"
             onClick={onCancel}
-            className="text-gray-400 hover:text-gray-600 text-xl leading-none p-1"
+            aria-label="取消框选"
+            className="text-gray-400 hover:text-gray-600 text-xl leading-none p-1 tap-target"
             title="取消"
           >
             ✕

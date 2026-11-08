@@ -300,7 +300,7 @@ export default function Layout() {
                 <CuteIcon name="refresh" size={14} />
                 撤销
               </button>
-              <button onClick={dismissUndo} className="px-2 py-1 text-xs text-amber-600 hover:text-amber-800">
+              <button onClick={dismissUndo} aria-label="关闭撤销提示" className="px-2 py-1 text-xs text-amber-600 hover:text-amber-800 tap-target">
                 ✕
               </button>
             </div>

@@ -7,6 +7,7 @@ import SortableList from '../components/SortableList.jsx'
 import FeynmanTemplateSelector from '../components/feynman/FeynmanTemplateSelector.jsx'
 import FeynmanCoveragePanel from '../components/feynman/FeynmanCoveragePanel.jsx'
 import MasteryMilestoneAnimation from '../components/mastery/MasteryMilestoneAnimation.jsx'
+import { useModalA11y } from '../hooks/useModalA11y.js'
 
 // ==================== 步骤定义 ====================
 const STEPS = [
@@ -42,6 +43,7 @@ const FIRST_TIME_GUIDE = [
 ]
 
 export default function Feynman() {
+  const historyModalA11y = useModalA11y({ open: Boolean(historyDetail), onClose: () => setHistoryDetail(null) })
   const toast = useToast()
   const navigate = useNavigate()
 
@@ -1041,14 +1043,15 @@ export default function Feynman() {
 
       {/* ==================== 历史记录详情弹窗 ==================== */}
       {historyDetail && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setHistoryDetail(null)}>
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setHistoryDetail(null)} onKeyDown={historyModalA11y.onOverlayKeyDown}>
+          <div ref={historyModalA11y.containerRef} role="dialog" aria-modal="true" aria-labelledby="history-detail-title" tabIndex={-1}
+            className="bg-white rounded-2xl shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <div className="p-6 border-b border-gray-100 flex items-center justify-between sticky top-0 bg-white z-10">
               <div>
-                <h3 className="text-lg font-bold text-gray-800">📋 学习记录详情</h3>
+                <h3 id="history-detail-title" className="text-lg font-bold text-gray-800">📋 学习记录详情</h3>
                 <p className="text-xs text-gray-400 mt-1">{formatDate(historyDetail.createdAt)}</p>
               </div>
-              <button onClick={() => setHistoryDetail(null)} className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:bg-gray-200 transition-colors">✕</button>
+              <button onClick={() => setHistoryDetail(null)} aria-label="关闭学习记录详情" className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-500 hover:bg-gray-200 transition-colors">✕</button>
             </div>
             <div className="p-6 space-y-5">
               {/* 概念 + 评级 */}

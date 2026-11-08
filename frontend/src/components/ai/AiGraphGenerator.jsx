@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { useModalA11y } from '../../hooks/useModalA11y.js'
 import { Sparkles, X } from 'lucide-react'
 import { useStore } from '../../store/useStore.js'
 import aiClient from '../../services/aiClient.js'
@@ -32,6 +33,7 @@ export default function AiGraphGenerator() {
   const addGraphNode = useStore(state => state.addGraphNode)
   const addGraphLink = useStore(state => state.addGraphLink)
   const [open, setOpen] = useState(false)
+  const { containerRef, onOverlayKeyDown } = useModalA11y({ open, onClose: () => setOpen(false) })
   const [topic, setTopic] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -97,11 +99,22 @@ export default function AiGraphGenerator() {
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-50 bg-black/40 p-4 flex items-center justify-center" onClick={() => setOpen(false)}>
-          <section className="bg-white rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] overflow-hidden" onClick={event => event.stopPropagation()}>
+        <div
+          className="fixed inset-0 z-50 bg-black/40 p-4 flex items-center justify-center"
+          onClick={() => setOpen(false)}
+          onKeyDown={onOverlayKeyDown}
+        >
+          <section
+            ref={containerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ai-graph-title"
+            tabIndex={-1}
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-xl max-h-[90vh] overflow-hidden"
+            onClick={event => event.stopPropagation()}>
             <header className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
               <div>
-                <h2 className="font-semibold text-gray-800">AI 生成知识图谱</h2>
+                <h2 id="ai-graph-title" className="font-semibold text-gray-800">AI 生成知识图谱</h2>
                 <p className="text-xs text-gray-500 mt-1">先预览，再合并到现有图谱；不会覆盖已有知识点。</p>
               </div>
               <button onClick={() => setOpen(false)} aria-label="关闭" className="p-2 text-gray-400 hover:text-gray-700"><X size={18} /></button>

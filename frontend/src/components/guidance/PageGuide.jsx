@@ -43,8 +43,10 @@ export default function PageGuide({ title, description, steps, onDismiss }) {
           </div>
         </div>
         <button
+          type="button"
           onClick={() => { setDismissed(true); onDismiss?.() }}
-          className="text-gray-300 hover:text-gray-500 transition-colors shrink-0"
+          aria-label="关闭页面引导"
+          className="text-gray-300 hover:text-gray-500 transition-colors shrink-0 min-h-[24px] min-w-[24px]"
         >
           <X size={16} weight="bold" />
         </button>

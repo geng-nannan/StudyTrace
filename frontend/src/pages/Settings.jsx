@@ -154,8 +154,9 @@ function ObsidianVaultSetting() {
     <SettingCard icon="folder" title="Obsidian vault 路径" desc="设置本地 Markdown 笔记存放目录，启用后可在知识库切换「本地文件」模式">
       <div className="space-y-3">
         <div>
-          <label className="block text-xs font-medium text-gray-500 mb-1">vault 路径</label>
+          <label htmlFor="settings-vault-path" className="block text-xs font-medium text-gray-500 mb-1">vault 路径</label>
           <input
+            id="settings-vault-path"
             type="text"
             value={vaultPath}
             onChange={e => setVaultPath(e.target.value)}
@@ -375,8 +376,9 @@ function AppearanceSettings() {
               <span>{p.icon}</span>
               <span className="text-xs text-gray-500 w-16">{p.label}</span>
               <input type="range" min={p.min} max={p.max} value={forceParams[p.key]}
+                aria-label={`${p.label}（${p.min} 到 ${p.max}）`}
                 onChange={e => setForceParams({ [p.key]: Number(e.target.value) })}
-                className="flex-1 accent-primary" />
+                className="flex-1 accent-primary min-h-[24px]" />
               <span className="text-xs font-medium text-gray-700 w-10 text-right">{forceParams[p.key]}</span>
             </div>
           ))}
@@ -685,6 +687,7 @@ function AdvancedSettings() {
               <span className="text-lg">{item.icon}</span>
               <span className="text-sm text-gray-600 w-28">{item.label}</span>
               <input type="range" min={item.min} max={item.max} value={goals[item.key] || 0}
+                aria-label={`${item.label}（${item.min} 到 ${item.max}）`}
                 onChange={async e => {
                   const result = await setDailyGoals({ [item.key]: Number(e.target.value) })
                   if (result?.success === false) toast?.error(`${item.label}已保存在浏览器存储，但数据库写入失败`)
@@ -760,6 +763,7 @@ function AdvancedSettings() {
               <p className="text-xs text-gray-400 mb-2">编辑笔记时的自动保存间隔</p>
               <div className="flex items-center gap-3">
                 <input type="range" min="1" max="30" value={autoSaveInterval}
+                  aria-label="笔记自动保存间隔（秒）"
                   onChange={e => { setAutoSaveInterval(Number(e.target.value)); toast?.success(`自动保存间隔已设为 ${e.target.value} 秒`) }}
                   className="flex-1 accent-primary" />
                 <span className="text-sm font-medium text-gray-700 w-16 text-right">{autoSaveInterval} 秒</span>
