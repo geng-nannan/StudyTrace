@@ -20,7 +20,61 @@ const MAX_POINTS = 6
 
 const VALID_HITS = ['hit', 'partial', 'miss']
 
-/** 归一化得分点：过滤无效项、统一权重口径、按得分率重算每点权重 */
+/** 权重分配的最小单位：0.1 分 */
+const WEIGHT_UNIT = 0.1
+/** 按 0.1 分为单位换算权重分值，抹掉浮点噪声 */
+const toUnits = n => Math.round(n / WEIGHT_UNIT)
+const fromUnits = units => Math.round(units * WEIGHT_UNIT * 1e6) / 1e6
+
+/**
+ * 按最大余数法把 `totalUnits` 个 0.1 分单位分配给 `shares` 中的各项。
+ *
+ * 为什么要余数分配：逐项 `round(weight/sum*maxScore)` 会让合计漂移——
+ * 4 分题 3 个等权得分点每点被舍成 1.3，三点全 hit 只反算出 3.9 分；
+ * 5 个等权点时合计又会超出满分（4.2）。这里先取整分配，再把剩下的单位
+ * 按「余数大者优先」补足（余数相同按原顺序），保证各项之和**精确**等于应得总分。
+ *
+ * @param {number[]} shares 各项的相对份额（非负）
+ * @param {number} totalUnits 待分配的单位总数（非负整数）
+ * @returns {number[]} 与 shares 等长的单位分配结果，之和恒等于 totalUnits
+ */
+function allocateByLargestRemainder(shares, totalUnits) {
+  const count = shares.length
+  const units = new Array(count).fill(0)
+  if (count === 0 || !Number.isFinite(totalUnits) || totalUnits <= 0) return units
+
+  const total = shares.reduce((sum, s) => sum + (Number.isFinite(s) && s > 0 ? s : 0), 0)
+  // 份额全为 0 时退化为平均分配，避免把分全给第一项
+  const effective = total > 0 ? shares.map(s => (Number.isFinite(s) && s > 0 ? s : 0)) : new Array(count).fill(1)
+  const effectiveTotal = total > 0 ? total : count
+
+  const remainders = []
+  for (let i = 0; i < count; i++) {
+    const exact = (effective[i] / effectiveTotal) * totalUnits
+    const base = Math.floor(exact)
+    units[i] = base
+    remainders.push({ index: i, remainder: exact - base })
+  }
+
+  let leftover = totalUnits - units.reduce((sum, u) => sum + u, 0)
+  // 余数大者优先；余数相同按原顺序，保证结果稳定可复现
+  remainders.sort((a, b) => (b.remainder - a.remainder) || (a.index - b.index))
+  for (let i = 0; leftover > 0 && i < remainders.length; i++) {
+    units[remainders[i].index] += 1
+    leftover -= 1
+  }
+  // 份额全为 0 且单位少于项数时回退收尾（理论上不可达）
+  for (let i = 0; leftover > 0; i = (i + 1) % count) {
+    units[i] += 1
+    leftover -= 1
+  }
+  return units
+}
+
+/**
+ * 归一化得分点：过滤无效项、统一权重口径、按最大余数法把满分分给各点。
+ * 保证 weight 之和精确等于满分，且单项不超过满分（除非满分本身可分单位少于项数）。
+ */
 function normalizeScorePoints(rawPoints, maxScore) {
   if (!Array.isArray(rawPoints)) return []
   const cleaned = rawPoints
@@ -43,22 +97,31 @@ function normalizeScorePoints(rawPoints, maxScore) {
 
   if (cleaned.length === 0) return []
 
+  const totalUnits = Math.max(0, toUnits(Number.isFinite(maxScore) ? maxScore : 0))
   const weightSum = cleaned.reduce((sum, p) => sum + p.weight, 0)
-  const round1 = n => Math.round(n * 10) / 10
-  if (weightSum > 0) {
-    return cleaned.map(p => ({ ...p, weight: round1((p.weight / weightSum) * maxScore) }))
-  }
-  // 权重全缺失时平均分配
-  return cleaned.map(p => ({ ...p, weight: round1(maxScore / cleaned.length) }))
+  // 权重全缺失（或全非法）时按等权平均分配，与「平均分配」的原有语义一致
+  const shares = weightSum > 0 ? cleaned.map(p => p.weight) : new Array(cleaned.length).fill(1)
+  const units = allocateByLargestRemainder(shares, totalUnits)
+
+  return cleaned.map((p, i) => ({ ...p, weight: fromUnits(Math.min(units[i], totalUnits)) }))
 }
 
-/** 由得分点判定反算总分：hit 记满分、partial 记一半、miss 记 0 */
+/** 计分精度：0.01 分。partial 折半后可能出现 0.05 这类尾巴，必须保留 */
+const SCORE_UNIT = 0.01
+const toCenti = n => Math.round(Number(n) / SCORE_UNIT)
+const fromCenti = c => Math.round(c * SCORE_UNIT * 1e6) / 1e6
+
+/**
+ * 由得分点判定反算总分：hit 记满分、partial 记一半、miss 记 0。
+ * 全程按 0.01 分的整数单位累加，避免 0.1 分累加出现 2.0999999 这类浮点漂移。
+ */
 function scoreFromPoints(points) {
-  return points.reduce((sum, p) => {
-    if (p.hit === 'hit') return sum + p.weight
-    if (p.hit === 'partial') return sum + p.weight / 2
+  const centi = points.reduce((sum, p) => {
+    if (p.hit === 'hit') return sum + toCenti(p.weight)
+    if (p.hit === 'partial') return sum + toCenti(p.weight) / 2
     return sum
   }, 0)
+  return fromCenti(centi)
 }
 
 /**
@@ -73,7 +136,6 @@ function normalizeGrading(q = {}) {
     ? rawMax
     : (isEssay ? DEFAULT_ESSAY_MAX : DEFAULT_SIMPLE_MAX)
 
-  const round1 = n => Math.round(n * 10) / 10
   const clamp = n => Math.min(Math.max(0, n), maxScore)
 
   // 得分点先归一化（权重口径），分数可据此反算
@@ -85,7 +147,9 @@ function normalizeGrading(q = {}) {
     // 有逐点判定时，**一律由得分点反算**，不采信模型给的总分：
     // 实测模型的总分常与它自己的逐点判定不一致（如判定 H-H-H-P 却报 3 分），
     // 采信它会让界面出现「得分点核对显示 3.5 分的内容、总分却写 3 分」的矛盾。
-    score = clamp(round1(scoreFromPoints(scorePoints)))
+    // 反算结果按 0.01 分收敛：partial 折半会产生 0.05 的尾巴，保留到分位，
+    // 既不抹掉学生应得的部分分，也不会因浮点累加出现 2.0999999 这类值。
+    score = clamp(fromCenti(toCenti(scoreFromPoints(scorePoints))))
   } else if (Number.isFinite(rawScore)) {
     score = clamp(rawScore)
   } else {
@@ -122,6 +186,7 @@ function normalizeGrading(q = {}) {
 module.exports = {
   normalizeGrading,
   normalizeScorePoints,
+  allocateByLargestRemainder,
   scoreFromPoints,
   DEFAULT_ESSAY_MAX,
   DEFAULT_SIMPLE_MAX,
