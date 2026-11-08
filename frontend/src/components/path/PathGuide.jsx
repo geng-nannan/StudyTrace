@@ -4,6 +4,7 @@
  */
 import { useState, useEffect, useCallback } from 'react'
 import CuteIcon from '../CuteIcon.jsx'
+import { useModalA11y } from '../../hooks/useModalA11y.js'
 
 const STORAGE_KEY = 'pathflow_guide_dismissed'
 
@@ -28,17 +29,25 @@ export default function PathGuide({ onClose }) {
     onClose?.()
   }, [onClose])
 
+  // ST-P1-05：焦点圈定 / Esc / 关闭后焦点归还
+  const { containerRef, onOverlayKeyDown } = useModalA11y({ open: visible, onClose: handleDismiss })
+
   if (!visible) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" onKeyDown={onOverlayKeyDown}>
       <div
+        ref={containerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="path-guide-title"
+        tabIndex={-1}
         className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden animate-slide-down"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="bg-gradient-to-r from-indigo-500 to-purple-500 px-6 py-4">
-          <h3 className="text-white text-lg font-bold inline-flex items-center gap-1.5"><CuteIcon name="sparkle" size={20} />知识图谱使用指南</h3>
+          <h3 id="path-guide-title" className="text-white text-lg font-bold inline-flex items-center gap-1.5"><CuteIcon name="sparkle" size={20} />知识图谱使用指南</h3>
           <p className="text-indigo-100 text-sm mt-0.5">3 步上手，轻松规划你的学习路径</p>
         </div>
 

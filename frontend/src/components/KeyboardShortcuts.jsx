@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
+import { useModalA11y } from '../hooks/useModalA11y.js'
 import { useApplePress } from '../utils/applePress.js'
 import CuteIcon from './CuteIcon.jsx'
 
@@ -8,6 +9,8 @@ import CuteIcon from './CuteIcon.jsx'
  */
 export default function KeyboardShortcuts({ isOpen, onClose }) {
   const closeBtn = useApplePress({ spring: true })
+  // ST-P1-05：焦点圈定 / Esc / 关闭后焦点归还
+  const { containerRef, onOverlayKeyDown } = useModalA11y({ open: isOpen, onClose })
 
   // ESC 关闭
   useEffect(() => {
@@ -79,13 +82,22 @@ export default function KeyboardShortcuts({ isOpen, onClose }) {
   )
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={onClose}>
+    <div
+      className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4"
+      onClick={onClose}
+      onKeyDown={onOverlayKeyDown}
+    >
       <div
+        ref={containerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="keyboard-shortcuts-title"
+        tabIndex={-1}
         className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[80vh] overflow-y-auto"
         onClick={e => e.stopPropagation()}
       >
         <div className="p-6 border-b border-gray-100 flex items-center justify-between sticky top-0 bg-white z-10">
-          <h3 className="text-xl font-semibold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="keyboard" size={20} />键盘快捷键</h3>
+          <h3 id="keyboard-shortcuts-title" className="text-xl font-semibold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="keyboard" size={20} />键盘快捷键</h3>
           <button
             onClick={onClose}
             {...closeBtn.handlers}

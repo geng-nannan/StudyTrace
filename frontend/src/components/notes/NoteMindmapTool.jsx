@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { useModalA11y } from '../../hooks/useModalA11y.js'
 import { BrainCircuit, Copy, X } from 'lucide-react'
 import aiClient from '../../services/aiClient.js'
 
@@ -38,6 +39,7 @@ function MindmapTree({ node, depth = 0 }) {
 
 export default function NoteMindmapTool({ title, content, onInsert }) {
   const [open, setOpen] = useState(false)
+  const { containerRef, onOverlayKeyDown } = useModalA11y({ open, onClose: () => setOpen(false) })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [mindmap, setMindmap] = useState(null)
@@ -87,11 +89,22 @@ export default function NoteMindmapTool({ title, content, onInsert }) {
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-[60] bg-black/40 p-4 flex items-center justify-center" onClick={() => setOpen(false)}>
-          <section className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col" onClick={event => event.stopPropagation()}>
+        <div
+          className="fixed inset-0 z-[60] bg-black/40 p-4 flex items-center justify-center"
+          onClick={() => setOpen(false)}
+          onKeyDown={onOverlayKeyDown}
+        >
+          <section
+            ref={containerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mindmap-title"
+            tabIndex={-1}
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col"
+            onClick={event => event.stopPropagation()}>
             <header className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
               <div>
-                <h2 className="font-semibold text-gray-800">从笔记生成思维导图</h2>
+                <h2 id="mindmap-title" className="font-semibold text-gray-800">从笔记生成思维导图</h2>
                 <p className="text-xs text-gray-500 mt-1">点击生成后会发送当前标题和正文；结果先预览，不会自动保存到笔记。</p>
               </div>
               <button onClick={() => setOpen(false)} aria-label="关闭" className="p-2 text-gray-400 hover:text-gray-700"><X size={18} /></button>

@@ -4,8 +4,10 @@ import { useStore } from '../store/useStore.js'
 import QuestionRenderer from '../components/exam/QuestionRenderer.jsx'
 import ExamProgress from '../components/exam/ExamProgress.jsx'
 import CuteIcon from '../components/CuteIcon.jsx'
+import { useModalA11y } from '../hooks/useModalA11y.js'
 
 export default function ExamTake() {
+  const submitModalA11y = useModalA11y({ open: showSubmitConfirm, onClose: () => setShowSubmitConfirm(false) })
   const { id } = useParams()
   const navigate = useNavigate()
 
@@ -236,9 +238,10 @@ export default function ExamTake() {
 
       {/* 提交确认弹窗 */}
       {showSubmitConfirm && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setShowSubmitConfirm(false)}>
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-sm p-6" onClick={e => e.stopPropagation()}>
-            <h2 className="text-lg font-bold text-gray-800 mb-4">确认提交试卷？</h2>
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setShowSubmitConfirm(false)} onKeyDown={submitModalA11y.onOverlayKeyDown}>
+          <div ref={submitModalA11y.containerRef} role="alertdialog" aria-modal="true" aria-labelledby="submit-confirm-title" tabIndex={-1}
+            className="bg-white rounded-xl shadow-xl w-full max-w-sm p-6" onClick={e => e.stopPropagation()}>
+            <h2 id="submit-confirm-title" className="text-lg font-bold text-gray-800 mb-4">确认提交试卷？</h2>
             <div className="space-y-2 mb-6">
               <div className="flex items-center justify-between p-3 bg-green-50 rounded-lg">
                 <span className="text-sm text-gray-600">已答</span>

@@ -332,8 +332,9 @@ export default function AuthPage() {
           {/* 表单 */}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">邮箱</label>
+              <label htmlFor="auth-email" className="block text-sm font-medium text-gray-700 mb-1">邮箱</label>
               <input
+                id="auth-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -346,8 +347,9 @@ export default function AuthPage() {
 
             {mode !== 'reset' && (
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">密码</label>
+                <label htmlFor="auth-password" className="block text-sm font-medium text-gray-700 mb-1">密码</label>
                 <input
+                  id="auth-password"
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -361,8 +363,9 @@ export default function AuthPage() {
 
             {mode === 'register' && (
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">确认密码</label>
+                <label htmlFor="auth-confirm-password" className="block text-sm font-medium text-gray-700 mb-1">确认密码</label>
                 <input
+                  id="auth-confirm-password"
                   type="password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}

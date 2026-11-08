@@ -6,6 +6,7 @@ import '../../config/env.js'
 import { useToast } from '../ToastProvider.jsx'
 import CuteIcon from '../CuteIcon.jsx'
 import PageCornerEditor from './PageCornerEditor.jsx'
+import { useModalA11y } from '../../hooks/useModalA11y.js'
 import { rectifyImageFile } from '../../lib/pageRectify.js'
 
 const SUBJECTS = ['语文', '数学', '英语', '物理', '化学', '生物', '历史', '地理', '道法', '其他']
@@ -283,7 +284,7 @@ function ScanSlot({
               : 'border-gray-300 hover:border-gray-400 bg-gray-50 cursor-pointer'
         }`}
       >
-        {!disabled && <input {...getInputProps()} />}
+        {!disabled && <input {...getInputProps()} aria-label={`选择${slot.title}图片`} />}
         <CuteIcon name={isDragActive ? 'upload' : slot.icon} size={26} className="mx-auto text-gray-400" />
         <p className="text-xs text-gray-500 mt-1.5">
           {isDragActive ? '释放图片开始上传' : slot.emptyText}
@@ -370,6 +371,8 @@ function ScanSlot({
 }
 
 export default function ScanModal({ open, onClose, onComplete }) {
+  // ST-P1-05：焦点圈定 / Esc / 关闭后焦点归还
+  const { containerRef, onOverlayKeyDown } = useModalA11y({ open, onClose })
   const [scanMode, setScanMode] = useState('single')
   // 只保留 setter：当前没有消费方读取 activeSlot，但切换槽位仍需写入状态
   const [, setActiveSlot] = useState('origin')
@@ -727,16 +730,26 @@ export default function ScanModal({ open, onClose, onComplete }) {
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={handleClose}>
+    <div
+      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+      onClick={handleClose}
+      onKeyDown={onOverlayKeyDown}
+    >
       <div
+        ref={containerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="scan-modal-title"
+        tabIndex={-1}
         className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h2 className="text-lg font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="camera" size={19} />扫描试卷</h2>
+          <h2 id="scan-modal-title" className="text-lg font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="camera" size={19} />扫描试卷</h2>
           <button
             onClick={handleClose}
+            aria-label={isScanning ? '关闭并取消本次识别' : '关闭扫描'}
             title={isScanning ? '关闭并取消本次识别' : '关闭'}
             className="text-gray-400 hover:text-gray-600 text-xl leading-none p-1"
           >
@@ -841,10 +854,11 @@ export default function ScanModal({ open, onClose, onComplete }) {
 
           {/* Subject selector */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-2">
+            <label htmlFor="scan-subject" className="block text-sm font-medium text-gray-700 mb-2">
               科目 <span className="text-red-500">*</span>
             </label>
             <select
+              id="scan-subject"
               value={subject}
               onChange={e => setSubject(e.target.value)}
               disabled={isScanning}

@@ -8,6 +8,7 @@ import CuteIcon from '../components/CuteIcon.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import { getMonday, toLocalDateKey, parseLocalDate } from '../utils/date.js'
 import { formatDateShort } from '../utils/format.js'
+import { useModalA11y } from '../hooks/useModalA11y.js'
 
 const DAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 const PRIORITY_CONFIG = {
@@ -65,6 +66,13 @@ const emptyExamForm = () => ({
 })
 
 export default function Planner() {
+  // ST-P1-05：三个弹窗各自的焦点圈定 / Esc / 焦点归还
+  const addTaskModalA11y = useModalA11y({ open: showAddModal, onClose: () => setShowAddModal(false) })
+  const examFormModalA11y = useModalA11y({
+    open: showExamForm,
+    onClose: () => { setShowExamForm(false); setExamEditId(null) },
+  })
+  const examDeleteModalA11y = useModalA11y({ open: Boolean(examConfirmDeleteId), onClose: () => setExamConfirmDeleteId(null) })
   const toast = useToast()
   const [searchParams, setSearchParams] = useSearchParams()
   const studyTasks = useStore(s => s.studyTasks)
@@ -741,9 +749,10 @@ export default function Planner() {
 
       {/* Exams: Delete confirmation */}
       {activeTab === 'exams' && examConfirmDeleteId && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setExamConfirmDeleteId(null)}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" onClick={e => e.stopPropagation()}>
-            <p className="text-lg font-bold text-gray-800 mb-2">确认删除</p>
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setExamConfirmDeleteId(null)} onKeyDown={examDeleteModalA11y.onOverlayKeyDown}>
+          <div ref={examDeleteModalA11y.containerRef} role="alertdialog" aria-modal="true" aria-labelledby="exam-delete-title" tabIndex={-1}
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6" onClick={e => e.stopPropagation()}>
+            <p id="exam-delete-title" className="text-lg font-bold text-gray-800 mb-2">确认删除</p>
             <p className="text-sm text-gray-500 mb-6">删除后无法恢复，确定要删除这场考试吗？</p>
             <div className="flex gap-3">
               <button

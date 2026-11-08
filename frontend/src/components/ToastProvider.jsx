@@ -47,18 +47,39 @@ export function ToastProvider({ children }) {
     warning: 'bell',
   }
 
+  // ST-P1-05：错误不能只靠红色区分 —— 前缀文字让色盲/读屏用户也能辨别类型
+  const typeLabel = {
+    success: '成功',
+    error: '错误',
+    info: '提示',
+    warning: '注意',
+  }
+
   return (
     <ToastContext.Provider value={{ success, error, info, warning, dismiss }}>
       {children}
-      <div className="toast-container">
+      {/* aria-live 容器：成功的播报不打断当前朗读，错误的用 role=alert 立即播报 */}
+      <div className="toast-container" role="region" aria-label="通知">
         {toasts.map(t => (
           <div
             key={t.id}
+            role={t.type === 'error' ? 'alert' : 'status'}
+            aria-live={t.type === 'error' ? 'assertive' : 'polite'}
+            aria-atomic="true"
+            data-testid="toast-item"
             className={`toast-item ${typeClass[t.type]} ${t.leaving ? 'leaving' : ''}`}
-            onClick={() => dismiss(t.id)}
           >
             <CuteIcon name={typeIcon[t.type]} size={18} />
+            <span className="toast-type-label">{typeLabel[t.type]}：</span>
             <span>{t.message}</span>
+            <button
+              type="button"
+              aria-label={`关闭通知：${t.message}`}
+              onClick={() => dismiss(t.id)}
+              className="toast-dismiss"
+            >
+              ✕
+            </button>
           </div>
         ))}
       </div>

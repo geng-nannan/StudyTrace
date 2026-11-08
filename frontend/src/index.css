@@ -60,10 +60,31 @@ body { overflow-x: clip; }
   button:hover .cute-icon, a:hover .cute-icon { transform: translateY(-1px) rotate(-3deg); }
 }
 
+/* ST-P1-05：全站 reduced-motion。
+   前端的过渡/动画全部走 CSS（tailwind 的 transition-* 与手写 @keyframes），
+   这里统一压到 0.01ms 而不是 none —— 保留 transitionend/animationend 事件，
+   避免依赖这些事件的组件（Toast 退场、页面过渡）卡在半途。 */
 @media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+
   .cute-icon { transition: none; }
   button:hover > .cute-icon, a:hover > .cute-icon,
   button:hover .cute-icon, a:hover .cute-icon { transform: none; }
+
+  /* 位移动画在 reduce 下不位移，只保留淡入淡出 */
+  .toast-item, .toast-item.leaving,
+  .page-enter, .page-exit, .animate-fade-in, .animate-scale-in {
+    animation: none !important;
+    transform: none !important;
+  }
 }
 
 /* ==================== 深色模式 ==================== */
@@ -247,6 +268,20 @@ body { overflow-x: clip; }
 .toast-item.leaving {
   animation: toastOut 0.25s ease-in forwards;
 }
+
+/* ST-P1-05：关闭按钮必须有可见焦点与 24px 触控尺寸 */
+.toast-dismiss {
+  flex-shrink: 0;
+  min-width: 24px;
+  min-height: 24px;
+  margin-left: 4px;
+  border-radius: 6px;
+  line-height: 1;
+  opacity: .7;
+}
+.toast-dismiss:hover { opacity: 1; background: rgba(0, 0, 0, .06); }
+.dark .toast-dismiss:hover { background: rgba(255, 255, 255, .12); }
+.toast-type-label { font-weight: 600; }
 
 .toast-success-item {
   background: #ecfdf5;
@@ -435,6 +470,31 @@ body { overflow-x: clip; }
 .focus-ring:focus-visible {
   outline: none;
   box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.4);
+}
+
+/* ==================== ST-P1-05 键盘焦点可见性 ====================
+   全站基线：任何可聚焦元素用键盘 Tab 到时都必须有可见轮廓。
+   很多组件写了 focus:outline-none 只靠 focus:ring 表达焦点，
+   但 ring 在深色模式对比度不足、且部分按钮根本没写 ring。
+   这里用 :focus-visible 兜底 —— 鼠标点击不会触发，键盘操作一定可见。 */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid #4f46e5;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.dark :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline-color: #a5b4fc;
+}
+
+/* 触屏目标尺寸：WCAG 2.2 AA (2.5.8) 要求 24×24 CSS px 最小。
+   .tap-target 用于图标按钮；表格内紧凑按钮也用它。 */
+.tap-target {
+  min-width: 24px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 /* 平滑滚动 */

@@ -4,6 +4,7 @@ import PageTransition from '../components/PageTransition.jsx'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import SortableList from '../components/SortableList.jsx'
 import { getDailyPrompts, getWeeklyPrompts, getMonthlyPrompts } from '../data/reflectionPrompts.js'
+import { useModalA11y } from '../hooks/useModalA11y.js'
 
 const TYPE_CONFIG = {
   daily: { label: '每日反思', icon: '📝', badgeClass: 'bg-blue-100 text-blue-700' },
@@ -12,6 +13,7 @@ const TYPE_CONFIG = {
 }
 
 export default function Reflections() {
+  const editorModalA11y = useModalA11y({ open: showEditor, onClose: () => setShowEditor(false) })
   const reflections = useStore(s => s.reflections)
   const addReflection = useStore(s => s.addReflection)
   const updateReflection = useStore(s => s.updateReflection)
@@ -258,14 +260,15 @@ export default function Reflections() {
 
         {/* 编辑器弹窗 */}
         {showEditor && (
-          <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setShowEditor(false)}>
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-hidden" onClick={e => e.stopPropagation()}>
+          <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setShowEditor(false)} onKeyDown={editorModalA11y.onOverlayKeyDown}>
+            <div ref={editorModalA11y.containerRef} role="dialog" aria-modal="true" aria-labelledby="reflection-editor-title" tabIndex={-1}
+              className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-hidden" onClick={e => e.stopPropagation()}>
               {/* 标题栏 */}
               <div className="flex items-center justify-between p-6 border-b border-gray-100">
-                <h2 className="text-xl font-bold text-gray-800">
+                <h2 id="reflection-editor-title" className="text-xl font-bold text-gray-800">
                   {editingId ? '✏️ 编辑反思' : `✏️ 新建${TYPE_CONFIG[draft.type].label}`}
                 </h2>
-                <button onClick={() => setShowEditor(false)} className="text-gray-400 hover:text-gray-600 text-2xl">✕</button>
+                <button onClick={() => setShowEditor(false)} aria-label="关闭反思编辑器" className="text-gray-400 hover:text-gray-600 text-2xl min-h-[24px] min-w-[24px]">✕</button>
               </div>
 
               <div className="overflow-y-auto max-h-[75vh]">

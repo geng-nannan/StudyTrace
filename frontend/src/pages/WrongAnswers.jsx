@@ -8,6 +8,7 @@ import WrongAnswerCard from '../components/wronganswer/WrongAnswerCard.jsx'
 import ScanModal from '../components/wronganswer/ScanModal.jsx'
 import ResultReviewPanel from '../components/wronganswer/ResultReviewPanel.jsx'
 import useGuidance from '../hooks/useGuidance.js'
+import { useModalA11y } from '../hooks/useModalA11y.js'
 import NextStepBanner from '../components/guidance/NextStepBanner.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import { BookOpen, TrendingUp } from 'lucide-react'
@@ -68,6 +69,17 @@ export default function WrongAnswers() {
   const [scanResult, setScanResult] = useState(null)
   const [manualEntryOpen, setManualEntryOpen] = useState(false)
   const [showFirstCaptureBanner, setShowFirstCaptureBanner] = useState(false)
+
+  // ST-P1-05：手动录入弹窗的焦点圈定 / Esc / 焦点归还
+  const manualCloseRef = useRef(null)
+  const manualModalA11y = useModalA11y({
+    open: manualEntryOpen,
+    onClose: () => manualCloseRef.current?.(),
+  })
+  const handleManualClose = useCallback(() => {
+    setManualEntryOpen(false)
+  }, [])
+  manualCloseRef.current = handleManualClose
 
   // 首次录入检测
   const { completeMilestone, isMilestoneComplete } = useGuidance()
@@ -448,6 +460,7 @@ export default function WrongAnswers() {
             <div className="flex-1 min-w-[200px]">
               <input
                 type="text"
+                aria-label="搜索错题"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="搜索错题..."
@@ -456,6 +469,7 @@ export default function WrongAnswers() {
               />
             </div>
             <select
+              aria-label="按科目筛选"
               value={subjectFilter}
               onChange={e => setSubjectFilter(e.target.value)}
               className="px-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2
@@ -466,6 +480,7 @@ export default function WrongAnswers() {
               ))}
             </select>
             <select
+              aria-label="错题排序方式"
               value={sortBy}
               onChange={e => setSortBy(e.target.value)}
               className="px-4 py-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2
@@ -564,6 +579,7 @@ export default function WrongAnswers() {
               复习趋势
             </h2>
             <select
+              aria-label="趋势统计周期"
               value={trendDays}
               onChange={e => setTrendDays(Number(e.target.value))}
               className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-white"
@@ -694,22 +710,32 @@ export default function WrongAnswers() {
 
       {/* Manual Entry Modal */}
       {manualEntryOpen && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => setManualEntryOpen(false)}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col"
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+          onClick={handleManualClose}
+          onKeyDown={manualModalA11y.onOverlayKeyDown}
+        >
+          <div
+            ref={manualModalA11y.containerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="manual-entry-title"
+            tabIndex={-1}
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col"
             onClick={e => e.stopPropagation()}>
             {/* Header */}
             <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-              <h2 className="text-lg font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="pen" size={18} />手动录入错题</h2>
-              <button onClick={() => setManualEntryOpen(false)}
-                className="text-gray-400 hover:text-gray-600 text-xl leading-none p-1">✕</button>
+              <h2 id="manual-entry-title" className="text-lg font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="pen" size={18} />手动录入错题</h2>
+              <button onClick={handleManualClose} aria-label="关闭手动录入"
+                className="text-gray-400 hover:text-gray-600 text-xl leading-none p-1 min-h-[24px] min-w-[24px]">✕</button>
             </div>
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto p-6 space-y-4">
               {/* Subject */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">科目 <span className="text-red-500">*</span></label>
-                <select value={manualForm.subject} onChange={e => updateManualField('subject', e.target.value)}
+                <label htmlFor="manual-subject" className="block text-sm font-medium text-gray-700 mb-1">科目 <span className="text-red-500">*</span></label>
+                <select id="manual-subject" value={manualForm.subject} onChange={e => updateManualField('subject', e.target.value)}
                   className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm">
                   <option value="">请选择科目</option>
                   {SUBJECTS.filter(s => s !== '全部').map(s => (
@@ -720,8 +746,8 @@ export default function WrongAnswers() {
 
               {/* Question Type */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">题型</label>
-                <select value={manualForm.questionType} onChange={e => updateManualField('questionType', e.target.value)}
+                <label htmlFor="manual-question-type" className="block text-sm font-medium text-gray-700 mb-1">题型</label>
+                <select id="manual-question-type" value={manualForm.questionType} onChange={e => updateManualField('questionType', e.target.value)}
                   className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm">
                   <option value="choice">选择题</option>
                   <option value="fill">填空题</option>
@@ -731,18 +757,18 @@ export default function WrongAnswers() {
 
               {/* Question Text */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">题目 <span className="text-red-500">*</span></label>
-                <textarea value={manualForm.questionText} onChange={e => updateManualField('questionText', e.target.value)}
+                <label htmlFor="manual-question-text" className="block text-sm font-medium text-gray-700 mb-1">题目 <span className="text-red-500">*</span></label>
+                <textarea id="manual-question-text" value={manualForm.questionText} onChange={e => updateManualField('questionText', e.target.value)}
                   rows={3} placeholder="输入题目内容"
                   className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm resize-none" />
               </div>
 
               {/* Passage（阅读材料原文） */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
+                <label htmlFor="manual-passage-text" className="block text-sm font-medium text-gray-700 mb-1">
                   材料原文（语文/英语阅读题必填）
                 </label>
-                <textarea value={manualForm.passageText} onChange={e => updateManualField('passageText', e.target.value)}
+                <textarea id="manual-passage-text" value={manualForm.passageText} onChange={e => updateManualField('passageText', e.target.value)}
                   rows={5} placeholder="阅读题的短文、文言文原文贴这里。没有材料的题留空即可。"
                   className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm resize-y" />
                 <p className="text-xs text-gray-500 mt-1">只存原文，不要混进题干和选项——复习时会单独展示在题目上方。</p>
@@ -750,8 +776,8 @@ export default function WrongAnswers() {
 
               {/* Options */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">选项（选择题，每行一个选项）</label>
-                <textarea value={manualForm.options} onChange={e => updateManualField('options', e.target.value)}
+                <label htmlFor="manual-options" className="block text-sm font-medium text-gray-700 mb-1">选项（选择题，每行一个选项）</label>
+                <textarea id="manual-options" value={manualForm.options} onChange={e => updateManualField('options', e.target.value)}
                   rows={3} placeholder="A. 选项一&#10;B. 选项二&#10;C. 选项三&#10;D. 选项四"
                   className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm resize-none" />
               </div>
@@ -759,36 +785,36 @@ export default function WrongAnswers() {
               {/* Student Answer + Correct Answer */}
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">我的答案</label>
-                  <input value={manualForm.studentAnswer} onChange={e => updateManualField('studentAnswer', e.target.value)}
+                  <label htmlFor="manual-student-answer" className="block text-sm font-medium text-gray-700 mb-1">我的答案</label>
+                  <input id="manual-student-answer" value={manualForm.studentAnswer} onChange={e => updateManualField('studentAnswer', e.target.value)}
                     placeholder="我的作答" className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">正确答案 <span className="text-red-500">*</span></label>
-                  <input value={manualForm.correctAnswer} onChange={e => updateManualField('correctAnswer', e.target.value)}
+                  <label htmlFor="manual-correct-answer" className="block text-sm font-medium text-gray-700 mb-1">正确答案 <span className="text-red-500">*</span></label>
+                  <input id="manual-correct-answer" value={manualForm.correctAnswer} onChange={e => updateManualField('correctAnswer', e.target.value)}
                     placeholder="正确答案" className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm" />
                 </div>
               </div>
 
               {/* Explanation */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">解析</label>
-                <textarea value={manualForm.explanation} onChange={e => updateManualField('explanation', e.target.value)}
+                <label htmlFor="manual-explanation" className="block text-sm font-medium text-gray-700 mb-1">解析</label>
+                <textarea id="manual-explanation" value={manualForm.explanation} onChange={e => updateManualField('explanation', e.target.value)}
                   rows={3} placeholder="题目解析（可选）"
                   className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm resize-none" />
               </div>
 
               {/* Source Name */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">来源 <span className="text-gray-400 text-xs">（可选）</span></label>
-                <input value={manualForm.sourceName} onChange={e => updateManualField('sourceName', e.target.value)}
+                <label htmlFor="manual-source-name" className="block text-sm font-medium text-gray-700 mb-1">来源 <span className="text-gray-400 text-xs">（可选）</span></label>
+                <input id="manual-source-name" value={manualForm.sourceName} onChange={e => updateManualField('sourceName', e.target.value)}
                   placeholder="例如：期中考试、练习册第X页" className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm" />
               </div>
 
               {/* Error Type */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">错因</label>
-                <select value={manualForm.errorType} onChange={e => updateManualField('errorType', e.target.value)}
+                <label htmlFor="manual-error-type" className="block text-sm font-medium text-gray-700 mb-1">错因</label>
+                <select id="manual-error-type" value={manualForm.errorType} onChange={e => updateManualField('errorType', e.target.value)}
                   className="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm">
                   {ERROR_TYPES.map(et => (
                     <option key={et.value} value={et.value}>{et.label}</option>
@@ -798,8 +824,8 @@ export default function WrongAnswers() {
 
               {/* Knowledge Points */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">知识点绑定</label>
-                <div className="border border-gray-300 rounded-xl p-3 max-h-40 overflow-y-auto">
+                <span id="manual-knowledge-points-label" className="block text-sm font-medium text-gray-700 mb-1">知识点绑定</span>
+                <div role="group" aria-labelledby="manual-knowledge-points-label" className="border border-gray-300 rounded-xl p-3 max-h-40 overflow-y-auto">
                   {graphNodes && graphNodes.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
                       {graphNodes.map(node => {

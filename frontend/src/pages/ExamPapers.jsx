@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import ExamCard from '../components/exam/ExamCard.jsx'
 import CuteIcon from '../components/CuteIcon.jsx'
+import { useModalA11y } from '../hooks/useModalA11y.js'
 
 const TYPE_OPTIONS = [
   { value: 'basic', label: '基础卷', desc: '原题40% + 变形40% + 新题20%，偏易-中', color: 'bg-blue-500' },
@@ -17,6 +18,7 @@ const STATUS_TABS = [
 ]
 
 export default function ExamPapers() {
+  const generateModalA11y = useModalA11y({ open: showGenerateModal, onClose: () => setShowGenerateModal(false) })
   const navigate = useNavigate()
   const examPapers = useStore((s) => s.examPapers)
   const examPapersPagination = useStore((s) => s.examPapersPagination)
@@ -360,12 +362,13 @@ export default function ExamPapers() {
 
       {/* === 生成试卷弹窗 === */}
       {showGenerateModal && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setShowGenerateModal(false)}>
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setShowGenerateModal(false)} onKeyDown={generateModalA11y.onOverlayKeyDown}>
+          <div ref={generateModalA11y.containerRef} role="dialog" aria-modal="true" aria-labelledby="generate-paper-title" tabIndex={-1}
+            className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <div className="p-6">
               <div className="flex items-center justify-between mb-6">
-                <h2 className="text-xl font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="sparkle" size={20} />生成试卷</h2>
-                <button onClick={() => setShowGenerateModal(false)} className="text-gray-400 hover:text-gray-600">✕</button>
+                <h2 id="generate-paper-title" className="text-xl font-bold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="sparkle" size={20} />生成试卷</h2>
+                <button onClick={() => setShowGenerateModal(false)} aria-label="关闭生成试卷" className="text-gray-400 hover:text-gray-600 min-h-[24px] min-w-[24px]">✕</button>
               </div>
 
               {/* 关联考试 */}

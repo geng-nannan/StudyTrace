@@ -8,8 +8,10 @@ import ContextMenu, { useContextMenu } from '../components/ContextMenu.jsx'
 import SplitPane from '../components/SplitPane.jsx'
 import GlobalTagSelector from '../components/tags/GlobalTagSelector.jsx'
 import CuteIcon from '../components/CuteIcon.jsx'
+import { useModalA11y } from '../hooks/useModalA11y.js'
 
 export default function Flashcards() {
+  const importModalA11y = useModalA11y({ open: showImport, onClose: () => setShowImport(false) })
   const navigate = useNavigate()
   const toast = useToast()
   const flashcards = useStore((s) => s.flashcards)
@@ -376,17 +378,17 @@ export default function Flashcards() {
                 {/* 编辑表单（可滚动区） */}
                 <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">正面（问题）</label>
-                    <textarea value={formFront} onChange={e => setFormFront(e.target.value)} rows={3}
+                    <label htmlFor="flashcard-front" className="block text-xs font-medium text-gray-600 mb-1">正面（问题）</label>
+                    <textarea id="flashcard-front" value={formFront} onChange={e => setFormFront(e.target.value)} rows={3}
                       className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 resize-y" />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">背面（答案）</label>
-                    <textarea value={formBack} onChange={e => setFormBack(e.target.value)} rows={5}
+                    <label htmlFor="flashcard-back" className="block text-xs font-medium text-gray-600 mb-1">背面（答案）</label>
+                    <textarea id="flashcard-back" value={formBack} onChange={e => setFormBack(e.target.value)} rows={5}
                       className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 resize-y" />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">标签</label>
+                    <span id="flashcard-tags-label" className="block text-xs font-medium text-gray-600 mb-1">标签</span>
                     <GlobalTagSelector
                       mode="multi"
                       selected={formTags}
@@ -426,10 +428,11 @@ export default function Flashcards() {
 
       {/* 批量导入弹窗 */}
       {showImport && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setShowImport(false)}>
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-lg" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={() => setShowImport(false)} onKeyDown={importModalA11y.onOverlayKeyDown}>
+          <div ref={importModalA11y.containerRef} role="dialog" aria-modal="true" aria-labelledby="flashcard-import-title" tabIndex={-1}
+            className="bg-white rounded-xl shadow-xl w-full max-w-lg" onClick={e => e.stopPropagation()}>
             <div className="p-6 border-b border-gray-100">
-              <h3 className="text-xl font-semibold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="download" size={20} />批量导入闪卡</h3>
+              <h3 id="flashcard-import-title" className="text-xl font-semibold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="download" size={20} />批量导入闪卡</h3>
               <p className="text-sm text-gray-500 mt-1">格式：每对闪卡用 Q: 和 A: 开头</p>
             </div>
             <div className="p-6">
