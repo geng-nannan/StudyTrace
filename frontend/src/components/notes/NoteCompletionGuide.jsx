@@ -7,7 +7,8 @@
  * - confirmed：确认成功
  */
 import { useState, useMemo, useRef, useCallback } from 'react'
-import { CheckCircle, Plus } from '@phosphor-icons/react'
+import { CheckCircle } from '@phosphor-icons/react/dist/icons/CheckCircle'
+import { Plus } from '@phosphor-icons/react/dist/icons/Plus'
 
 export default function NoteCompletionGuide({
   noteKnowledgePointIds = [],
