@@ -60,6 +60,11 @@ describe('createSession', () => {
   })
 
   it('不支持的项目类型不会进入会话', () => {
+    // ST-REL-12：weakKnowledge / staleKnowledge 自 ST-P0-04b（d9fb8fd 起的知识点自评）
+    // 起是**支持**的类型 —— Review.jsx 有专门的分支与三个自评按钮。
+    // 原用例把它们当作不支持类型，是白名单漏改留下的过时断言；
+    // 真实浏览器验收（e2e/tests/a11y-deep.spec.js）证明不加这两类，
+    // 知识点复习在浏览器里永远渲染成「本轮复习完成」空态。
     const s = createSession([
       makeRawItem({ id: 'item-1', sourceType: 'flashcard', title: '闪卡1' }),
       makeRawItem({ id: 'item-2', sourceType: 'weakKnowledge', title: '知识点' }),
@@ -68,8 +73,9 @@ describe('createSession', () => {
       makeRawItem({ id: 'item-5', sourceType: 'staleKnowledge', title: '陈旧知识点' }),
       makeRawItem({ id: 'item-6', sourceType: 'wrongAnswer', title: '错题1' }),
     ])
-    expect(s.items).toHaveLength(2)
-    expect(s.items.map(i => i.sourceType)).toEqual(['flashcard', 'wrongAnswer'])
+    // exam / plannerTask 仍不支持（它们不是复习作答项），知识点两类支持
+    expect(s.items).toHaveLength(4)
+    expect(s.items.map(i => i.sourceType)).toEqual(['flashcard', 'weakKnowledge', 'staleKnowledge', 'wrongAnswer'])
   })
 })
 
@@ -264,13 +270,13 @@ describe('restoreSession — 旧会话兼容', () => {
 
     const restored = restoreSession()
     expect(restored).toBeTruthy()
-    // 仅保留 flashcard 和 wrongAnswer
-    expect(restored.items).toHaveLength(2)
-    expect(restored.items.map(i => i.sourceType)).toEqual(['flashcard', 'wrongAnswer'])
-    // currentItemId 指向被过滤的项时回退到第一个有效项
-    expect(restored.currentItemId).toBe('item-1')
-    // completedIds 中不存在的项被清除
-    expect(restored.completedIds).toEqual([])
+    // flashcard / weakKnowledge / wrongAnswer 保留；exam 仍被过滤（不是复习作答项）
+    expect(restored.items).toHaveLength(3)
+    expect(restored.items.map(i => i.sourceType)).toEqual(['flashcard', 'weakKnowledge', 'wrongAnswer'])
+    // currentItemId 指向的 weakKnowledge 项现在合法，保持不变
+    expect(restored.currentItemId).toBe('item-2')
+    // completedIds 只清除不存在的项
+    expect(restored.completedIds).toEqual(['item-2'])
   })
 
   it('合法会话原样恢复', () => {
