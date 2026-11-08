@@ -92,15 +92,37 @@ app.use((req, _res, next) => {
 // Authenticate AI requests before parsing their bodies. The wrong-answer
 // endpoint accepts up to 20 MB, so unauthenticated requests must not incur
 // JSON parsing work first.
-const { createAuthMiddleware } = require('./middleware/auth.js')
+const { createAuthMiddleware, requireHostAdmin } = require('./middleware/auth.js')
 const requireAuth = createAuthMiddleware()
+
+// ST-P0-06：认证入口独立限流。
+// requireAuth 排在所有业务限流器之前，且云模式下每个未命中缓存的请求都要打一次
+// Supabase /auth/v1/user。没有独立限流时，伪造 token 的洪泛在缓存未命中时
+// 会逐一放大成上游请求。这里按来源 IP 限制认证尝试速率，独立于业务限流配额，
+// skip 掉无 Authorization 头的请求（那些连上游都不会碰，401 由 requireAuth 直接返回）。
+const authAttemptLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => !req.get('Authorization'),
+  message: { error: '认证尝试过于频繁，请稍后再试', code: 'AUTH_RATE_LIMITED' },
+})
+app.use('/api/ai', authAttemptLimiter)
+app.use('/api/local-notes', authAttemptLimiter)
+app.use('/api/config', authAttemptLimiter)
+app.use('/api/admin', authAttemptLimiter)
+// ST-P0-06：host 私域资源（全局 vault 配置 / 本地笔记 / 诊断）在认证之后
+// 再过一个独立的管理员闸门。认证只回答「你是谁」；本地配对令牌恒等于 host
+// 持有者（单机语义不变），云端登录用户默认全部拒绝，只有显式 allowlist 放行。
+const requireHost = requireHostAdmin()
 app.use('/api/ai', requireAuth)
 // 写盘/自适应前缀同样在 body parser 之前鉴权（缺口报告 P2-13 补强）：
 // requireAuth 只读 Authorization 头（auth.js:130-136），不碰 req.body，前移安全。
 // 否则未认证请求会先把最大 2MB 的 JSON 解析完才被拒，且后续限流器挂在 requireAuth
 // 之后，未认证流量永远不占配额（实测 2MB ×45 全部 401、零 429）。
-app.use('/api/local-notes', requireAuth)
-app.use('/api/config', requireAuth)
+app.use('/api/local-notes', requireAuth, requireHost)
+app.use('/api/config', requireAuth, requireHost)
 app.use('/api/adaptive-difficulty', requireAuth)
 
 // ==================== 解析请求体（ST-SEC-003 收紧上限）====================
@@ -193,10 +215,38 @@ app.use('/api/ai', aiInputGuard)
 app.use('/api/ai/quiz', lightLimiter)
 
 // 受保护的管理诊断端点（ST-SEC-004：诊断信息从公开健康检查移到此处）
+// ST-P0-06：诊断用独立管理员授权，不复用 requireAuth。
+// 「已登录」≠「管理员」：普通云用户即便 JWT 有效也必须 403。
 const { collectDiagnostics } = require('./routes/health.js')
-app.get('/api/admin/diagnostics', requireAuth, (_req, res) => {
-  res.json({ success: true, data: collectDiagnostics() })
+app.get('/api/admin/diagnostics', requireAuth, requireHost, (req, res) => {
+  const data = collectDiagnostics()
+  // 云模式响应不得携带 host 绝对路径（diagnostics 目前不含路径，
+  // 但字段会演进；这里做一次兜底清洗，避免将来无意泄漏）。
+  res.json({ success: true, data: redactHostPaths(data, req) })
 })
+
+/**
+ * 云身份下清洗 host 绝对路径。
+ * 本地配对用户（单机桌面端）需要看到真实路径排障，保持原样。
+ */
+function redactHostPaths(value, req) {
+  const isLocalOwner = req && req.session && req.session.kind === 'local'
+  if (isLocalOwner) return value
+  const walk = (node) => {
+    if (typeof node === 'string') {
+      // 命中绝对路径特征的片段替换为占位符
+      return node.replace(/(?:[A-Za-z]:\\|\/)(?:[^\s'"]+[\\/])+[^\s'"]+/g, '[host-path]')
+    }
+    if (Array.isArray(node)) return node.map(walk)
+    if (node && typeof node === 'object') {
+      const out = {}
+      for (const [key, item] of Object.entries(node)) out[key] = walk(item)
+      return out
+    }
+    return node
+  }
+  return walk(value)
+}
 // 上游探测（?probe=1）单独限流（ST-AUD-007）：只有它会真正打上游，
 // 反复点击/脚本轮询会把额度打满；常规探活零上游调用，用 skip 排除在外，
 // 不影响前端既有的高频连通性检查。
