@@ -536,7 +536,23 @@ export const createWrongAnswerSlice = (set, get) => ({
       updatedList[idx] = updatedWA
       const updatedLog = [...log, logEntry]
       set({ wrongAnswers: updatedList, wrongAnswerReviewLog: updatedLog })
-      return { success: true, item: updatedWA, logEntry }
+
+      // ST-P0-04b：把这次已确认的复测结果接进 BKT 主链路。
+      // 只有调用方明确给出布尔 isCorrect（客观题系统判定）才算确认结果；
+      // 自评（selfAssessed）或 isCorrect 未知时 isCorrect 传 null → planMasteryWrite 判定不写，并记跳过原因。
+      // 轮次取 logId（wrongAnswerId + sessionId），同一轮重复提交 eventId 不变。
+      let mastery = null
+      if (typeof get().recordConfirmedAnswer === 'function') {
+        mastery = get().recordConfirmedAnswer([{
+          source: 'wrongAnswer',
+          itemId: wrongAnswerId,
+          round: sessionId,
+          isCorrect: selfAssessed === true ? null : (typeof isCorrect === 'boolean' ? isCorrect : null),
+          knowledgePointIds: wa.knowledgePointIds || [],
+        }])
+      }
+
+      return { success: true, item: updatedWA, logEntry, mastery }
     } catch (dbErr) {
       if (dbErr.message === 'DUPLICATE') {
         return { success: false, error: '该题目在本轮已提交，不可重复' }

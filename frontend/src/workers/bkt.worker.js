@@ -53,16 +53,19 @@ self.onmessage = function (e) {
         // 学习转移
         const pLNew = learningTransition(pLPosterior, pTCalibrated)
 
-        const updatedParams = {
-          pL0: params.pL0,
-          pT: pTCalibrated,
-          pG: params.pG,
-          pS: params.pS,
-          pL: Math.max(0.01, Math.min(0.99, pLNew)),
-          totalAttempts: (currentParams.totalAttempts || 0) + 1,
-          totalCorrect: (currentParams.totalCorrect || 0) + (isCorrect ? 1 : 0),
-          updatedAt: new Date().toISOString(),
-        }
+        // ST-P0-04b：主线程若已算出最终参数（replace=true），Worker 只负责回传，不再二次推进
+        const updatedParams = payload.replace && currentParams.replacedParams
+          ? currentParams.replacedParams
+          : {
+            pL0: params.pL0,
+            pT: pTCalibrated,
+            pG: params.pG,
+            pS: params.pS,
+            pL: Math.max(0.01, Math.min(0.99, pLNew)),
+            totalAttempts: (currentParams.totalAttempts || 0) + 1,
+            totalCorrect: (currentParams.totalCorrect || 0) + (isCorrect ? 1 : 0),
+            updatedAt: new Date().toISOString(),
+          }
 
         // ST-P0-04：pLBefore / eventType 显式回传，主线程不必靠「写入后相减」反推方向
         self.postMessage({
@@ -113,6 +116,20 @@ self.onmessage = function (e) {
       case 'batchUpdate': {
         const { items } = payload
         const results = items.map(item => {
+          // ST-P0-04b：预计算路径（finalParams）直接回传，避免主线程与 Worker 双算
+          if (item.finalParams) {
+            const current = item.currentParams || {}
+            const pLBefore = current.pL ?? current.pL0 ?? BKT_DEFAULTS.pL0
+            return {
+              nodeId: item.nodeId,
+              pLBefore,
+              updatedParams: item.finalParams,
+              pLDelta: item.finalParams.pL - pLBefore,
+              eventType: item.isCorrect ? 'correct' : 'incorrect',
+              eventId: item.eventId ?? null,
+            }
+          }
+
           const params = {
             pL0: item.currentParams.pL0 ?? BKT_DEFAULTS.pL0,
             pT: item.currentParams.pT ?? BKT_DEFAULTS.pT,
@@ -150,6 +167,8 @@ self.onmessage = function (e) {
               updatedAt: new Date().toISOString(),
             },
             pLDelta: Math.max(0.01, Math.min(0.99, pLNew)) - pLBefore,
+            eventType: item.isCorrect ? 'correct' : 'incorrect',
+            eventId: item.eventId ?? null,
           }
         })
 

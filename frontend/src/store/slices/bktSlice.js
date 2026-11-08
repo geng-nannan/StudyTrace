@@ -6,6 +6,7 @@ import { db } from '../../db/db.js'
 import { BKT_DEFAULTS, sm2ToBktPrio, calcBKTUpdate, calibratePTWithFlow, initBKTParams, getMasteryProbability } from '../../utils/bktFormulas.js'
 
 import { generateId } from '../../utils/id.js'
+import { planMasteryWrites, toSkipDiagnostic } from '../../utils/mastery.js'
 
 /** 掌握度历史保留上限（原值，不改） */
 const BKT_HISTORY_LIMIT = 500
@@ -20,6 +21,20 @@ function isBooleanOutcome(isCorrect) {
  */
 function clampPL(pL) {
   return Math.max(0.01, Math.min(0.99, pL))
+}
+
+/** store 里的 BKT 参数 → calcBKTUpdate 需要的完整参数（缺字段时回落默认值） */
+function toBktStateParams(params) {
+  const base = params || {}
+  return {
+    pL: base.pL ?? base.pL0 ?? BKT_DEFAULTS.pL0,
+    pS: base.pS ?? BKT_DEFAULTS.pS,
+    pG: base.pG ?? BKT_DEFAULTS.pG,
+    pT: base.pT ?? BKT_DEFAULTS.pT,
+    pL0: base.pL0 ?? BKT_DEFAULTS.pL0,
+    totalAttempts: base.totalAttempts || 0,
+    totalCorrect: base.totalCorrect || 0,
+  }
 }
 
 /**
@@ -64,6 +79,8 @@ export const createBktSlice = (set, get) => ({
   bktWorker: null,                  // Web Worker reference
   isWorkerReady: false,             // Worker initialization status
   pendingUpdates: [],               // Queue of updates to sync
+  // ST-P0-04b：最近一次「条目 → BKT」记账结果（写入 / 未写入原因），供诊断。不含任何题干预文本。
+  masterySyncLog: { writes: [], skips: [], at: null },
 
   // ==================== Worker Management ====================
 
@@ -202,6 +219,8 @@ export const createBktSlice = (set, get) => ({
                   : r.eventType === 'incorrect' ? false
                     : r.updatedParams.totalCorrect > (previous.totalCorrect || 0),
                 eventType: r.eventType,
+                // ST-P0-04b：批量路径也要带幂等键，否则重复批改会无键追加历史
+                eventId: r.eventId ? String(r.eventId) : undefined,
               }))
             })
 
@@ -279,6 +298,9 @@ export const createBktSlice = (set, get) => ({
     const { bktWorker, isWorkerReady, bktParams } = get()
     const currentParams = bktParams[key] || initBKTParams()
     const eventId = resolveEventId(key, isCorrect, options)
+    const replaceParams = options.replace === true && options.params && typeof options.params === 'object'
+      ? options.params
+      : null
 
     // 幂等：同一事件重复投递不再推进掌握度
     if (eventId) {
@@ -290,14 +312,16 @@ export const createBktSlice = (set, get) => ({
 
     if (isWorkerReady && bktWorker && options.useWorker !== false) {
       // Use Web Worker
+      const postedParams = replaceParams ? { ...currentParams, replacedParams: replaceParams } : currentParams
       bktWorker.postMessage({
         type: 'updateBKT',
         payload: {
           nodeId: key,
           isCorrect,
-          currentParams,
+          currentParams: postedParams,
           flowScore: options.flowScore,
           eventId,
+          replace: options.replace === true,
         },
       })
       return { success: true, queued: true, viaWorker: true, eventId }
@@ -310,7 +334,10 @@ export const createBktSlice = (set, get) => ({
       pG: currentParams.pG ?? BKT_DEFAULTS.pG,
       pT: currentParams.pT ?? BKT_DEFAULTS.pT,
     }
-    const pLBefore = params.pL
+    // ST-P0-04b：预计算写入模式的「旧值」是调用方算出的 pLBefore，不是当前 pL
+    const pLBefore = replaceParams && Number.isFinite(replaceParams.pLBefore)
+      ? replaceParams.pLBefore
+      : params.pL
 
     let { pLPosterior, pLNew } = calcBKTUpdate(params, isCorrect)
 
@@ -326,21 +353,23 @@ export const createBktSlice = (set, get) => ({
       ? [...(Array.isArray(currentParams.eventIds) ? currentParams.eventIds : []), eventId].slice(-100)
       : (currentParams.eventIds || [])
 
-    const updatedParams = {
-      ...currentParams,
-      pL: pLAfter,
-      pT: calibratedPT,
-      totalAttempts: (currentParams.totalAttempts || 0) + 1,
-      totalCorrect: (currentParams.totalCorrect || 0) + (isCorrect ? 1 : 0),
-      eventIds: appliedEventIds,
-      updatedAt: new Date().toISOString(),
-    }
+    const updatedParams = replaceParams
+      ? { ...currentParams, ...replaceParams, eventIds: appliedEventIds, updatedAt: new Date().toISOString() }
+      : {
+        ...currentParams,
+        pL: pLAfter,
+        pT: calibratedPT,
+        totalAttempts: (currentParams.totalAttempts || 0) + 1,
+        totalCorrect: (currentParams.totalCorrect || 0) + (isCorrect ? 1 : 0),
+        eventIds: appliedEventIds,
+        updatedAt: new Date().toISOString(),
+      }
 
     const historyEntry = buildHistoryEntry({
       nodeId: key,
       pLBefore,
-      pLAfter,
-      pLDelta: pLAfter - pLBefore,
+      pLAfter: updatedParams.pL,
+      pLDelta: updatedParams.pL - pLBefore,
       isCorrect,
       eventId: eventId || generateId(),
     })
@@ -395,19 +424,53 @@ export const createBktSlice = (set, get) => ({
           items: validItems.map(item => ({
             nodeId: item.nodeId,
             isCorrect: item.isCorrect,
+            // 预计算路径：调用方已算好最终参数，Worker 不再二次推进
+            finalParams: item.finalParams,
+            eventId: item.eventId ? String(item.eventId) : null,
             currentParams: bktParams[item.nodeId] || initBKTParams(),
             flowScore: item.flowScore,
           })),
         },
       })
-      return { success: true, queued: true, viaWorker: true, updated: validItems.length, rejected }
+      return { success: true, queued: true, viaWorker: true, updated: validItems.length, rejected, duplicates: [] }
     }
 
     // Synchronous fallback
     const paramsCopy = { ...bktParams }
     const newHistoryEntries = []
+    const duplicates = []
     validItems.forEach(item => {
       const currentParams = paramsCopy[item.nodeId] || initBKTParams()
+
+      // ST-P0-04b：预计算写入（finalParams + eventId）。幂等先查 eventId，不重复推进。
+      if (item.finalParams) {
+        const eventId = item.eventId ? String(item.eventId) : null
+        const applied = Array.isArray(currentParams.eventIds) ? currentParams.eventIds : []
+        if (eventId && applied.includes(eventId)) {
+          duplicates.push(eventId)
+          return
+        }
+        const pLBefore = Number.isFinite(item.finalParams.pLBefore)
+          ? item.finalParams.pLBefore
+          : (currentParams.pL ?? currentParams.pL0 ?? BKT_DEFAULTS.pL0)
+        const merged = {
+          ...currentParams,
+          ...item.finalParams,
+          eventIds: eventId ? [...applied, eventId].slice(-100) : applied,
+          updatedAt: new Date().toISOString(),
+        }
+        paramsCopy[item.nodeId] = merged
+        newHistoryEntries.push(buildHistoryEntry({
+          nodeId: item.nodeId,
+          pLBefore,
+          pLAfter: merged.pL,
+          pLDelta: merged.pL - pLBefore,
+          isCorrect: item.isCorrect,
+          eventId: eventId || undefined,
+        }))
+        return
+      }
+
       const params = {
         pL: currentParams.pL ?? currentParams.pL0 ?? BKT_DEFAULTS.pL0,
         pS: currentParams.pS ?? BKT_DEFAULTS.pS,
@@ -448,8 +511,100 @@ export const createBktSlice = (set, get) => ({
       db.bktHistory.put(entry).catch(err => console.warn('[DB] bktHistory.put 失败:', err))
     })
 
-    return { success: true, viaWorker: false, updated: validItems.length, rejected }
+    return { success: true, viaWorker: false, updated: validItems.length - duplicates.length, rejected, duplicates }
   },
+
+  /**
+   * ST-P0-04b：把「已确认的作答结果」按来源记账进 BKT。
+   *
+   * 规则（与 docs/MASTERY.md 一致，改行为前先改文档）：
+   *  1. 只有 isCorrect 是显式布尔才算确认结果；null / undefined / 评分失败一律不写。
+   *  2. knowledgePointIds 只按明确 id 匹配 state.graphNodes；不做名称/标签模糊匹配，不自动建节点。
+   *  3. 只在**唯一**有效节点时写入；零节点 / 全部无效 / 多节点都只记一条跳过诊断。
+   *  4. eventId = bkt:<source>:<itemId>:<round>:<nodeId>；同一事件重复提交不二次推进。
+   *
+   * @param {Array<{ source, itemId, round, isCorrect, knowledgePointIds }>} entries
+   * @returns {{ writes: Array, skips: Array<{itemId, source, nodeIds, reason}> }}
+   */
+  recordConfirmedAnswer: (entries) => {
+    const { graphNodes, bktParams, bktHistory } = get()
+    const { writes, skips } = planMasteryWrites(entries, graphNodes)
+
+    const nextParams = { ...bktParams }
+    const historyEntries = []
+    const appliedWrites = []
+
+    writes.forEach(plan => {
+      const key = plan.nodeId
+      const current = toBktStateParams(nextParams[key])
+      const eventIds = Array.isArray(nextParams[key]?.eventIds) ? [...nextParams[key].eventIds] : []
+      if (eventIds.includes(plan.eventId)) return // 幂等：同一事件不二次推进
+
+      const pLBefore = current.pL
+      const { pLNew } = calcBKTUpdate(current, plan.isCorrect)
+      const pLAfter = clampPL(pLNew)
+
+      nextParams[key] = {
+        ...(nextParams[key] || {}),
+        pL: pLAfter,
+        pT: current.pT,
+        pG: current.pG,
+        pS: current.pS,
+        pL0: current.pL0,
+        totalAttempts: current.totalAttempts + 1,
+        totalCorrect: current.totalCorrect + (plan.isCorrect ? 1 : 0),
+        eventIds: [...eventIds, plan.eventId].slice(-100),
+        updatedAt: new Date().toISOString(),
+      }
+
+      historyEntries.push(buildHistoryEntry({
+        nodeId: key,
+        pLBefore,
+        pLAfter,
+        pLDelta: pLAfter - pLBefore,
+        isCorrect: plan.isCorrect,
+        eventId: plan.eventId,
+      }))
+
+      appliedWrites.push({
+        source: plan.source,
+        itemId: plan.itemId,
+        nodeId: key,
+        eventId: plan.eventId,
+        isCorrect: plan.isCorrect,
+        pLBefore,
+        pL: pLAfter,
+      })
+    })
+
+    if (appliedWrites.length > 0) {
+      set({
+        bktParams: nextParams,
+        bktHistory: [...bktHistory, ...historyEntries].slice(-BKT_HISTORY_LIMIT),
+      })
+      appliedWrites.forEach(w => {
+        db.bktParams.put({ id: generateId(), nodeId: w.nodeId, ...nextParams[w.nodeId] })
+          .catch(err => console.warn('[DB] bktParams.put 失败:', err))
+      })
+      historyEntries.forEach(entry => {
+        db.bktHistory.put(entry).catch(err => console.warn('[DB] bktHistory.put 失败:', err))
+      })
+    }
+
+    const skipDiagnostics = skips.map(toSkipDiagnostic)
+    if (appliedWrites.length > 0 || skipDiagnostics.length > 0) {
+      set({
+        masterySyncLog: {
+          writes: appliedWrites,
+          skips: skipDiagnostics,
+          at: new Date().toISOString(),
+        },
+      })
+    }
+
+    return { writes: appliedWrites, skips: skipDiagnostics }
+  },
+
 
   /**
    * Initialize BKT from SM-2 parameters (cold start)

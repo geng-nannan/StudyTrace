@@ -45,7 +45,8 @@ export default function Review() {
   const exams = useStore((s) => s.exams)
   const processReview = useStore((s) => s.processReview)
   const submitWrongAnswerReview = useStore((s) => s.submitWrongAnswerReview)
-  const updateBKT = useStore((s) => s.updateBKT)
+  // ST-P0-04b：知识点复习没有真实作答结果，必须由用户显式自评才写 BKT
+  const recordConfirmedAnswer = useStore((s) => s.recordConfirmedAnswer)
   const updateWrongAnswer = useStore((s) => s.updateWrongAnswer)
 
   // URL params
@@ -293,20 +294,35 @@ export default function Review() {
     }
   }, [currentItem, waAnswer, waSubmitting, session, submitWrongAnswerReview])
 
-  /** 知识点任务：完成复习 — 记录一次 BKT 正确学习并推进到下一项 */
-  const handleKnowledgeDone = useCallback(() => {
+  /**
+   * 知识点任务：按下用户显式自评结果推进。
+   *
+   * 旧实现硬编码 updateBKT(sourceId, true) —— 页面没有任何作答依据就记「学会了」，
+   * 掌握度被无条件推高。现在：
+   *   'mastered'  → isCorrect = true  → 写 BKT
+   *   'notMastered' → isCorrect = false → 写 BKT
+   *   'skipped'   → 不写 BKT，只完成本轮项
+   * 知识点 id 按明确 id 映射；映射不到或对应多个节点时不写，并在 masterySyncLog 留下原因。
+   */
+  const handleKnowledgeSelfAssess = useCallback((assessment) => {
     if (!currentItem) return
     const isKnowledge = currentItem.sourceType === 'weakKnowledge' || currentItem.sourceType === 'staleKnowledge'
     if (!isKnowledge) return
-    if (currentItem.sourceType === 'staleKnowledge') {
-      // 首次学习：初始化 BKT（视为一次正确的首学）
-      updateBKT?.(currentItem.sourceId, true)
-    } else {
-      // 薄弱知识点复习：记录一次正确的巩固
-      updateBKT?.(currentItem.sourceId, true)
+
+    if ((assessment === 'mastered' || assessment === 'notMastered')
+      && typeof recordConfirmedAnswer === 'function') {
+      recordConfirmedAnswer([{
+        source: 'knowledgeReview',
+        itemId: currentItem.sourceId,
+        // 本轮会话 + 项 id 作为作答轮次：同一轮重复点同一项 eventId 不变
+        round: `${session?.sessionId || 'no-session'}:${currentItem.id}`,
+        isCorrect: assessment === 'mastered' ? true : assessment === 'notMastered' ? false : null,
+        knowledgePointIds: currentItem.knowledgePointIds || [currentItem.sourceId],
+      }])
     }
+
     setSession(prev => completeItem(prev, currentItem.id))
-  }, [currentItem, updateBKT, setSession])
+  }, [currentItem, recordConfirmedAnswer, session, setSession])
 
   /** 步骤3（客观题）：系统判定后评分（异步） */
   const handleWARate = useCallback(async (rating) => {
@@ -700,10 +716,28 @@ export default function Review() {
               className="px-4 py-2 bg-rose-50 text-rose-700 rounded-lg text-sm font-medium hover:bg-rose-100 transition-colors">
               查看相关错题
             </button>
-            <button onClick={handleKnowledgeDone}
-              className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 transition-colors">
-              <span className="inline-flex items-center gap-1.5"><CuteIcon name="check" size={15} />完成复习</span>
-            </button>
+          </div>
+
+          {/* 自评入口：这一页没有作答记录，掌握度只能由用户显式声明，不猜 */}
+          <div className="mt-5 rounded-xl border border-gray-200 bg-gray-50/70 p-4">
+            <p className="text-sm font-medium text-gray-700 mb-1">这个知识点你现在掌握了吗？</p>
+            <p className="text-xs text-gray-500 mb-3">
+              只有你明确选择「已掌握」或「未掌握」才会记录掌握度；选「跳过」不改变掌握度。
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              <button onClick={() => handleKnowledgeSelfAssess('mastered')}
+                className="px-3 py-2.5 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 transition-colors">
+                <span className="inline-flex items-center gap-1.5"><CuteIcon name="checkCircle" size={15} />已掌握</span>
+              </button>
+              <button onClick={() => handleKnowledgeSelfAssess('notMastered')}
+                className="px-3 py-2.5 bg-rose-600 text-white rounded-lg text-sm font-medium hover:bg-rose-700 transition-colors">
+                <span className="inline-flex items-center gap-1.5"><CuteIcon name="warning" size={15} />未掌握</span>
+              </button>
+              <button onClick={() => handleKnowledgeSelfAssess('skipped')}
+                className="px-3 py-2.5 bg-white text-gray-600 border border-gray-200 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors">
+                跳过
+              </button>
+            </div>
           </div>
         </div>
       </div>
