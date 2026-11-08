@@ -59,3 +59,59 @@ test('试卷批改输出必须完整、无重复题号且分数和类型有效',
   ]
   for (const result of results) assert.equal(validateGradedExamResults(result, questions).ok, false)
 })
+
+
+// ==================== ST-P0-03: grade-exam 分数与正误一致性 ====================
+
+test('ST-P0-03 grade-exam: 模型自报 isCorrect 与得分离散时按项目规则重算', () => {
+  const questions = [{ index: 1, points: 20 }]
+  const cases = [
+    [4, true, false],    // 20% 得分却报正确
+    [5, true, false],    // 25%
+    [11.9, true, false], // 59.5% 仍不足 60%
+    [12, false, true],   // 60% 达标却报错误
+    [20, false, true],   // 满分却报错误
+    [0, true, false],    // 0 分却报正确
+  ]
+  for (const [score, modelSays, expected] of cases) {
+    const r = validateGradedExamResults([{ questionIndex: 1, score, isCorrect: modelSays }], questions)
+    assert.equal(r.ok, true)
+    assert.equal(r.gradedResults[0].score, score, '分数本身合法, 不应被改写')
+    assert.equal(r.gradedResults[0].isCorrect, expected,
+      '得分 ' + score + '/20: isCorrect 应以得分率规则为准, 而非模型自报 ' + modelSays)
+  }
+})
+
+test('ST-P0-03 grade-exam: 模型自报与规则一致时不改变结果', () => {
+  const r = validateGradedExamResults([
+    { questionIndex: 1, score: 16, isCorrect: true },
+    { questionIndex: 2, score: 0, isCorrect: false },
+  ], [{ index: 1, points: 20 }, { index: 2, points: 10 }])
+  assert.equal(r.ok, true)
+  assert.equal(r.gradedResults[0].isCorrect, true)
+  assert.equal(r.gradedResults[1].isCorrect, false)
+})
+
+test('ST-P0-03 grade-exam: 重算规则与 grading.js 的解答题阈值一致', () => {
+  const { normalizeGrading } = require('../src/utils/grading.js')
+  const questions = [{ index: 1, points: 20 }]
+  for (const score of [0, 1, 5, 11.9, 12, 13, 17, 20]) {
+    const r = validateGradedExamResults([{ questionIndex: 1, score, isCorrect: true }], questions)
+    const expected = normalizeGrading({ questionType: 'essay', score, maxScore: 20 }).isCorrect
+    assert.equal(r.gradedResults[0].isCorrect, expected, '得分 ' + score + '/20 的 isCorrect 应与 grading.js 一致')
+  }
+})
+
+test('ST-P0-03 grade-exam: 分数上限/非法数值/缺题等既有边界仍被拒绝', () => {
+  const questions = [{ index: 1, points: 10 }, { index: 2, points: 15 }]
+  const two = (first) => [first, { questionIndex: 2, score: 15, isCorrect: true }]
+  assert.equal(validateGradedExamResults(two({ questionIndex: 1, score: 10, isCorrect: true }), questions).ok, true, '满分合法')
+  assert.equal(validateGradedExamResults(two({ questionIndex: 1, score: 10.1, isCorrect: true }), questions).ok, false, '超出上限必须拒绝')
+  assert.equal(validateGradedExamResults(two({ questionIndex: 1, score: -1, isCorrect: false }), questions).ok, false, '负分必须拒绝')
+  assert.equal(validateGradedExamResults(two({ questionIndex: 1, score: NaN, isCorrect: true }), questions).ok, false, 'NaN 必须拒绝')
+  assert.equal(validateGradedExamResults(two({ questionIndex: 1, score: '8', isCorrect: true }), questions).ok, false, '字符串分数必须拒绝')
+  assert.equal(validateGradedExamResults(two({ questionIndex: 1, score: 5, isCorrect: 'true' }), questions).ok, false, '非布尔 isCorrect 必须拒绝')
+  assert.equal(validateGradedExamResults([{ questionIndex: 1, score: 5, isCorrect: false }], questions).ok, false, '缺题必须拒绝')
+})
+
+

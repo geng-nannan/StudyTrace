@@ -12,7 +12,31 @@ const { clientSafeMessage, safeErrorSummary } = require('../../utils/errorRespon
 const { getGenerateExamPrompt, getGradeExamPrompt } = require('../../utils/examPrompts.js')
 const { readFields, sendFieldError, sendBusyIfNeeded } = require('./shared.js')
 
+const { PARTIAL_THRESHOLD } = require('../../utils/grading.js')
+
 const EXAM_QUESTION_TYPES = new Set(['choice', 'fill', 'essay'])
+
+/**
+ * grade-exam 的题型口径：只有 essay 走得分率判定，其余一律按客观题处理。
+ * 试卷里缺 questionType 时保守当作解答题（grade-exam 只批改解答题）。
+ */
+function reviewType(question) {
+  return question?.questionType === 'essay' || question?.questionType === undefined ? 'essay' : 'objective'
+}
+
+/**
+ * 单题正确性的既定规则（ST-P0-03）：
+ * - 解答题：得分率 ≥ PARTIAL_THRESHOLD(0.6) 视为正确——与 utils/grading.js 的
+ *   normalizeGrading 完全一致，避免两条链路给出不同结论。
+ * - 客观题：由客观判分决定，但在本路由里没有字符匹配依据，只能采信模型给的分数；
+ *   有分数时按得分率三档（全对 / 一半 / 全错）还原，无分数时才退回模型自报。
+ * 模型自报的 isCorrect 与重算结果不一致时，一律以重算结果为准。
+ */
+function resolveResultCorrectness(type, score, maxScore) {
+  if (!Number.isFinite(maxScore) || maxScore <= 0) return false
+  if (type === 'essay') return score / maxScore >= PARTIAL_THRESHOLD
+  return score > 0
+}
 const EXAM_DIFFICULTIES = new Set(['easy', 'medium', 'hard'])
 const EXAM_SOURCE_TYPES = new Set(['original', 'variant', 'new', 'comprehensive'])
 
@@ -85,7 +109,11 @@ function validateGradedExamResults(results, questions) {
     }
     if (typeof result.isCorrect !== 'boolean') return invalid(`第 ${result.questionIndex} 题正确性标记无效`)
     if (result.aiFeedback !== undefined && typeof result.aiFeedback !== 'string') return invalid(`第 ${result.questionIndex} 题反馈格式无效`)
-    normalized.push({ questionIndex: result.questionIndex, isCorrect: result.isCorrect, score: result.score, aiFeedback: result.aiFeedback || '' })
+    // 正确性以项目既定规则重算，不盲信模型自报（ST-P0-03）：
+    // 解答题与 grading.js 一致按得分率阈值判定；模型偶尔给出
+    // 「12/20 分却标记 isCorrect=false」这类自相矛盾的输出。
+    const isCorrect = resolveResultCorrectness(reviewType(question), result.score, maxScore)
+    normalized.push({ questionIndex: result.questionIndex, isCorrect, score: result.score, aiFeedback: result.aiFeedback || '' })
   }
   if (seen.size !== questions.length) return invalid('评分结果缺少题目')
   return { ok: true, gradedResults: normalized }

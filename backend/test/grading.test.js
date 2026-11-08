@@ -203,3 +203,127 @@ test('阈值常量与文档一致', () => {
   assert.equal(FULL_THRESHOLD, 0.85)
   assert.equal(PARTIAL_THRESHOLD, 0.6)
 })
+
+
+// ==================== ST-P0-03: 分数舍入与正误一致性 ====================
+
+const near = (a, b) => Math.abs(a - b) < 1e-9
+const weightSum = pts => pts.reduce((s, p) => s + p.weight, 0)
+
+test('ST-P0-03 复现回归: 4 分题 3 个等权得分点全 hit 必须精确 4 分(不是 3.9)', () => {
+  const r = normalizeGrading({
+    questionType: 'essay',
+    maxScore: 4,
+    scorePoints: [
+      { point: 'A', weight: 1, hit: 'hit' },
+      { point: 'B', weight: 1, hit: 'hit' },
+      { point: 'C', weight: 1, hit: 'hit' },
+    ],
+  })
+  assert.equal(r.score, 4, '逐项四舍五入曾把 3 x 1.3 变成 3.9')
+  assert.equal(r.verdict, 'full')
+  assert.equal(r.isCorrect, true)
+  assert.ok(near(weightSum(r.scorePoints), 4), '得分点权重之和必须精确等于满分')
+})
+
+test('ST-P0-03 4 分题 3 个等权得分点全 miss 必须精确 0 分', () => {
+  const r = normalizeGrading({
+    questionType: 'essay',
+    maxScore: 4,
+    scorePoints: [
+      { point: 'A', weight: 1, hit: 'miss' },
+      { point: 'B', weight: 1, hit: 'miss' },
+      { point: 'C', weight: 1, hit: 'miss' },
+    ],
+  })
+  assert.equal(r.score, 0)
+  assert.equal(r.verdict, 'weak')
+  assert.equal(r.isCorrect, false)
+})
+
+test('ST-P0-03 部分命中的分数之和精确等于得分点权重之和', () => {
+  const patterns = [
+    ['hit', 'partial', 'miss'],
+    ['hit', 'hit', 'miss'],
+    ['partial', 'partial', 'partial'],
+    ['hit', 'partial', 'partial'],
+  ]
+  for (const hits of patterns) {
+    const pts = hits.map((hit, i) => ({ point: 'P' + i, weight: 1, hit }))
+    const r = normalizeGrading({ questionType: 'essay', maxScore: 4, scorePoints: pts })
+    const exact = r.scorePoints.reduce((sum, p) => {
+      if (p.hit === 'hit') return sum + p.weight
+      if (p.hit === 'partial') return sum + p.weight / 2
+      return sum
+    }, 0)
+    assert.ok(near(r.score, exact), hits.join(',') + ': 总分 ' + r.score + ' 应等于逐项合计 ' + exact)
+    assert.ok(near(weightSum(r.scorePoints), 4), '权重之和必须精确等于满分')
+  }
+})
+
+test('ST-P0-03 权重合计永不越界: 5 个等权得分点全 hit 仍为 4 分', () => {
+  const pts = Array.from({ length: 5 }, (_, i) => ({ point: 'P' + i, weight: 1, hit: 'hit' }))
+  const r = normalizeGrading({ questionType: 'essay', maxScore: 4, scorePoints: pts })
+  assert.equal(r.scorePoints.length, 5, '得分点上限为 6, 5 条应全部保留')
+  assert.ok(near(weightSum(r.scorePoints), 4), '权重之和应精确为 4, 实际 ' + weightSum(r.scorePoints))
+  assert.equal(r.score, 4)
+})
+
+test('ST-P0-03 余数分配: 等权 3 点按最大余数法分到 1.4/1.3/1.3(合计精确)', () => {
+  const pts = normalizeScorePoints([
+    { point: 'A', weight: 1, hit: 'hit' },
+    { point: 'B', weight: 1, hit: 'hit' },
+    { point: 'C', weight: 1, hit: 'hit' },
+  ], 4)
+  const weights = pts.map(p => p.weight).sort((a, b) => b - a)
+  assert.deepEqual(weights, [1.4, 1.3, 1.3])
+  assert.ok(near(weightSum(pts), 4))
+})
+
+test('ST-P0-03 余数分配尊重原始比例: 3:1 权重在 4 分题上精确为 3/1', () => {
+  const pts = normalizeScorePoints([
+    { point: 'A', weight: 3, hit: 'hit' },
+    { point: 'B', weight: 1, hit: 'hit' },
+  ], 4)
+  assert.deepEqual(pts.map(p => p.weight), [3, 1])
+})
+
+test('ST-P0-03 权重全缺失时平均分配且合计精确等于满分', () => {
+  const pts = normalizeScorePoints([
+    { point: 'A', hit: 'hit' },
+    { point: 'B', hit: 'hit' },
+    { point: 'C', hit: 'hit' },
+  ], 4)
+  assert.ok(near(weightSum(pts), 4), '合计应精确为 4')
+  assert.equal(pts[0].weight, 1.4)
+})
+
+test('ST-P0-03 非法/负数/缺失权重不破坏合计精度', () => {
+  const pts = normalizeScorePoints([
+    { point: 'A', weight: -5, hit: 'hit' },
+    { point: 'B', weight: 'abc', hit: 'hit' },
+    { point: 'C', weight: 2, hit: 'miss' },
+  ], 4)
+  assert.ok(near(weightSum(pts), 4))
+  assert.equal(pts[2].weight, 4)
+})
+
+test('ST-P0-03 4 分题各分值下合计都精确(1..6 条等权)', () => {
+  for (let n = 1; n <= 6; n++) {
+    const pts = Array.from({ length: n }, (_, i) => ({ point: 'P' + i, weight: 1, hit: 'hit' }))
+    const r = normalizeGrading({ questionType: 'essay', maxScore: 4, scorePoints: pts })
+    assert.ok(near(weightSum(r.scorePoints), 4), n + ' 条等权: 权重合计 ' + weightSum(r.scorePoints) + ' 应为 4')
+    assert.equal(r.score, 4, n + ' 条全 hit 应为满分')
+  }
+})
+
+test('ST-P0-03 小数满分(6.5 分)同样不漂移', () => {
+  const pts = normalizeScorePoints([
+    { point: 'A', weight: 1, hit: 'hit' },
+    { point: 'B', weight: 1, hit: 'hit' },
+    { point: 'C', weight: 1, hit: 'hit' },
+  ], 6.5)
+  assert.ok(near(weightSum(pts), 6.5), '合计应精确为 6.5, 实际 ' + weightSum(pts))
+})
+
+
