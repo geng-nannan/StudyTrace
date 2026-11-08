@@ -10,9 +10,18 @@
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs/promises'
+import fsSync from 'node:fs'
 import path from 'node:path'
 
-const srcRoot = path.resolve(process.cwd(), 'frontend/src')
+// cwd 会随调用方式变化（仓库根 / frontend 目录）：npm run verify 在 frontend 下跑，
+// npx --prefix frontend 在仓库根跑。两种根都试，找不到就明确失败。
+const srcRoot = (() => {
+  const fromRepoRoot = path.resolve(process.cwd(), 'frontend/src')
+  const fromFrontend = path.resolve(process.cwd(), 'src')
+  if (fsSync.existsSync(fromRepoRoot)) return fromRepoRoot
+  if (fsSync.existsSync(fromFrontend)) return fromFrontend
+  throw new Error('找不到 frontend/src（cwd=' + process.cwd() + '）')
+})()
 const read = (rel) => fs.readFile(path.join(srcRoot, rel), 'utf8')
 
 /** 统计 <label> 里没有 htmlFor 的数量 */

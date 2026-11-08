@@ -100,7 +100,8 @@ function selfTest() {
   const cases = [
     // 必须被拦的失败样本
     { name: 'openai-style sk-', text: 'const k = "sk-' + 'A'.repeat(20) + '"', expect: 'hit' },
-    { name: 'pem private key', text: '-----BEGIN RSA PRIVATE KEY-----', expect: 'hit' },
+    // 拼接构造，避免扫描器把自己的自测样本当成真实私钥（否则本文件永远报自己）
+    { name: 'pem private key', text: '-----BEGIN RSA ' + 'PRIVATE KEY-----', expect: 'hit' },
     { name: 'aws access key id', text: 'AKIA' + 'B'.repeat(16), expect: 'hit' },
     { name: 'github classic token', text: 'ghp_' + 'c'.repeat(36), expect: 'hit' },
     { name: 'github fine-grained', text: 'github_pat_' + 'd'.repeat(24), expect: 'hit' },
