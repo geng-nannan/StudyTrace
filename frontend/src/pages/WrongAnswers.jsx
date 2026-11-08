@@ -874,7 +874,7 @@ export default function WrongAnswers() {
                 </button>
               )}
               <button onClick={() => handleManualSubmit()} disabled={manualVerify.verifying}
-                className="px-6 py-2.5 text-sm font-medium bg-primary text-white rounded-xl hover:bg-primary/90 shadow-sm transition-all disabled:opacity-60">
+                className="px-5 py-2.5 text-sm font-medium bg-primary text-white rounded-xl hover:bg-primary/90 shadow-sm transition-all disabled:opacity-60">
                 {manualVerify.verifying ? (
                   <span className="inline-flex items-center gap-1.5">
                     <CuteIcon name="refresh" size={16} />AI 核验中...

@@ -60,7 +60,7 @@ export default function ExamCard({ paper, onTake, onResult, onDelete }) {
         {!isGraded && (
           <button
             onClick={onTake}
-            className="flex-1 text-sm py-1.5 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors"
+            className="flex-1 px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors"
           >
             {paper.status === 'in_progress' ? '继续作答' : '开始作答'}
           </button>

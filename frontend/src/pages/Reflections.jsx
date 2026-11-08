@@ -398,7 +398,7 @@ export default function Reflections() {
                   </button>
                   <button
                     onClick={handleSave}
-                    className="px-6 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
+                    className="px-5 py-2.5 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
                   >
                     💾 保存反思
                   </button>

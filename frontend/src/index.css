@@ -10,6 +10,35 @@
   --font-lg: 18px;
   --font-xl: 20px;
   --font-2xl: 24px;
+
+  /* ==================== ST-P1-06 设计 token ====================
+     只收录盘点里「真正重复出现」的结构性取值（见 docs/VISUAL-AUDIT.md）。
+     品牌主色仍由 tailwind.config.js 的 primary 定义，这里不再重复。
+     圆角/阴影与 tailwind 的同名档位一一对应，所以既能给 CSS 也能给内联样式用。 */
+  --st-radius-sm: 6px;    /* 小徽标、紧凑标签 */
+  --st-radius-md: 8px;    /* rounded-lg：按钮、输入框、卡片内元素 */
+  --st-radius-lg: 12px;   /* rounded-xl：主要卡片 */
+  --st-radius-xl: 16px;   /* rounded-2xl：弹窗、大面板 */
+
+  --st-shadow-sm: 0 1px 2px rgba(15, 23, 42, .06);
+  --st-shadow-md: 0 4px 12px rgba(15, 23, 42, .10);
+  --st-shadow-lg: 0 12px 32px rgba(15, 23, 42, .16);
+
+  /* 层级：只登记会让「谁盖住谁」产生歧义的几档 */
+  --st-z-dropdown: 20;
+  --st-z-overlay: 40;
+  --st-z-modal: 50;
+  --st-z-sheet: 60;      /* 移动端底部面板、四角编辑器 */
+  --st-z-toast: 9999;
+
+  /* 控件高度：同一种控件在任何页面都应是同一高度 */
+  --st-control-h-sm: 28px;
+  --st-control-h-md: 36px;
+  --st-control-h-lg: 44px;
+
+  --st-gap-tight: 4px;
+  --st-gap-base: 8px;
+  --st-gap-loose: 12px;
 }
 
 .font-size-sm {
@@ -496,6 +525,17 @@ body { overflow-x: clip; }
   align-items: center;
   justify-content: center;
 }
+
+/* ==================== ST-P1-06 共享组件的取值来源 ====================
+   这几个工具类把 token 接到实际渲染上：颜色只有一处定义，
+   深色模式下也只在这里覆盖一次，不再让每个组件各写一遍 .dark 变体。 */
+.st-text-muted { color: #6b7280; }      /* gray-500：次要文字 */
+.st-text-subtle { color: #9ca3af; }     /* gray-400：辅助文字 */
+.st-text-strong { color: #1f2937; }     /* gray-800：正文强调 */
+
+.dark .st-text-muted { color: #cbd5e1; }
+.dark .st-text-subtle { color: #94a3b8; }
+.dark .st-text-strong { color: #e2e8f0; }
 
 /* 平滑滚动 */
 .smooth-scroll {

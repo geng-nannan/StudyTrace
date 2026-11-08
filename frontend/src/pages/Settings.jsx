@@ -490,7 +490,7 @@ function DataSettings() {
         <div className="flex gap-3">
           <button onClick={handleExport}
             {...exportBtn.handlers} style={exportBtn.style}
-            className="flex-1 px-4 py-3 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary-dark transition-colors shadow-lg shadow-primary/25">
+            className="flex-1 px-4 py-2.5 bg-primary text-white rounded-xl text-sm font-medium hover:bg-primary/90 transition-colors shadow-lg shadow-primary/25">
             <span className="inline-flex items-center gap-1.5"><CuteIcon name="download" size={16} decorative={false} />导出全部数据</span>
           </button>
           <button onClick={() => fileInputRef.current?.click()}
@@ -1013,7 +1013,7 @@ function AccountSettings() {
               onClick={handleLogin}
               disabled={!isSupabaseReady()}
               {...btn.handlers} style={btn.style}
-              className="px-6 py-2.5 bg-primary text-white rounded-xl font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+              className="px-5 py-2.5 bg-primary text-white rounded-xl font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
             >
               登录 / 注册
             </button>

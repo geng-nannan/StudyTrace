@@ -687,7 +687,7 @@ export default function WrongAnswerDetail() {
                       onKeyDown={e => { if (e.key === 'Enter') handleCreateKp() }}
                       placeholder="输入名称创建..." className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded-lg" />
                     <button onClick={handleCreateKp} disabled={!newKpName.trim()}
-                      className="px-3 py-2 text-sm bg-primary text-white rounded-lg font-medium disabled:opacity-50">创建</button>
+                      className="px-4 py-2 text-sm bg-primary text-white rounded-lg font-medium hover:bg-primary/90 transition-colors disabled:opacity-50">创建</button>
                   </div>
                 </div>
               )}

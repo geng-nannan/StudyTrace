@@ -403,7 +403,7 @@ export default function Flashcards() {
                   <button onClick={handleCloseEditor}
                     className="px-4 py-1.5 text-sm text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">取消</button>
                   <button onClick={handleSave} disabled={!formFront.trim() || !formBack.trim()}
-                    className="px-4 py-1.5 text-sm bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50">
+                    className="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors disabled:opacity-50">
                     {editingCard ? '保存' : '创建'}
                   </button>
                 </div>
@@ -443,7 +443,7 @@ export default function Flashcards() {
               <button onClick={() => setShowImport(false)}
                 className="px-5 py-2 text-gray-600 hover:bg-gray-100 rounded-lg transition-colors">取消</button>
               <button onClick={handleImport} disabled={!importText.trim()}
-                className="px-5 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 disabled:opacity-50">导入</button>
+                className="px-5 py-2.5 bg-primary text-white rounded-lg hover:bg-primary/90 disabled:opacity-50">导入</button>
             </div>
           </div>
         </div>

@@ -562,12 +562,13 @@ function MyComponent() {
           color: #d1d5db;
         }
 
-        .status-on {
-          color: #34d399 !important;
+        /* 作用域已限定在 .click-effects-demo 内，父选择器优先级已高于全局，无需强制覆盖 */
+        .click-effects-demo .status-on {
+          color: #34d399;
         }
 
-        .status-off {
-          color: #f87171 !important;
+        .click-effects-demo .status-off {
+          color: #f87171;
         }
 
         /* 危险面板 */

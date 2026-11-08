@@ -8,6 +8,7 @@ import CuteIcon from '../components/CuteIcon.jsx'
 import GuidedEmptyState from '../components/guidance/GuidedEmptyState.jsx'
 import { getMonday, toLocalDateKey, parseLocalDate } from '../utils/date.js'
 import { formatDateShort } from '../utils/format.js'
+import InlineSpinner from '../components/shared/InlineSpinner.jsx'
 import { useModalA11y } from '../hooks/useModalA11y.js'
 
 const DAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
@@ -314,7 +315,7 @@ export default function Planner() {
                   shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {plannerGenerating ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <InlineSpinner size="sm" />
                 ) : (
                   <Sparkles className="w-4 h-4" />
                 )}
@@ -408,7 +409,7 @@ export default function Planner() {
                 <div key={task.id} className="flex items-center gap-3 bg-white rounded-lg px-3 py-2">
                   <button onClick={() => toggleStudyTaskStatus(task.id)} className="flex-shrink-0">
                     {task.status === 'in-progress' ? (
-                      <Loader2 className="w-5 h-5 text-amber-500 animate-spin" />
+                      <InlineSpinner size="md" className="text-amber-500" />
                     ) : (
                       <Circle className="w-5 h-5 text-gray-400 hover:text-green-500 transition-colors" />
                     )}
@@ -812,7 +813,7 @@ function DayColumn({ date, label, tasks, isToday, onToggle, onDelete }) {
               {task.status === 'completed' ? (
                 <CheckCircle2 className="w-3.5 h-3.5 text-green-500 mt-0.5 flex-shrink-0" />
               ) : task.status === 'in-progress' ? (
-                <Loader2 className="w-3.5 h-3.5 text-amber-500 mt-0.5 flex-shrink-0 animate-spin" />
+                <InlineSpinner size="sm" className="text-amber-500 mt-0.5 flex-shrink-0" />
               ) : (
                 <Circle className="w-3.5 h-3.5 text-gray-300 mt-0.5 flex-shrink-0" />
               )}

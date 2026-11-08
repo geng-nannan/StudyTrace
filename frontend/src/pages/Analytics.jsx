@@ -11,6 +11,7 @@ import {
 } from '../services/learningProgress.js'
 import { BarChart3, BookOpen, Layers, TrendingUp } from 'lucide-react'
 import CuteIcon from '../components/CuteIcon.jsx'
+import InlineEmptyState from '../components/shared/InlineEmptyState.jsx'
 import { PRODUCT_TERMS } from '../config/product.js'
 
 const TABS = [
@@ -260,7 +261,7 @@ export default function Analytics() {
                     <p className="text-xs text-gray-400 mt-2">最近 30 天错题复测正确率</p>
                   </div>
                 ) : (
-                  <p className="text-sm text-gray-400">暂无数据</p>
+                  <InlineEmptyState />
                 )}
               </div>
 
@@ -280,7 +281,7 @@ export default function Analytics() {
                     <p className="text-xs text-gray-400 mt-2">掌握度 ≥ 80% 的知识点占比</p>
                   </div>
                 ) : (
-                  <p className="text-sm text-gray-400">暂无数据</p>
+                  <InlineEmptyState />
                 )}
               </div>
             </div>
@@ -309,7 +310,7 @@ export default function Analytics() {
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-gray-400">暂无数据</p>
+                <InlineEmptyState />
               )}
             </div>
 
@@ -393,7 +394,7 @@ export default function Analytics() {
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-gray-400 text-center py-4">暂无数据</p>
+                <InlineEmptyState />
               )}
             </div>
 
