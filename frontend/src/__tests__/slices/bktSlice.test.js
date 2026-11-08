@@ -65,17 +65,19 @@ describe('bktSlice — Synchronous Operations', () => {
   it('should update BKT for a correct answer (sync)', () => {
     const result = store.getState().updateBKT('1', true, { useWorker: false })
     expect(result).toBeTruthy()
-    expect(result.pL).toBeGreaterThan(0.5) // should increase
-    expect(result.totalAttempts).toBe(1)
-    expect(result.totalCorrect).toBe(1)
+    expect(result.success).toBe(true)
+    expect(result.params.pL).toBeGreaterThan(0.5) // should increase
+    expect(result.params.totalAttempts).toBe(1)
+    expect(result.params.totalCorrect).toBe(1)
   })
 
   it('should update BKT for an incorrect answer (sync)', () => {
     const result = store.getState().updateBKT('1', false, { useWorker: false })
     expect(result).toBeTruthy()
-    expect(result.pL).toBeLessThan(0.5) // should decrease
-    expect(result.totalAttempts).toBe(1)
-    expect(result.totalCorrect).toBe(0)
+    expect(result.success).toBe(true)
+    expect(result.params.pL).toBeLessThan(0.5) // should decrease
+    expect(result.params.totalAttempts).toBe(1)
+    expect(result.params.totalCorrect).toBe(0)
   })
 
   it('should persist params in state', () => {

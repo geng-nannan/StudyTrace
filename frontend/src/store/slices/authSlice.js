@@ -4,6 +4,12 @@
  */
 import { supabase, isSupabaseReady, isOnline } from '../../lib/supabase.js'
 import { saveDataSync, loadDataSync } from '../../utils/storage.js'
+import {
+  evaluatePassword,
+  recoveryReducer,
+  RECOVERY_INITIAL_STATE,
+  classifyRecoveryError,
+} from '../../utils/passwordRecovery.js'
 
 /** 同步去抖定时器 */
 let syncTimer = null
@@ -19,6 +25,9 @@ export const createAuthSlice = (set, get) => ({
   authError: null,               // 错误信息
   syncStatus: 'idle',            // 'idle' | 'syncing' | 'error' | 'offline'
   lastSyncAt: loadDataSync('smartstudy_last_sync_at') || null,
+
+  // ST-P0-05 密码重置闭环：idle|requesting|sent|ready|submitting|updated|expired|error
+  authRecovery: { ...RECOVERY_INITIAL_STATE },
 
   // ==================== Auth Actions ====================
 
@@ -57,7 +66,24 @@ export const createAuthSlice = (set, get) => ({
     // 监听认证状态变更
     supabase.auth.onAuthStateChange(async (event, session) => {
       console.log('[Auth] 状态变更:', event)
+      if (event === 'PASSWORD_RECOVERY') {
+        // ST-P0-05：邮件回跳兑换出 recovery 会话。此时用户「已登录但只能改密码」，
+        // 不拉取云端数据（那会把未改密状态当成正常登录）。
+        get().beginPasswordRecovery(session?.user?.email ?? null)
+        return
+      }
+      if (event === 'USER_UPDATED') {
+        // 改密成功：Supabase 不会同时发 SIGNED_IN，这里同步本地会话主体
+        if (session?.user) {
+          set({ supabaseUser: { id: session.user.id, email: session.user.email } })
+        }
+        return
+      }
       if (event === 'SIGNED_IN' && session?.user) {
+        if (get().authRecovery?.status !== 'idle') {
+          // 恢复会话期间不当作正常登录，避免把用户带进主应用
+          return
+        }
         set({
           supabaseUser: { id: session.user.id, email: session.user.email },
           authError: null,
@@ -169,21 +195,116 @@ export const createAuthSlice = (set, get) => ({
     }
   },
 
-  /** 发送密码重置邮件 */
+  /**
+   * 发送密码重置邮件
+   *
+   * ST-P0-05：redirectTo 指向 /auth?type=recovery；Supabase 会把 recovery token 放在 URL hash 里，
+   * 由客户端（detectSessionInUrl: true）兑换成会话并发出 PASSWORD_RECOVERY。
+   * 这里只记录状态与邮箱，不记录 token。
+   */
   resetPassword: async (email) => {
+    if (!isSupabaseReady()) {
+      set({ authRecovery: recoveryReducer(get().authRecovery, { type: 'REQUEST_FAIL', error: '云服务未配置' }) })
+      return { success: false, error: '云服务未配置' }
+    }
+
+    const normalizedEmail = String(email || '').trim()
+    if (!normalizedEmail) {
+      return { success: false, error: '请输入邮箱地址' }
+    }
+
+    set({ authRecovery: recoveryReducer(get().authRecovery, { type: 'REQUEST' }) })
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+        redirectTo: window.location.origin + '/auth?reset=true',
+      })
+      if (error) throw error
+
+      set({ authRecovery: recoveryReducer(get().authRecovery, { type: 'REQUEST_OK', email: normalizedEmail }) })
+      return { success: true }
+    } catch (err) {
+      console.warn('[Auth] resetPassword 失败')
+      const { message } = classifyRecoveryError(err)
+      set({ authRecovery: recoveryReducer(get().authRecovery, { type: 'REQUEST_FAIL', error: message }) })
+      return { success: false, error: message }
+    }
+  },
+
+  /** 进入恢复模式（PASSWORD_RECOVERY 事件 / 页面判定到 recovery 回跳时调用） */
+  beginPasswordRecovery: (email = null) => {
+    set({
+      authRecovery: { ...recoveryReducer(get().authRecovery, { type: 'RECOVERY_READY' }), email: email || get().authRecovery?.email || null },
+    })
+  },
+
+  /** 标记恢复链接无效或过期 */
+  markPasswordRecoveryExpired: (error = null) => {
+    set({ authRecovery: recoveryReducer(get().authRecovery, { type: 'LINK_EXPIRED', error }) })
+  },
+
+  /** 结束恢复模式（回到普通登录态语义） */
+  endPasswordRecovery: () => {
+    set({ authRecovery: recoveryReducer(get().authRecovery, { type: 'RESET' }) })
+  },
+
+  /**
+   * 用当前恢复会话设置新密码
+   *
+   * 前置：PASSWORD_RECOVERY 已兑换出会话（否则 Supabase 返回 Auth session missing）。
+   * 约束：密码只作为 updateUser 参数传递，不写 localStorage / 不进 console / 不进 URL。
+   * @returns {Promise<{success: boolean, error?: string, expired?: boolean}>}
+   */
+  updatePassword: async (newPassword, confirmPassword) => {
+    const state = get()
+    // 重复提交：已在进行中直接拒绝，不产生第二个请求
+    if (state.authRecovery?.status === 'submitting') {
+      return { success: false, error: '正在保存，请稍候' }
+    }
+
     if (!isSupabaseReady()) {
       return { success: false, error: '云服务未配置' }
     }
 
+    const password = typeof newPassword === 'string' ? newPassword : ''
+    if (typeof confirmPassword === 'string' && password !== confirmPassword) {
+      set({ authRecovery: recoveryReducer(state.authRecovery, { type: 'UPDATE_FAIL', error: '两次输入的密码不一致' }) })
+      return { success: false, error: '两次输入的密码不一致' }
+    }
+
+    const strength = evaluatePassword(password)
+    if (!strength.ok) {
+      const message = `密码强度不足：${strength.reasons.join('，')}`
+      set({ authRecovery: recoveryReducer(state.authRecovery, { type: 'UPDATE_FAIL', error: message }) })
+      return { success: false, error: message }
+    }
+
+    set({ authRecovery: recoveryReducer(state.authRecovery, { type: 'UPDATE_START' }) })
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: window.location.origin + '/auth?reset=true',
-      })
-      if (error) throw error
+      const { data, error } = await supabase.auth.updateUser({ password })
+      if (error) {
+        const classified = classifyRecoveryError(error)
+        set({
+          authRecovery: recoveryReducer(get().authRecovery, classified.expired
+            ? { type: 'LINK_EXPIRED', error: classified.message }
+            : { type: 'UPDATE_FAIL', error: classified.message }),
+        })
+        return { success: false, error: classified.message, expired: classified.expired }
+      }
+
+      set({ authRecovery: recoveryReducer(get().authRecovery, { type: 'UPDATE_OK' }) })
+      if (data?.user) {
+        set({ supabaseUser: { id: data.user.id, email: data.user.email } })
+      }
       return { success: true }
     } catch (err) {
-      console.error('[Auth] resetPassword 失败:', err)
-      return { success: false, error: translateAuthError(err) }
+      console.warn('[Auth] updatePassword 失败')
+      const { message, expired } = classifyRecoveryError(err)
+      set({
+        authRecovery: recoveryReducer(get().authRecovery, expired
+          ? { type: 'LINK_EXPIRED', error: message }
+          : { type: 'UPDATE_FAIL', error: message }),
+      })
+      return { success: false, error: message, expired }
     }
   },
 

@@ -2,11 +2,12 @@
  * 认证页面 — 登录 / 注册 / 重置密码
  * 独立页面，不渲染 Layout（无侧边栏）
  */
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useApplePress } from '../utils/applePress.js'
 import { safeReturnTo } from '../utils/safeReturnTo.js'
+import { evaluatePassword, isRecoveryCallbackUrl } from '../utils/passwordRecovery.js'
 import LoadingSpinner from '../components/LoadingSpinner.jsx'
 import { PRODUCT } from '../config/product.js'
 
@@ -20,6 +21,11 @@ export default function AuthPage() {
   const signIn = useStore((s) => s.signIn)
   const signUp = useStore((s) => s.signUp)
   const resetPassword = useStore((s) => s.resetPassword)
+  // ST-P0-05 密码重置闭环
+  const authRecovery = useStore((s) => s.authRecovery)
+  const updatePassword = useStore((s) => s.updatePassword)
+  const beginPasswordRecovery = useStore((s) => s.beginPasswordRecovery)
+  const endPasswordRecovery = useStore((s) => s.endPasswordRecovery)
 
   const [mode, setMode] = useState('login') // 'login' | 'register' | 'reset'
   const [email, setEmail] = useState('')
@@ -29,16 +35,37 @@ export default function AuthPage() {
   const [loading, setLoading] = useState(false)
   const [successMsg, setSuccessMsg] = useState('')
 
+  // 恢复模式：URL 回跳标记 + store 恢复状态共同决定
+  const recoveryFromUrl = isRecoveryCallbackUrl(
+    typeof window !== 'undefined' ? window.location.href : (searchParams.toString() ? '?' + searchParams.toString() : '')
+  ) || searchParams.get('reset') === 'true' || searchParams.get('type') === 'recovery'
+  const recoveryStatus = authRecovery?.status || 'idle'
+  const isRecoveryMode = recoveryFromUrl || ['ready', 'submitting', 'updated', 'expired'].includes(recoveryStatus)
+
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmNewPassword, setConfirmNewPassword] = useState('')
+  const [recoveryDone, setRecoveryDone] = useState(false)
+  const submittingRef = useRef(false)
+
+  // 回跳落地：进入恢复模式。URL 里不带任何可用会话时 Supabase 会返回
+  // Auth session missing，这里只做状态初始化，不解析 token。
+  useEffect(() => {
+    if (recoveryFromUrl && recoveryStatus === 'idle') {
+      beginPasswordRecovery?.(null)
+    }
+  }, [recoveryFromUrl, recoveryStatus, beginPasswordRecovery])
+
   const loginBtn = useApplePress()
 
   // 登录成功后跳转
   useEffect(() => {
-    if (supabaseUser) {
+    // 恢复会话期间不是「登录成功」，不能把用户带走
+    if (supabaseUser && !isRecoveryMode) {
       // 只允许站内相对路径：挡住 /auth?returnTo=//evil.com 这类开放重定向（ST-AUD-014）
       const returnTo = safeReturnTo(searchParams.get('returnTo'))
       navigate(returnTo, { replace: true })
     }
-  }, [supabaseUser, navigate, searchParams])
+  }, [supabaseUser, navigate, searchParams, isRecoveryMode])
 
   // 清除错误
   useEffect(() => {
@@ -107,6 +134,51 @@ export default function AuthPage() {
     }
   }
 
+  /**
+   * 设置新密码（ST-P0-05）
+   * 提交中重复点击直接返回，不排队第二个请求。
+   */
+  const handleRecoverySubmit = async (e) => {
+    e.preventDefault()
+    if (submittingRef.current) return
+    setLocalError('')
+
+    if (newPassword !== confirmNewPassword) {
+      setLocalError('两次输入的密码不一致')
+      return
+    }
+    const strength = evaluatePassword(newPassword)
+    if (!strength.ok) {
+      setLocalError(`密码强度不足：${strength.reasons.join('，')}`)
+      return
+    }
+
+    submittingRef.current = true
+    setLoading(true)
+    try {
+      const result = await updatePassword(newPassword, confirmNewPassword)
+      if (result.success) {
+        // 成功即清空本地明文输入，并切到「已完成」视图
+        setNewPassword('')
+        setConfirmNewPassword('')
+        setRecoveryDone(true)
+      } else {
+        setLocalError(result.error || '保存失败，请稍后重试')
+      }
+    } catch {
+      setLocalError('保存失败，请稍后重试')
+    } finally {
+      submittingRef.current = false
+      setLoading(false)
+    }
+  }
+
+  const handleResendReset = () => {
+    endPasswordRecovery?.()
+    setMode('reset')
+    setLocalError('')
+  }
+
   const handleSkip = () => {
     navigate('/dashboard', { replace: true })
   }
@@ -133,6 +205,92 @@ export default function AuthPage() {
 
         {/* 表单卡片 */}
         <div className="bg-white rounded-2xl shadow-lg p-8 border border-gray-100">
+          {/* ============ ST-P0-05 恢复模式：设置新密码 ============ */}
+          {isRecoveryMode ? (
+            <div>
+              <h2 className="text-lg font-semibold text-gray-800 mb-2">设置新密码</h2>
+
+              {recoveryStatus === 'updated' || recoveryDone ? (
+                <div className="mb-4 p-3 bg-green-50 border border-green-200 rounded-lg text-sm text-green-700">
+                  新密码已保存，下次登录请使用新密码。
+                </div>
+              ) : recoveryStatus === 'expired' ? (
+                <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+                  <p>重置链接已失效或已被使用，请重新发送重置邮件。</p>
+                  <button
+                    onClick={handleResendReset}
+                    className="mt-2 font-medium text-amber-900 underline"
+                  >
+                    重新发送重置邮件
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <p className="text-sm text-gray-500 mb-4">
+                    请输入新密码。密码至少 8 位，需同时包含字母和数字。
+                  </p>
+
+                  {(localError || authRecovery?.error) && (
+                    <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+                      {localError || authRecovery?.error}
+                    </div>
+                  )}
+
+                  <form onSubmit={handleRecoverySubmit} className="space-y-4">
+                    <div>
+                      <label htmlFor="new-password" className="block text-sm font-medium text-gray-700 mb-1">
+                        新密码
+                      </label>
+                      <input
+                        id="new-password"
+                        aria-label="新密码"
+                        type="password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        autoComplete="new-password"
+                        className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm"
+                        disabled={loading}
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="confirm-new-password" className="block text-sm font-medium text-gray-700 mb-1">
+                        确认新密码
+                      </label>
+                      <input
+                        id="confirm-new-password"
+                        aria-label="确认新密码"
+                        type="password"
+                        value={confirmNewPassword}
+                        onChange={(e) => setConfirmNewPassword(e.target.value)}
+                        autoComplete="new-password"
+                        className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary/20 focus:border-primary outline-none transition-all text-sm"
+                        disabled={loading}
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full py-2.5 bg-primary text-white rounded-lg font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+                    >
+                      {loading ? '保存中...' : '保存新密码'}
+                    </button>
+                  </form>
+                </>
+              )}
+
+              <div className="mt-4 text-center text-sm">
+                <button
+                  onClick={() => { endPasswordRecovery?.(); setMode('login') }}
+                  className="text-gray-400 hover:text-primary transition-colors"
+                >
+                  ← 返回登录
+                </button>
+              </div>
+            </div>
+          ) : (
+          <>
           {/* 模式切换 */}
           <div className="flex mb-6 border-b border-gray-200">
             <button
@@ -270,6 +428,8 @@ export default function AuthPage() {
               </button>
             )}
           </div>
+          </>
+          )}
         </div>
 
         {/* 跳过登录 */}
