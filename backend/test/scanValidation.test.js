@@ -193,3 +193,49 @@ test('answerSource 非法值置为 undefined 并记账，不原样透传', () =>
   assert.equal(validateScanQuestion(q({}), 0).question.answerSource, undefined)
   assert.equal(validateScanQuestion(q({ answerSource: '' }), 0).warnings.length, 0)
 })
+// ── ST-P0-01：passageText 必须穿透校验层 ─────────────────────────
+
+test('passageText 逐字透传：换行、标点、文言文与英文都不丢', () => {
+  // 校验层曾经根本没有这个字段：扫描路由里的
+  // typeof q.passageText === 'string' 恒为假，阅读材料恒被写成空串。
+  const passage = '予观夫巴陵胜状，在洞庭一湖。\n\n"衔远山，吞长江；浩浩汤汤，横无际涯。"\n\nThe passage above (from Fan Zhongyan) reads: “Xian Yuan Shan, Tun Chang Jiang” — 12 words.'
+  const out = validateScanQuestion(q({ passageText: passage }), 0)
+  assert.equal(out.question.passageText, passage, '材料原文必须逐字保留（含换行与中英标点）')
+})
+
+test('无材料的题目 passageText 恒为空串，绝不复制题干凑数', () => {
+  const missing = validateScanQuestion(q({}), 0)
+  assert.equal(missing.question.passageText, '')
+  const blank = validateScanQuestion(q({ passageText: '   \n  ' }), 0)
+  assert.equal(blank.question.passageText, '', '纯空白材料按「没有材料」处理')
+  // 关键：材料为空时不能拿 questionText 顶上
+  assert.notEqual(missing.question.passageText, missing.question.questionText)
+  assert.equal(missing.question.passageText, '')
+})
+
+test('passageText 非文本值一律收敛为空串，不抛异常（与题干同一套 coerceText 规则）', () => {
+  for (const value of [null, undefined, {}, [], true, false]) {
+    const out = validateScanQuestion(q({ passageText: value }), 0)
+    assert.equal(out.question.passageText, '', `passageText=${JSON.stringify(value)} 应收敛为空串`)
+  }
+  // 数字与题干同规：有限数字收敛成字符串（模型偶尔把材料写成数字段落）
+  assert.equal(validateScanQuestion(q({ passageText: 2024 }), 0).question.passageText, '2024')
+})
+
+test('passageText 沿用 MAX_TEXT_CHARS 限额，超长截断而不是整批失败', () => {
+  const long = '甲'.repeat(8000 + 500)
+  const batch = validateScanQuestions([q({ passageText: long })])
+  assert.equal(batch.ok, true)
+  assert.equal(batch.questions[0].passageText.length, 8000, '限额必须与题干一致，不得为材料单独放宽')
+})
+
+test('批级校验后材料仍在（空材料题不会因材料为空被丢弃）', () => {
+  const batch = validateScanQuestions([
+    q({ questionText: '阅读下面材料，回答问题', passageText: '材料原文\n第二段' }),
+    q({ questionText: '第二题', passageText: '' }),
+  ])
+  assert.equal(batch.ok, true)
+  assert.equal(batch.questions.length, 2)
+  assert.equal(batch.questions[0].passageText, '材料原文\n第二段')
+  assert.equal(batch.questions[1].passageText, '')
+})

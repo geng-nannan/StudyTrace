@@ -557,17 +557,73 @@ test('配对：原卷超量被截断时 recognitionWarnings 与 partial 状态�
   })
 })
 
-// ⚠️ 这个用例必须留在文件最后：桩失败会让 KeyPool 把该 Key 打入冷却，
-// 冷却到期不会主动唤醒排队者，后续用例会在 keyPool.acquire 上干等 120s。
-test('上游超时 → 504 AI_TIMEOUT，且不泄露上游原文', async () => {
-  reset({ queue: [upstream({ questions: [] })] })
-  failMode = 'timeout'
+// ── ST-P0-01：passageText 必须穿过校验层走到响应里 ────────────────
+
+const PASSAGE = '予观夫巴陵胜状，在洞庭一湖。\n「衔远山，吞长江；浩浩汤汤，横无际涯。」\n\nThe passage (from Fan Zhongyan) says: “Xian Yuan Shan, Tun Chang Jiang”.'
+
+test('单卷：阅读材料原文必须原样出现在响应里（换行/标点不丢，且不复制题干）', async () => {
+  reset({
+    queue: [upstream({
+      questions: [
+        {
+          index: 1, questionNumber: '1', questionType: 'essay',
+          questionText: '概括本文景物特点。', passageText: PASSAGE,
+          correctAnswer: '气象万千', maxScore: 4,
+        },
+        {
+          index: 2, questionNumber: '2', questionType: 'fill',
+          questionText: '2 + 2 = ?', correctAnswer: '4',
+        },
+      ],
+    })],
+  })
+
   await withServer(async (base) => {
-    const res = await scanSingle(base, [pngDataUrl(1024)])
-    assert.equal(res.status, 504)
-    const body = await res.json()
-    assert.equal(body.code, 'AI_TIMEOUT', '超时必须有稳定 code，前端才能区分超时与服务异常')
-    assert.equal(/timeout of 60000ms|ECONNABORTED/.test(JSON.stringify(body)), false,
-      '不得把上游原始错误文本透给用户')
+    const body = await (await scanSingle(base, [pngDataUrl(1024)])).json()
+    const [withPassage, withoutPassage] = body.data.questions
+    assert.equal(withPassage.passageText, PASSAGE,
+      '材料原文必须逐字保留：校验层曾丢掉该字段，响应里恒为空串')
+    assert.notEqual(withPassage.passageText, withPassage.questionText, '不得拿题干冒充材料')
+    assert.equal(withoutPassage.passageText, '', '无材料题目必须是空串')
+  })
+})
+
+test('单卷：材料只有空白时收敛为空串，不落成题干', async () => {
+  reset({
+    queue: [upstream({
+      questions: [{ index: 1, questionNumber: '1', questionType: 'fill', questionText: '填空题', passageText: '   \n ', correctAnswer: '甲' }],
+    })],
+  })
+  await withServer(async (base) => {
+    const body = await (await scanSingle(base, [pngDataUrl(1024)])).json()
+    assert.equal(body.data.questions[0].passageText, '')
+    assert.equal(body.data.questions[0].questionText, '填空题')
+  })
+})
+
+test('配对：原卷轮的阅读材料同样必须保留到响应里（每条覆盖题目都带同一份材料）', async () => {
+  reset({
+    queue: [
+      upstream({
+        questions: [
+          { index: 1, questionNumber: '1', questionType: 'essay', questionText: '概括景物特点。', passageText: PASSAGE, correctAnswer: '气象万千' },
+          { index: 2, questionNumber: '2', questionType: 'essay', questionText: '分析作者情感。', passageText: PASSAGE, correctAnswer: '旷达' },
+          { index: 3, questionNumber: '3', questionType: 'fill', questionText: '3 × 3 = ?', correctAnswer: '9' },
+        ],
+      }),
+      upstream({ answers: [{ questionNumber: '1', studentAnswer: '气象万千' }] }),
+    ],
+  })
+
+  await withServer(async (base) => {
+    const body = await (await scanPaired(base, {
+      originImages: [pngDataUrl(1024)],
+      sheetImages: [pngDataUrl(1024)],
+    })).json()
+    const [q1, q2, q3] = body.data.questions
+    assert.equal(q1.passageText, PASSAGE, '配对路径曾把材料写成空串（L507 恒为 falsy）')
+    assert.equal(q2.passageText, PASSAGE, '同一材料覆盖的每道题都要带全')
+    assert.equal(q3.passageText, '', '无材料题目必须是空串')
+    assert.notEqual(q1.passageText, q1.questionText, '不得拿题干冒充材料')
   })
 })

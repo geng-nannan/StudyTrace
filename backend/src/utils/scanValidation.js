@@ -114,6 +114,11 @@ function validateScanQuestion(raw, index) {
   const warnings = []
 
   const questionText = coerceText(src.questionText)
+  // 阅读材料（ST-P0-01）：语文/英语阅读题的原文与题干分开存。
+  // 这个字段曾在校验层被整个丢掉——路由里的 typeof q.passageText === 'string'
+  // 恒为假，材料原文恒被写成空串，学生复习时只能看到「概括本文景物特点」却看不到原文。
+  // 与题干同规：非字符串收敛为 ''、按 MAX_TEXT_CHARS 截断（不为材料单独放宽限额）。
+  const passageText = coerceText(src.passageText)
   const correctAnswer = coerceText(src.correctAnswer, MAX_ANSWER_CHARS)
 
   let questionType = src.questionType
@@ -148,6 +153,7 @@ function validateScanQuestion(raw, index) {
       pageNumber,
       questionType,
       questionText,
+      passageText,
       options: coerceOptions(src.options, warnings),
       studentAnswer: coerceText(src.studentAnswer, MAX_ANSWER_CHARS),
       correctionText: coerceText(src.correctionText, MAX_ANSWER_CHARS),
