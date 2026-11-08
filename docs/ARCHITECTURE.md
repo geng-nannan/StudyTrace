@@ -148,27 +148,38 @@ backend/
 
 ## 版本号单一真值（ST-P1-02）
 
-| 位置 | 来源 |
-|------|------|
-| `frontend/package.json` `version` | **唯一真值** |
-| `backend/package.json` `version` | 必须与前端一致（同一发布单元），由测试守住 |
-| 前端界面 / 诊断输出 / 备份导出 | `src/config/version.js` 导出 `APP_VERSION`，构建期由 vite `define` 注入 `__APP_VERSION__` |
-| 后端 `/api/admin/diagnostics` | 直接读 `backend/package.json` |
+**当前本地版本：1.1.0**（上一公开版本 v1.0.0 / tag `7cf7a1e`）。
+1.1.0 **未打 tag、未推送、未发布 release**——打 tag 与发布由项目所有者执行。
+
+| 位置 | 来源 | 当前值 |
+|------|------|--------|
+| `frontend/package.json` `version` | **唯一真值** | `1.1.0` |
+| `backend/package.json` `version` | 必须与前端一致（同一发布单元），由测试守住 | `1.1.0` |
+| `frontend/package-lock.json`、`backend/package-lock.json` `version` / `packages[""]` | 随 manifest 同步，避免 `npm ci` 元数据与 package.json 打架 | `1.1.0` |
+| 前端界面（侧边栏 / 设置→关于）/ 备份导出 | `src/config/version.js` 导出 `APP_VERSION`，构建期由 vite `define` 注入 `__APP_VERSION__` | 读真值 |
+| 构建产物 `frontend/dist` | 同上，构建期即固化进 bundle | `1.1.0` |
+| 后端 `/api/admin/diagnostics` | 直接读 `backend/package.json` | `1.1.0` |
 
 修复前的实际状况是三个前端位置各写一个号：侧边栏 `v2.0.0`、关于页 `1.1.0`、
-诊断输出 `2.0.0`，而 package.json 是 `1.0.0`。现在源码里不再允许出现版本号字面量，
-由 `frontend/src/__tests__/regression/versionSingleSource.test.js` 与
-`backend/test/versionSingleSource.test.js` 两个守卫扫描兜住。
+诊断输出 `2.0.0`，而 package.json 是 `1.0.0`。现在源码里不再允许出现版本号字面量。
+
+三道守卫：
+
+| 守卫 | 拦住什么 |
+|------|----------|
+| `frontend/src/__tests__/regression/versionSingleSource.test.js` | 前端源码硬编码版本、界面绕过 `config/version.js` |
+| `backend/test/versionSingleSource.test.js` | 前后端 manifest 版本漂移、诊断接口写死兜底值 |
+| `frontend/src/__tests__/regression/version110.test.js` + `versionRender110.test.jsx` | manifest/lockfile 未同步到 1.1.0、CHANGELOG/ARCHITECTURE 口径不一致、宣称已发布，以及「设置→关于」真实渲染出来的版本值 |
 
 ## 测试
 
 | 层 | 数量 | 命令 |
 |----|------|------|
-| 后端 | **387** 条（`node --test`） | `npm --prefix backend test` |
-| 前端 | **1044** 用例 / 84 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
+| 后端 | **390** 条（`node --test`） | `npm --prefix backend test` |
+| 前端 | **1154** 用例 / 105 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
 | E2E | **12** 条（Playwright：`core-workflows` 7 + `password-recovery` 5） | `npm --prefix e2e test` |
 
-> 以上数字为 2026-11-08 本机实测（后端 387/387、前端 1044/1044 全绿）。
+> 以上数字为 2026-11-08 1.1.0 定版时本机实测（后端 390/390、前端 1154/1154 全绿）。
 > 文档里的历史数字（后端 50、前端 677 等）是 v1.0.0 封版语境，已不代表当前规模。
 > 数字随提交变动，引用前请以实际运行结果为准。
 
