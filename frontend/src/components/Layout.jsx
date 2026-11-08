@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { useModalA11y } from '../hooks/useModalA11y.js'
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useToast } from './ToastProvider.jsx'
@@ -170,6 +171,18 @@ export default function Layout() {
   // 窄屏下侧边栏隐藏，设置/分析/备份/帮助与二级学习页必须有入口，否则只能靠记 URL。
   const [moreOpen, setMoreOpen] = useState(false)
   const moreBtnRef = useRef(null)
+  // 面板的焦点管理（ST-P1-04 验收补）：手写实现只做了 Esc，没有把焦点移入面板、
+  // 也没有把 Tab 圈住——面板打开时按 Tab 会跑到背后的页面/底部导航上。
+  // 这里交给全站统一的 useModalA11y：打开移入焦点、Tab/Shift+Tab 圈定、
+  // 关闭归还焦点（原触发按钮不可聚焦时回落到 fallbackFocusRef，绝不落在 body）。
+  const {
+    containerRef: morePanelRef,
+    onOverlayKeyDown: onMorePanelKeyDown,
+  } = useModalA11y({
+    open: moreOpen,
+    onClose: () => setMoreOpen(false),
+    fallbackFocusRef: moreBtnRef,
+  })
 
   // 账户区（ST-P1-04b）：与桌面 UserMenu 共用 accountStatus 的文案与动作，只做显示
   const supabaseUser = useStore((s) => s.supabaseUser)
@@ -196,8 +209,9 @@ export default function Layout() {
     if (!moreOpen) return
     const onKey = (e) => {
       if (e.key === 'Escape') {
+        // 焦点归还在 useModalA11y 的 effect 清理里统一处理（含回落），
+        // 这里再 focus 一次会和它抢顺序。
         setMoreOpen(false)
-        moreBtnRef.current?.focus()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -345,9 +359,10 @@ export default function Layout() {
 
       {/* ── 移动端「更多」面板（ST-P1-04）── */}
       {moreOpen && (
-        <div className="md:hidden fixed inset-0 z-[60]" onClick={() => setMoreOpen(false)}>
+        <div className="md:hidden fixed inset-0 z-[60]" onClick={() => setMoreOpen(false)} onKeyDown={onMorePanelKeyDown}>
           <div className="absolute inset-0 bg-black/40" />
           <div
+            ref={morePanelRef}
             role="dialog"
             aria-modal="true"
             aria-label="更多"
@@ -359,7 +374,7 @@ export default function Layout() {
               <button
                 type="button"
                 aria-label="关闭更多面板"
-                onClick={() => { setMoreOpen(false); moreBtnRef.current?.focus() }}
+                onClick={() => setMoreOpen(false)}
                 className="p-1.5 text-gray-400 hover:text-gray-600 rounded-md"
               >
                 <X size={18} weight="bold" />

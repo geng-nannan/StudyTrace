@@ -119,6 +119,62 @@ describe('ST-P1-04 移动端：全部功能可达', () => {
     expect(screen.queryByRole('dialog', { name: /更多/ })).toBeNull()
   })
 
+  it('「更多」面板完整焦点圈定：Tab / Shift+Tab 在面板内循环，不逃到背后的页面', () => {
+    // 验收缺陷：面板是手写实现，既没有把焦点移入面板，也没有把 Tab 圈住——
+    // 打开后按 Tab 直接跑到底部导航/页面正文上，面板还开着。
+    renderLayout()
+    const mobileNav = screen.getByRole('navigation', { name: '移动端主导航' })
+    const trigger = within(mobileNav).getByRole('button', { name: /更多/ })
+    trigger.focus()
+    fireEvent.click(trigger)
+
+    const panel = screen.getByRole('dialog', { name: /更多/ })
+    expect(panel.contains(document.activeElement)).toBe(true)
+
+    const focusables = Array.from(panel.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )).filter(el => el.getAttribute('aria-hidden') !== 'true' && !el.hasAttribute('disabled'))
+    expect(focusables.length).toBeGreaterThan(3)
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+
+    // 最后一个 Tab → 回到第一个
+    last.focus()
+    fireEvent.keyDown(last, { key: 'Tab' })
+    expect(document.activeElement).toBe(first)
+    expect(panel.contains(document.activeElement)).toBe(true)
+
+    // 第一个 Shift+Tab → 到最后一个
+    first.focus()
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(last)
+
+    // 面板内的中间元素照常向后移动（圈定不等于把所有 Tab 都吃掉）
+    focusables[1].focus()
+    fireEvent.keyDown(focusables[1], { key: 'Tab' })
+    expect(document.activeElement).toBe(focusables[1])
+
+    // 面板内每个可聚焦元素都能接住焦点：没有一个会跳到背后的页面
+    for (const el of focusables) {
+      el.focus()
+      expect(panel.contains(document.activeElement), '面板内元素必须都能被聚焦').toBe(true)
+    }
+  })
+
+  it('关闭「更多」面板后焦点回到触发按钮，且 activeElement 绝不是 body', () => {
+    renderLayout()
+    const mobileNav = screen.getByRole('navigation', { name: '移动端主导航' })
+    const trigger = within(mobileNav).getByRole('button', { name: /更多/ })
+    trigger.focus()
+    fireEvent.click(trigger)
+    expect(screen.getByRole('dialog', { name: /更多/ })).toBeTruthy()
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: /更多/ })).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
   it('点击面板内链接后关闭面板并跳转', () => {
     renderLayout()
     const mobileNav = screen.getByRole('navigation', { name: '移动端主导航' })
@@ -187,19 +243,62 @@ describe('ST-P1-04 ErrorBoundary 重试/重置且不暴露堆栈', () => {
     spy.mockRestore()
   })
 
-  it('点击重试后重新渲染子内容（无需手工刷新）', () => {
+  it('真实触发 → 边界出现 → 点重试 → 子树重新渲染成功（不是静态断言）', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // 用组件内部状态模拟「临时不一致」：抛错一次，之后重试就恢复。
+    // 这条路径必须真的经过 getDerivedStateFromError → render 兜底 → handleRetry → 重新挂载子树。
     let shouldThrow = true
     const Toggle = () => {
       if (shouldThrow) throw new Error('boom')
       return <div data-testid="ok">ok</div>
     }
     render(<ErrorBoundary><Toggle /></ErrorBoundary>)
-    expect(screen.getByRole('alert')).toBeTruthy()
 
+    // 1) 边界出现：子树的渲染结果根本不在 DOM 里
+    const alert = screen.getByRole('alert')
+    expect(alert).toBeTruthy()
+    expect(screen.queryByTestId('ok')).toBeNull()
+
+    // 2) 恢复条件成立后点「重试」
     shouldThrow = false
-    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: /重试/ }))
+    fireEvent.click(within(alert).getByRole('button', { name: /重试/ }))
+
+    // 3) 子树真的重新挂载并渲染成功，兜底 UI 消失
     expect(screen.getByTestId('ok')).toBeTruthy()
+    expect(screen.getByTestId('ok').textContent).toBe('ok')
+    expect(screen.queryByRole('alert')).toBeNull()
+    spy.mockRestore()
+  })
+
+  it('重试后仍然抛错时再次显示边界（不会把错误吞掉或卡成空白）', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const AlwaysBoom = () => { throw new Error('still broken') }
+    render(<ErrorBoundary><AlwaysBoom /></ErrorBoundary>)
+    const alert = screen.getByRole('alert')
+    fireEvent.click(within(alert).getByRole('button', { name: /重试/ }))
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(document.body.textContent).toBeTruthy()
+    spy.mockRestore()
+  })
+
+  it('错误文本 / 堆栈 / 绝对路径不进入 DOM（含重试之后）', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const err = new Error('ENOENT: /Volumes/项目盘/StudyTrace/frontend/src/App.jsx line 42')
+    err.name = 'TypeError'
+    err.stack = 'TypeError: boom\n    at App (/Volumes/项目盘/StudyTrace/frontend/src/App.jsx:42:13)'
+    const Boom = () => { throw err }
+    render(<ErrorBoundary><Boom /></ErrorBoundary>)
+
+    const html = document.body.innerHTML
+    for (const leak of ['/Volumes/', 'App.jsx', 'TypeError', 'ENOENT', 'at App', 'line 42', 'componentStack']) {
+      expect(html, `DOM 不得包含「${leak}」`).not.toContain(leak)
+    }
+
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: /重试/ }))
+    const afterRetry = document.body.innerHTML
+    for (const leak of ['/Volumes/', 'App.jsx', 'TypeError', 'ENOENT']) {
+      expect(afterRetry, `重试后 DOM 不得包含「${leak}」`).not.toContain(leak)
+    }
     spy.mockRestore()
   })
 })
