@@ -17,14 +17,19 @@ const {
 test('解答题：正常评分按得分率分档', () => {
   assert.equal(normalizeGrading({ questionType: 'essay', score: 4, maxScore: 4 }).verdict, 'full')
   assert.equal(normalizeGrading({ questionType: 'essay', score: 3.5, maxScore: 4 }).verdict, 'full')   // 0.875
-  assert.equal(normalizeGrading({ questionType: 'essay', score: 3, maxScore: 4 }).verdict, 'partial') // 0.75
-  assert.equal(normalizeGrading({ questionType: 'essay', score: 2.4, maxScore: 4 }).verdict, 'partial') // 0.6 边界
-  assert.equal(normalizeGrading({ questionType: 'essay', score: 2.3, maxScore: 4 }).verdict, 'weak')
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 3.2, maxScore: 4 }).verdict, 'partial') // 0.8 边界
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 3.35, maxScore: 4 }).verdict, 'partial') // 0.8375（0.8~0.85 窄带内）
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 3.19, maxScore: 4 }).verdict, 'weak') // 0.7975
+  // 旧的 60% 口径已作废：0.6 / 0.75 都落在 weak
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 2.4, maxScore: 4 }).verdict, 'weak') // 0.6
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 3, maxScore: 4 }).verdict, 'weak')   // 0.75
   assert.equal(normalizeGrading({ questionType: 'essay', score: 0, maxScore: 4 }).verdict, 'weak')
 })
 
-test('解答题：isCorrect 以得分率阈值（0.6）判定，不再一律 false', () => {
-  assert.equal(normalizeGrading({ questionType: 'essay', score: 3, maxScore: 4 }).isCorrect, true)
+test('解答题：isCorrect 以得分率阈值（0.8）判定，不再一律 false', () => {
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 3.2, maxScore: 4 }).isCorrect, true)  // 0.8
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 3, maxScore: 4 }).isCorrect, false)   // 0.75
+  assert.equal(normalizeGrading({ questionType: 'essay', score: 2.4, maxScore: 4 }).isCorrect, false) // 0.6，旧口径的边界不再算正确
   assert.equal(normalizeGrading({ questionType: 'essay', score: 2, maxScore: 4 }).isCorrect, false)
   // 模型若给出矛盾的 isCorrect，以得分率覆盖
   assert.equal(normalizeGrading({ questionType: 'essay', score: 0, maxScore: 4, isCorrect: true }).isCorrect, false)
@@ -127,8 +132,8 @@ test('得分缺失但给了得分点判定时，由得分点反算总分（不�
     ],
   })
   assert.equal(r.score, 3, 'hit 记满分 + partial 记一半 = 3')
-  assert.equal(r.verdict, 'partial')
-  assert.equal(r.isCorrect, true)
+  assert.equal(r.verdict, 'weak', '3/4 = 0.75 < 0.80，未达正确边界')
+  assert.equal(r.isCorrect, false)
 })
 
 test('得分点全 miss 时反算为 0 分', () => {
@@ -201,7 +206,7 @@ test('得分点保留模型自评的「不确定」标记（confident）', () =>
 
 test('阈值常量与文档一致', () => {
   assert.equal(FULL_THRESHOLD, 0.85)
-  assert.equal(PARTIAL_THRESHOLD, 0.6)
+  assert.equal(PARTIAL_THRESHOLD, 0.8)
 })
 
 
@@ -327,3 +332,84 @@ test('ST-P0-03 小数满分(6.5 分)同样不漂移', () => {
 })
 
 
+// ==================== task-8: 正确性边界统一 80% ====================
+// 楠的决定：学习链路的「正确 / 掌握」边界 = 得分率 80%，不是考试及格线。
+// 0.80~0.85 是部分掌握窄带：isCorrect 已为 true，verdict 仍是 partial。
+// 若将来需要考试及格线，另设 isPassing，绝不复用 isCorrect，也不把 60% 混进 BKT。
+
+const { isCorrectAt } = (() => {
+  // 用小满分（20 分）构造精确的得分率，避免浮点误差影响边界判定
+  const probe = (rate) => normalizeGrading({ questionType: 'essay', score: rate * 20, maxScore: 20 })
+  return { isCorrectAt: probe }
+})()
+
+test('task-8 边界 0.79：低于 80% 不足部分掌握 → isCorrect=false、verdict=weak', () => {
+  const r = isCorrectAt(0.79)
+  assert.equal(r.scoreRate, 0.79)
+  assert.equal(r.isCorrect, false, '0.79 不得判为正确')
+  assert.equal(r.verdict, 'weak')
+})
+
+test('task-8 边界 0.80：恰好 80% 即达正确边界 → isCorrect=true、verdict=partial（部分掌握窄带）', () => {
+  const r = isCorrectAt(0.8)
+  assert.equal(r.scoreRate, 0.8)
+  assert.equal(r.isCorrect, true, '0.80 必须判为正确（边界含等号）')
+  assert.equal(r.verdict, 'partial', '0.80 仍在 0.80~0.85 的部分掌握窄带内')
+})
+
+test('task-8 边界 0.85：达到全对门槛 → isCorrect=true、verdict=full', () => {
+  const r = isCorrectAt(0.85)
+  assert.equal(r.scoreRate, 0.85)
+  assert.equal(r.isCorrect, true)
+  assert.equal(r.verdict, 'full', '0.85 起进入 full，窄带上界收缩，不改变 0.85 原值')
+})
+
+test('task-8 边界 0.84 / 0.86：分档在 0.85 处切换，isCorrect 恒为 true', () => {
+  assert.equal(isCorrectAt(0.84).verdict, 'partial')
+  assert.equal(isCorrectAt(0.84).isCorrect, true)
+  assert.equal(isCorrectAt(0.86).verdict, 'full')
+  assert.equal(isCorrectAt(0.86).isCorrect, true)
+})
+
+test('task-8 阈值常量：PARTIAL_THRESHOLD=0.8、FULL_THRESHOLD=0.85（窄带保留）', () => {
+  assert.equal(PARTIAL_THRESHOLD, 0.8, '学习链路的正确边界是 80%')
+  assert.equal(FULL_THRESHOLD, 0.85, '0.8~0.85 是部分掌握窄带，0.85 保留')
+  assert.ok(PARTIAL_THRESHOLD < FULL_THRESHOLD, '窄带必须非空，否则 partial 档不可达')
+})
+
+test('task-8 60% 不再构成正确：0.6 得分率的解答题判为 weak', () => {
+  const r = isCorrectAt(0.6)
+  assert.equal(r.isCorrect, false, '60% 是旧的及格线口径，不得再当正确边界')
+  assert.equal(r.verdict, 'weak')
+})
+
+test('task-8 宽度不等于考试及格线：任意满分的 80% 得分率都判正确', () => {
+  for (const [score, maxScore] of [[8, 10], [16, 20], [3.2, 4], [40, 50], [6.4, 8]]) {
+    const r = normalizeGrading({ questionType: 'essay', score, maxScore })
+    assert.equal(r.isCorrect, true, score + '/' + maxScore + ' = 80% 应判正确')
+  }
+  for (const [score, maxScore] of [[7.9, 10], [15.9, 20], [3.19, 4]]) {
+    const r = normalizeGrading({ questionType: 'essay', score, maxScore })
+    assert.equal(r.isCorrect, false, score + '/' + maxScore + ' < 80% 不得判正确')
+  }
+})
+
+test('task-8 得分点反算同样落在 80% 口径上', () => {
+  // 5 个等权得分点、满分 10 分：命中 4 点 = 8 分 = 80% → 正确
+  const four = normalizeGrading({
+    questionType: 'essay',
+    maxScore: 10,
+    scorePoints: Array.from({ length: 5 }, (_, i) => ({ point: 'P' + i, weight: 1, hit: i < 4 ? 'hit' : 'miss' })),
+  })
+  assert.equal(four.score, 8)
+  assert.equal(four.isCorrect, true)
+  assert.equal(four.verdict, 'partial')
+  // 命中 3 点 = 6 分 = 60% → 不正确（旧的 0.6 阈值会误判为正确）
+  const three = normalizeGrading({
+    questionType: 'essay',
+    maxScore: 10,
+    scorePoints: Array.from({ length: 5 }, (_, i) => ({ point: 'P' + i, weight: 1, hit: i < 3 ? 'hit' : 'miss' })),
+  })
+  assert.equal(three.score, 6)
+  assert.equal(three.isCorrect, false, '60% 不得判为正确')
+})
