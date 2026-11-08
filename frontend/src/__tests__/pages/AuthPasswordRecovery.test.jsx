@@ -72,8 +72,14 @@ vi.mock('../../store/useStore.js', () => ({
 const Auth = (await import('../../pages/Auth.jsx')).default
 const { evaluatePassword, recoveryReducer } = await import('../../utils/passwordRecovery.js')
 
-const renderAuth = (entry = '/auth') =>
-  render(
+/**
+ * P0-05 复核后：Auth.jsx 只从**真实地址栏**判定 recovery 回跳（不再读 react-router 的
+ * searchParams —— 它在 history.replaceState 后仍是旧值，导致恢复态关不掉）。
+ * 所以这里必须同步设置 window.location，否则测的就不是真实回跳。
+ */
+const renderAuth = (entry = '/auth') => {
+  window.history.replaceState({}, '', entry)
+  return render(
     <MemoryRouter initialEntries={[entry]}>
       <Routes>
         <Route path="/auth" element={<Auth />} />
@@ -81,6 +87,9 @@ const renderAuth = (entry = '/auth') =>
       </Routes>
     </MemoryRouter>
   )
+}
+
+const originalLocation = { pathname: window.location.pathname, search: window.location.search, hash: window.location.hash }
 
 beforeEach(() => {
   cleanup()
@@ -93,7 +102,10 @@ beforeEach(() => {
   })
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  window.history.replaceState({}, '', originalLocation.pathname + originalLocation.search + originalLocation.hash)
+})
 
 // ============ 状态机（纯函数） ============
 describe('ST-P0-05 密码策略与恢复状态机', () => {

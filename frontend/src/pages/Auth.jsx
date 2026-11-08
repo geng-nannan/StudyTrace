@@ -2,7 +2,7 @@
  * 认证页面 — 登录 / 注册 / 重置密码
  * 独立页面，不渲染 Layout（无侧边栏）
  */
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useApplePress } from '../utils/applePress.js'
@@ -35,25 +35,70 @@ export default function AuthPage() {
   const [loading, setLoading] = useState(false)
   const [successMsg, setSuccessMsg] = useState('')
 
-  // 恢复模式：URL 回跳标记 + store 恢复状态共同决定
-  const recoveryFromUrl = isRecoveryCallbackUrl(
-    typeof window !== 'undefined' ? window.location.href : (searchParams.toString() ? '?' + searchParams.toString() : '')
-  ) || searchParams.get('reset') === 'true' || searchParams.get('type') === 'recovery'
+  // 恢复模式：只由「本次 URL 带回的 recovery 标记」或「本组件已消费过该标记」决定
+  // 只读**当前**地址栏，不读 react-router 的 searchParams：
+  // searchParams 绑定在路由初始 entry 上，history.replaceState 之后仍是旧值，
+  // 会让恢复态恒为 true（这正是复核里重发/返回登录关不掉的原因）。
+  // 又要放进 state：replaceState 不会触发 React 重渲染，内联求值会一直拿到旧结果。
+  const [recoveryFromUrl, setRecoveryFromUrl] = useState(() =>
+    typeof window !== 'undefined' ? isRecoveryCallbackUrl(window.location.href) : false
+  )
   const recoveryStatus = authRecovery?.status || 'idle'
-  const isRecoveryMode = recoveryFromUrl || ['ready', 'submitting', 'updated', 'expired'].includes(recoveryStatus)
+
+  // P0-05 复核：URL 只能作为「进入恢复态」的一次性信号。
+  // 一旦消费过就必须清掉，否则 recoveryFromUrl 永远为 true，
+  // 重发/返回登录都无法把页面带回可用状态，刷新也会再次落进恢复态。
+  const [recoveryEntered, setRecoveryEntered] = useState(false)
+
+  // 进入恢复态只可能来自两件事：本次 URL 带回 recovery 标记，或本组件内已消费过该标记。
+  // 不能只看 store 的 authRecovery.status：用户关闭/刷新页面后 store 里可能残留
+  // ready/submitting/expired，刷新会再次落进恢复表单（复核红项之一）。
+  const isRecoveryMode = recoveryEntered || recoveryFromUrl
 
   const [newPassword, setNewPassword] = useState('')
   const [confirmNewPassword, setConfirmNewPassword] = useState('')
   const [recoveryDone, setRecoveryDone] = useState(false)
   const submittingRef = useRef(false)
 
-  // 回跳落地：进入恢复模式。URL 里不带任何可用会话时 Supabase 会返回
-  // Auth session missing，这里只做状态初始化，不解析 token。
+  /**
+   * 把地址栏清成干净的 /auth
+   * 去掉 ?reset / ?type / ?returnTo 之外的一切与 hash 里的 recovery token，
+   * 避免 token 留在浏览历史里、以及刷新后重新进入恢复态。
+   */
+  const cleanRecoveryUrl = useCallback(() => {
+    if (typeof window === 'undefined' || !window.history?.replaceState) return
+    const { pathname, search, hash } = window.location
+    const hasRecoveryMarker = /[?&](reset|type)=/.test(search) || hash.includes('access_token') || hash.includes('type=recovery')
+    const dirty = search !== '' || hash !== '' || hasRecoveryMarker || pathname !== '/auth'
+    if (!dirty) return
+    window.history.replaceState({}, '', '/auth')
+    setRecoveryFromUrl(false)
+  }, [])
+
+  /**
+   * 退出恢复态并回到可登录状态
+   * 幂等：已在 idle 时只做 URL 清理，不重复派发 store 动作。
+   */
+  const exitRecovery = useCallback(() => {
+    const status = authRecovery?.status || 'idle'
+    if (status !== 'idle') endPasswordRecovery?.()
+    setRecoveryEntered(false)
+    setRecoveryDone(false)
+    setNewPassword('')
+    setConfirmNewPassword('')
+    setLocalError('')
+    cleanRecoveryUrl()
+  }, [authRecovery?.status, endPasswordRecovery, cleanRecoveryUrl])
+
+  // 回跳落地：进入恢复模式并立刻清理 URL。
+  // URL 里不带任何可用会话时 Supabase 会返回 Auth session missing，这里只做状态初始化，不解析 token。
   useEffect(() => {
-    if (recoveryFromUrl && recoveryStatus === 'idle') {
-      beginPasswordRecovery?.(null)
+    if (recoveryFromUrl) {
+      if (!recoveryEntered) setRecoveryEntered(true)
+      if (recoveryStatus === 'idle') beginPasswordRecovery?.(null)
+      cleanRecoveryUrl()
     }
-  }, [recoveryFromUrl, recoveryStatus, beginPasswordRecovery])
+  }, [recoveryFromUrl, recoveryEntered, recoveryStatus, beginPasswordRecovery, cleanRecoveryUrl])
 
   const loginBtn = useApplePress()
 
@@ -173,10 +218,20 @@ export default function AuthPage() {
     }
   }
 
+  /**
+   * P0-05 复核：「重新发送重置邮件」必须真正退出恢复态
+   * 之前只 setMode('reset')，但 isRecoveryMode 仍由 URL 推导为 true，页面还是恢复表单。
+   * 现在：退出恢复态 → 清 URL → 回到可提交邮箱的 sent 流程。
+   */
   const handleResendReset = () => {
-    endPasswordRecovery?.()
+    exitRecovery()
     setMode('reset')
-    setLocalError('')
+  }
+
+  /** P0-05 复核：「返回登录」清空恢复态并回到可登录表单 */
+  const handleBackToLogin = () => {
+    exitRecovery()
+    setMode('login')
   }
 
   const handleSkip = () => {
@@ -282,7 +337,7 @@ export default function AuthPage() {
 
               <div className="mt-4 text-center text-sm">
                 <button
-                  onClick={() => { endPasswordRecovery?.(); setMode('login') }}
+                  onClick={handleBackToLogin}
                   className="text-gray-400 hover:text-primary transition-colors"
                 >
                   ← 返回登录

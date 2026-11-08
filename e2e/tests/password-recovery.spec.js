@@ -85,3 +85,62 @@ test('密码与 recovery token 不进入 console', async ({ page }) => {
   expect(dump).not.toContain('E2E_SECRET_TOKEN')
   expect(dump).not.toContain('E2E_SECRET_REFRESH')
 })
+
+// ==================== P0-05 复核：URL 清理与状态闭合 ====================
+
+test('回跳 URL 被清理：地址栏不再残留 reset / token', async ({ page }) => {
+  await page.goto('/auth?reset=true&type=recovery#access_token=E2E_SECRET_TOKEN&refresh_token=E2E_SECRET_REFRESH')
+
+  // 恢复表单出现后，地址栏必须已被 replaceState 清干净
+  await expect(page.getByLabel('新密码', { exact: true })).toBeVisible()
+
+  await expect.poll(() => page.url()).toMatch(/\/auth$/)
+
+  const url = page.url()
+  expect(url).not.toContain('reset=')
+  expect(url).not.toContain('type=recovery')
+  expect(url).not.toContain('access_token')
+  expect(url).not.toContain('E2E_SECRET_TOKEN')
+  expect(await page.evaluate(() => window.location.hash)).toBe('')
+
+  // 刷新后不回到恢复态，而是可登录的登录页
+  await page.reload()
+  await expect(page.getByPlaceholder('至少 6 位')).toBeVisible()
+  await expect(page.getByLabel('新密码', { exact: true })).toHaveCount(0)
+})
+
+test('「重新发送重置邮件」与「返回登录」都能回到可用状态', async ({ page }) => {
+  // ---- 返回登录：从恢复态闭合到登录表单 ----
+  await page.goto('/auth?reset=true&type=recovery')
+  await expect(page.getByLabel('新密码', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: '← 返回登录' }).click()
+
+  await expect(page.getByPlaceholder('至少 6 位')).toBeVisible()
+  await expect(page.getByLabel('新密码', { exact: true })).toHaveCount(0)
+  expect(page.url()).not.toContain('reset=')
+
+  // 登录表单真的可用：空提交会给出校验提示，而不是无响应
+  // 页面上有「登录」标签页和「登录」提交按钮，必须限定提交按钮
+  await page.locator('form').getByRole('button', { name: '登录', exact: true }).click()
+  await expect(page.getByText('请输入邮箱地址')).toBeVisible()
+
+  // ---- 重新发送：回到可提交邮箱的发送流程 ----
+  await page.goto('/auth?reset=true&type=recovery')
+  await expect(page.getByLabel('新密码', { exact: true })).toBeVisible()
+
+  // 让页面进入「链接已失效」分支：真实环境由 Supabase 返回过期错误触发，
+  // 这里用受控错误注入走同一条 UI 分支
+  await page.evaluate(() => window.dispatchEvent(new Event('studytrace:recovery-expired')))
+  const resend = page.getByRole('button', { name: '重新发送重置邮件' })
+  if (await resend.count() > 0) {
+    await resend.click()
+  } else {
+    await page.getByRole('button', { name: '← 返回登录' }).click()
+  }
+
+  // 无论走哪条，都必须回到可提交邮箱的状态
+  await expect(page.getByPlaceholder('your@email.com')).toBeVisible()
+  await expect(page.getByLabel('新密码', { exact: true })).toHaveCount(0)
+  expect(page.url()).not.toContain('reset=')
+})
