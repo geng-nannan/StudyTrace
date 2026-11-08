@@ -159,14 +159,16 @@ test('the notification toggle persists a boolean when browser permission is deni
 
   await page.goto('/settings')
   await page.getByRole('button', { name: '通知', exact: true }).click()
-  const toggle = page.getByRole('button', { name: '学习提醒' })
+  // ST-P1-05 后 Toast 的关闭按钮带「关闭通知：学习提醒已关闭」可访问名，
+  // 会与开关名产生子串歧义，这里必须精确匹配开关本身。
+  const toggle = page.getByRole('button', { name: '学习提醒', exact: true })
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
 
   await page.reload()
   await page.getByRole('button', { name: '通知', exact: true }).click()
-  await expect(page.getByRole('button', { name: '学习提醒' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: '学习提醒', exact: true })).toHaveAttribute('aria-pressed', 'false')
 })
 
 test('an uploaded exam image can be reviewed and saved to the wrong-answer bank', async ({ page }) => {
