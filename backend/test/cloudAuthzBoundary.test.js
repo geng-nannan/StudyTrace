@@ -214,7 +214,7 @@ test('上游超时有界失败：拒绝而不是无限挂起或放行', async ()
   assert.equal(ctx.getState().nextCalled, false)
 })
 
-test('成功缓存 5 分钟后过期需要重新校验（不得静默永久放行）', async () => {
+test('成功缓存 60 秒后过期需要重新校验（不得静默永久放行）', async () => {
   let calls = 0
   const cache = new Map()
   const fetchImpl = async () => {
@@ -231,23 +231,240 @@ test('成功缓存 5 分钟后过期需要重新校验（不得静默永久放�
   })
   assert.equal(calls, 1)
 
-  // 命中未过期缓存
+  // 命中未过期缓存（默认成功 TTL = 60s）
   await verifySupabaseToken('jwt-a', {
     supabaseUrl: 'https://supabase.example.test',
     supabaseAnonKey: 'k',
     cache,
     fetchImpl,
-    now: () => base + 60 * 1000,
+    now: () => base + 59 * 1000,
   })
   assert.equal(calls, 1)
 
-  // 超过 5 分钟必须重新校验（撤销窗口有界）
+  // 超过 60 秒必须重新校验（撤销窗口有界；原 5 分钟窗口已收窄）
   await verifySupabaseToken('jwt-a', {
     supabaseUrl: 'https://supabase.example.test',
     supabaseAnonKey: 'k',
     cache,
     fetchImpl,
-    now: () => base + 5 * 60 * 1000 + 1,
+    now: () => base + 60 * 1000 + 1,
   })
   assert.equal(calls, 2)
+})
+
+// ==================== task-9: 管理员 allowlist 配置校验 + JWT 缓存 60s 可配置 ====================
+
+test('task-9 缓存默认 60 秒：60s 内命中、第 61 秒必须重新校验', async () => {
+  let calls = 0
+  const cache = new Map()
+  const fetchImpl = async () => {
+    calls += 1
+    return { ok: true, json: async () => ({ id: 'user-a' }) }
+  }
+  const base = 1_000_000
+  await verifySupabaseToken('jwt-a', { supabaseUrl: 'https://s.test', supabaseAnonKey: 'k', cache, fetchImpl, now: () => base })
+  assert.equal(calls, 1)
+
+  // 55s: 仍在窗口内，命中缓存
+  await verifySupabaseToken('jwt-a', { supabaseUrl: 'https://s.test', supabaseAnonKey: 'k', cache, fetchImpl, now: () => base + 55_000 })
+  assert.equal(calls, 1, '60s 撤销窗口内应命中缓存，不重复打上游')
+
+  // 60_000 恰好等于 TTL：expiresAt > now 不成立 → 过期重验
+  await verifySupabaseToken('jwt-a', { supabaseUrl: 'https://s.test', supabaseAnonKey: 'k', cache, fetchImpl, now: () => base + 60_000 })
+  assert.equal(calls, 2, '默认 60s 后必须重新校验（撤销窗口有界）')
+})
+
+test('task-9 缓存 TTL 可配置：显式 options 覆盖默认 60s', async () => {
+  let calls = 0
+  const cache = new Map()
+  const fetchImpl = async () => {
+    calls += 1
+    return { ok: true, json: async () => ({ id: 'user-a' }) }
+  }
+  const base = 2_000_000
+  const opts = { supabaseUrl: 'https://s.test', supabaseAnonKey: 'k', cache, fetchImpl, now: () => base + offset }
+  let offset = 0
+  await verifySupabaseToken('jwt-a', { ...opts, successTtlMs: 10_000 })
+  offset = 9_000
+  await verifySupabaseToken('jwt-a', { ...opts, successTtlMs: 10_000 })
+  assert.equal(calls, 1, '10s 配置下 9s 应命中')
+  offset = 10_000
+  await verifySupabaseToken('jwt-a', { ...opts, successTtlMs: 10_000 })
+  assert.equal(calls, 2, '10s 配置下 10s 应过期重验')
+})
+
+test('task-9 缓存 TTL 环境变量 STUDYTRACE_JWT_CACHE_TTL_MS 生效', async () => {
+  const { _internal: authInternal } = require('../src/middleware/auth.js')
+  const restore = process.env.STUDYTRACE_JWT_CACHE_TTL_MS
+  try {
+    process.env.STUDYTRACE_JWT_CACHE_TTL_MS = '15000'
+    assert.equal(authInternal.resolveJwtCacheTtlMs(), 15000)
+    delete process.env.STUDYTRACE_JWT_CACHE_TTL_MS
+    assert.equal(authInternal.resolveJwtCacheTtlMs(), 60000, '未配置时默认 60000ms')
+  } finally {
+    if (restore === undefined) delete process.env.STUDYTRACE_JWT_CACHE_TTL_MS
+    else process.env.STUDYTRACE_JWT_CACHE_TTL_MS = restore
+  }
+})
+
+test('task-9 非法 TTL 值一律回落默认 60s（不抛错、不放宽）', () => {
+  const { _internal: authInternal } = require('../src/middleware/auth.js')
+  const restore = process.env.STUDYTRACE_JWT_CACHE_TTL_MS
+  const invalid = ['abc', '', '  ', '0', '-1', 'NaN', 'Infinity', '1e999', '99999999999', '60.5', '{}']
+  try {
+    for (const raw of invalid) {
+      process.env.STUDYTRACE_JWT_CACHE_TTL_MS = raw
+      assert.equal(authInternal.resolveJwtCacheTtlMs(), 60000, '非法值 ' + JSON.stringify(raw) + ' 应回落 60000')
+    }
+  } finally {
+    if (restore === undefined) delete process.env.STUDYTRACE_JWT_CACHE_TTL_MS
+    else process.env.STUDYTRACE_JWT_CACHE_TTL_MS = restore
+  }
+})
+
+test('task-9 失败结果仍走短缓存（30s），不受成功 TTL 影响', async () => {
+  let calls = 0
+  const cache = new Map()
+  const fetchImpl = async () => {
+    calls += 1
+    return { ok: false, status: 401, json: async () => ({}) }
+  }
+  const base = 3_000_000
+  const opts = { supabaseUrl: 'https://s.test', supabaseAnonKey: 'k', cache, fetchImpl }
+  await verifySupabaseToken('bad', { ...opts, now: () => base, successTtlMs: 600_000 })
+  await verifySupabaseToken('bad', { ...opts, now: () => base + 29_000, successTtlMs: 600_000 })
+  assert.equal(calls, 1, '失败结果应被短缓存命中')
+  await verifySupabaseToken('bad', { ...opts, now: () => base + 30_001, successTtlMs: 600_000 })
+  assert.equal(calls, 2, '失败缓存在 30s 后过期')
+})
+
+// ---------- allowlist 配置校验 ----------
+
+test('task-9 allowlist 非法配置一律按「无管理员」处理：不抛错、不放行', () => {
+  // 整串不可用的配置 → 解析结果为空集，所有云用户 403
+  const invalidConfigs = [
+    ['非 JSON / 乱码', '{not-json'],
+    ['JSON 数组写法', '["user-a"]'],
+    ['含空项', 'user-a,,user-b'],
+    ['含纯空白项', 'user-a,   ,user-b'],
+    ['末尾逗号', 'user-a,'],
+    ['非字符串项（对象字面量）', 'user-a,{"id":"admin"}'],
+    ['非字符串项（数字）', 'user-a,12345'],   // 纯数字不是合法 Supabase userId
+    ['非字符串项（布尔）', 'user-a,true'],
+    ['本地身份冒充：local', 'local'],
+    ['本地身份冒充：admin', 'admin'],
+    ['本地身份冒充：host', 'HOST'],
+    ['本地身份冒充：root', 'root'],
+    ['本地身份冒充：带空格大小写变体', ' Local , ADMIN '],
+    ['本地身份冒充：system', 'system'],
+    ['整串为 null/undefined 字面量', 'null'],
+  ]
+  for (const [label, raw] of invalidConfigs) {
+    let policy
+    assert.doesNotThrow(() => { policy = _internal.resolveAdminPolicy({ cloudAdminIds: raw }) }, label + ' 不得抛错')
+    assert.ok(policy.cloudAdminIds instanceof Set, label + ' 解析结果必须是 Set')
+    assert.equal(policy.cloudAdminIds.size, 0, label + ' 非法项不得留在 allowlist 里')
+    const admin = requireHostAdmin({ adminToken: '', cloudAdminIds: raw })
+    for (const userId of ['user-a', 'local', 'admin', 'root', '12345', 'unknown', '', null]) {
+      const ctx = makeCtx('Bearer jwt-x')
+      ctx.req.session = { kind: 'cloud', userId }
+      assert.doesNotThrow(() => admin(ctx.req, ctx.res, ctx.next), label + ' 闸门不得 500')
+      assert.equal(ctx.getState().nextCalled, false, label + ' 不得放行 userId=' + userId)
+      assert.equal(ctx.getState().statusCode, 403, label + ' 应 403')
+    }
+  }
+})
+
+test('task-9 一条可疑项即整份配置作废（fail closed，不做部分放行）', () => {
+  // 混入冒充本地身份 / 非字符串 / 可疑字符时，全部条目一起失效
+  for (const raw of [
+    'user-a, ,user-b',
+    'user-a,12345,user-b',
+    'user-a,local,user-b',
+    'user-a,{"id":"admin"},user-b',
+    'user-a,admin',
+    'user-a,user/b',
+  ]) {
+    assert.equal(_internal.parseAdminIds(raw).size, 0, JSON.stringify(raw) + ' 应整份作废')
+  }
+  // 完全合法的配置照常保留，重复项去重
+  assert.deepEqual([..._internal.parseAdminIds('user-a,user-b,user-a')].sort(), ['user-a', 'user-b'])
+  assert.deepEqual([..._internal.parseAdminIds(['user-a', 'user-b'])].sort(), ['user-a', 'user-b'])
+  // 非字符串数组元素 → 整份作废
+  assert.equal(_internal.parseAdminIds(['user-a', 42]).size, 0)
+  assert.equal(_internal.parseAdminIds(['user-a', false]).size, 0)
+  // null/undefined 数组元素等价于「该项未配置」（JS 层面空槽），不视为可疑输入
+  assert.equal(_internal.parseAdminIds(['user-a', null]).size, 1)
+  // 非字符串/非数组整体配置 → 空集
+  assert.equal(_internal.parseAdminIds(42).size, 0)
+  assert.equal(_internal.parseAdminIds({ ids: ['user-a'] }).size, 0)
+  // 空/缺省配置 → 空集（安全默认：无管理员）
+  assert.equal(_internal.parseAdminIds('').size, 0)
+  assert.equal(_internal.parseAdminIds(undefined).size, 0)
+})
+
+test('task-9 allowlist 合法值仍然只精确匹配合法 userId', () => {
+  const admin = requireHostAdmin({ adminToken: HOST_OWNER_TOKEN, cloudAdminIds: ' user-a , user-b ' })
+  for (const userId of ['user-a', 'user-b']) {
+    const ctx = makeCtx('Bearer jwt-x')
+    ctx.req.session = { kind: 'cloud', userId }
+    admin(ctx.req, ctx.res, ctx.next)
+    assert.equal(ctx.getState().nextCalled, true, userId + ' 在 allowlist 内应放行')
+    assert.equal(ctx.req.session.admin, true)
+  }
+  for (const userId of ['user-c', '', null]) {
+    const ctx = makeCtx('Bearer jwt-x')
+    ctx.req.session = { kind: 'cloud', userId }
+    admin(ctx.req, ctx.res, ctx.next)
+    assert.equal(ctx.getState().statusCode, 403, 'userId=' + userId + ' 不在 allowlist 内应拒绝')
+  }
+})
+
+test('task-9 无管理员配置的安全默认：云用户访问 host 资源全部 403', () => {
+  const restoreIds = process.env.STUDYTRACE_CLOUD_ADMIN_IDS
+  const restoreToken = process.env.STUDYTRACE_HOST_ADMIN_TOKEN
+  try {
+    delete process.env.STUDYTRACE_CLOUD_ADMIN_IDS
+    delete process.env.STUDYTRACE_HOST_ADMIN_TOKEN
+    const admin = requireHostAdmin()
+    for (const [method, url] of [
+      ['GET', '/api/config/vault'],
+      ['PUT', '/api/config/vault'],
+      ['GET', '/api/local-notes'],
+      ['GET', '/api/admin/diagnostics'],
+    ]) {
+      const ctx = makeCtx('Bearer jwt-a')
+      ctx.req.session = { kind: 'cloud', userId: 'user-a' }
+      ctx.req.method = method
+      ctx.req.url = url
+      admin(ctx.req, ctx.res, ctx.next)
+      assert.equal(ctx.getState().nextCalled, false, '无配置时云用户必须被拒: ' + url)
+      assert.equal(ctx.getState().statusCode, 403)
+    }
+  } finally {
+    if (restoreIds !== undefined) process.env.STUDYTRACE_CLOUD_ADMIN_IDS = restoreIds
+    if (restoreToken !== undefined) process.env.STUDYTRACE_HOST_ADMIN_TOKEN = restoreToken
+  }
+})
+
+test('task-9 拒绝响应与日志都不得泄露管理员配置值', () => {
+  const secretToken = 'super-secret-admin-token-value'
+  const admin = requireHostAdmin({ adminToken: secretToken, cloudAdminIds: 'user-a' })
+  const ctx = makeCtx('Bearer wrong-token')
+  ctx.req.session = { kind: 'cloud', userId: 'user-b' }
+  const logs = []
+  const original = { log: console.log, warn: console.warn, error: console.error }
+  const capture = (...a) => logs.push(a.join(' '))
+  console.log = capture
+  console.warn = capture
+  console.error = capture
+  try {
+    admin(ctx.req, ctx.res, ctx.next)
+  } finally {
+    Object.assign(console, original)
+  }
+  const body = JSON.stringify(ctx.getState().payload)
+  assert.equal(body.includes(secretToken), false, '响应体不得含管理员令牌')
+  assert.equal(body.includes('user-a'), false, '响应体不得泄露 allowlist 内容')
+  assert.equal(logs.join('\n').includes(secretToken), false, '日志不得打印管理员令牌')
 })

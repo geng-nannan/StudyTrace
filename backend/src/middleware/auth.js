@@ -25,12 +25,41 @@ const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 
-const TOKEN_CACHE_TTL_MS = 5 * 60 * 1000
+/**
+ * JWT 成功校验结果的缓存 TTL（默认 60 秒，原为 5 分钟）。
+ *
+ * 撤销窗口：Supabase 侧注销 / 封禁 / 改密之后，本服务在 TTL 到期前仍会认这条
+ * 已缓存的 JWT，即撤销存在最长 <TTL> 的延迟。默认从 300s 收到 60s，把窗口
+ * 压到 1 分钟，同时保留缓存——不能为了「实时撤销」取 0：鉴权排在所有限流器
+ * 之前，关掉缓存等于让每个请求都打一次 Supabase，伪造 token 可放大成上游 DoS。
+ * 可用 STUDYTRACE_JWT_CACHE_TTL_MS 调整（毫秒），非法值回落默认值。
+ */
+const DEFAULT_TOKEN_CACHE_TTL_MS = 60 * 1000
+/** TTL 上限：超过 30 分钟就等于基本撤销不掉，视为非法配置回落默认值 */
+const MAX_TOKEN_CACHE_TTL_MS = 30 * 60 * 1000
 // 失败结果也缓存（缺口报告 P2-12）：只缓存成功时，每个伪造 JWT 都要打一次
 // Supabase /auth/v1/user；鉴权又排在所有限流器之前，等于把无限量伪造
 // token 放大成上游 DoS。失败只缓存短 TTL，真实用户重新登录不受影响。
+// 失败缓存固定 30s，不受 STUDYTRACE_JWT_CACHE_TTL_MS 影响（撤销窗口讨论的
+// 是「成功凭据还能用多久」，与失败缓存无关）。
 const FAILURE_CACHE_TTL_MS = 30 * 1000
 const TOKEN_CACHE_MAX = 500
+
+/**
+ * 解析 JWT 成功缓存 TTL。只接受正整数毫秒且不超过上限，其余一律回落默认 60s。
+ * 非法配置不得抛错（否则服务启动即 500），也不得放宽撤销窗口。
+ * @returns {number} 毫秒
+ */
+function resolveJwtCacheTtlMs(raw = process.env.STUDYTRACE_JWT_CACHE_TTL_MS) {
+  if (raw === undefined || raw === null || raw === '') return DEFAULT_TOKEN_CACHE_TTL_MS
+  const text = String(raw).trim()
+  if (!/^\d+$/.test(text)) return DEFAULT_TOKEN_CACHE_TTL_MS
+  const value = Number(text)
+  if (!Number.isSafeInteger(value) || value <= 0 || value > MAX_TOKEN_CACHE_TTL_MS) {
+    return DEFAULT_TOKEN_CACHE_TTL_MS
+  }
+  return value
+}
 
 // ST-P0-06：Supabase 校验必须是有界的。此前 fetch 不带 AbortSignal，
 // 上游半死（TCP 已连、永不返回）时每个请求都会挂到 Node 默认超时，
@@ -82,7 +111,7 @@ function safeEqual(a, b) {
 
 /**
  * 云模式：调用 Supabase 校验 JWT（带 TTL 缓存，避免每请求一次网络往返；
- * 成功缓存 5 分钟，失败缓存 30 秒）
+ * 成功缓存默认 60 秒（可用 STUDYTRACE_JWT_CACHE_TTL_MS 调整），失败缓存 30 秒）
  *
  * 返回身份或 null：null 表示「未通过校验」，调用方不得据此推断任何用户身份。
  */
@@ -99,6 +128,7 @@ async function verifySupabaseToken(jwt, {
   cache,
   fetchImpl,
   timeoutMs = DEFAULT_VERIFY_TIMEOUT_MS,
+  successTtlMs,
   now = Date.now,
 }) {
   const timestamp = now()
@@ -109,9 +139,10 @@ async function verifySupabaseToken(jwt, {
   const impl = fetchImpl || global.fetch
   if (!impl) return null
   // identity: null = 未通过；{ userId } = 通过（userId 可能为 null，未知上游格式）
+  const successTtl = successTtlMs === undefined ? resolveJwtCacheTtlMs() : successTtlMs
   const remember = (identity) => rememberVerifyResult(cache, jwt, {
     identity,
-    expiresAt: now() + (identity ? TOKEN_CACHE_TTL_MS : FAILURE_CACHE_TTL_MS),
+    expiresAt: now() + (identity ? successTtl : FAILURE_CACHE_TTL_MS),
   })
 
   // 显式超时：上游无应答时在预算内 abort，避免无限挂起（ST-P0-06）
@@ -167,14 +198,77 @@ function forbiddenHostResource(res, req) {
   })
 }
 
-/** 读取云端管理员 allowlist（测试与部署可显式覆盖） */
+/**
+ * 会被误当成「身份」的保留字。云端 userId 来自 Supabase，理论上不会等于这些值，
+ * 但 allowlist 里出现它们等于给「本地身份冒充」留口子——配置层直接丢弃。
+ */
+const RESERVED_IDENTITY_ALIASES = new Set([
+  'local', 'admin', 'root', 'host', 'host_owner', 'system', 'self', 'me', 'owner', 'master',
+])
+
+/**
+ * 疑似「企图冒充本地身份 / 注入配置」的条目：含路径、括号、引号、等号、反斜杠或
+ * 内部空白的都不是合法 Supabase userId（userId 是 UUID 之类的裸标识符）。
+ * 命中即整份配置作废——这属于攻击性输入，不做「忽略这一条继续用其余」的降级。
+ */
+const SUSPICIOUS_ID_PATTERN = /[\s/\\{}[\]()<>"'=,;:|]/
+
+/** 一个 allowlist 条目是否可作为合法云端 userId 使用 */
+function isAcceptableAdminId(item) {
+  if (typeof item !== 'string') return false
+  // 纯空白已在外面过滤；这里挡掉残留首尾空白与内部空白
+  if (item !== item.trim() || item === '') return false
+  if (RESERVED_IDENTITY_ALIASES.has(item.toLowerCase())) return false
+  // 纯数字 / true / false / null 之类的字面量不是 Supabase userId；
+  // '12345' 在配置里必然是笔误或注入尝试，不能当身份用
+  if (/^[+-]?\d+(\.\d+)?$/.test(item)) return false
+  if (/^(true|false|null|undefined|nan)$/i.test(item)) return false
+  if (SUSPICIOUS_ID_PATTERN.test(item)) return false
+  return true
+}
+
+/**
+ * 读取云端管理员 allowlist（测试与部署可显式覆盖）。
+ *
+ * 容错策略：**逐条丢弃非法项，绝不放过任何可疑值**。
+ * - 非字符串（数字、对象……）→ 丢弃，不 String() 强转后当成 id；
+ * - 空项 / 纯空白项 → 丢弃；
+ * - 保留字（local / admin / root / host / system ……）→ 视为「冒充本地身份」直接丢弃；
+ * - 校验错误的配置不得抛错（否则服务直接 500），结果只是「没有管理员」，
+ *   全部云用户回落到 403 的安全默认。
+ *
+ * @returns {Set<string>} 合法云端 userId 集合（可能为空集）
+ */
 function parseAdminIds(raw) {
-  return new Set(
-    String(raw || '')
-      .split(',')
-      .map((item) => item.trim())
-      .filter(Boolean)
-  )
+  const result = new Set()
+  if (raw === undefined || raw === null) return result
+  let items
+  if (Array.isArray(raw)) {
+    items = raw
+  } else if (typeof raw === 'string') {
+    items = raw.split(',')
+  } else {
+    // 非字符串、非数组的配置（数字/对象等）一律按「无管理员」处理
+    return result
+  }
+  for (const item of items) {
+    // 空槽（数组里的 null/undefined）等价于「该项未配置」；其它非字符串一律可疑
+    if (item === undefined || item === null) continue
+    if (typeof item !== 'string') return new Set()
+    const trimmed = item.trim()
+    // 空项 / 纯空白项：如 'a,,b'、'a,' → 配置本身有错，整体作废（fail closed）
+    if (!trimmed) return new Set()
+    if (trimmed.startsWith('[') || trimmed.endsWith(']')) {
+      // JSON 数组写法等整串注入 → 整体作废
+      return new Set()
+    }
+    if (!isAcceptableAdminId(trimmed)) {
+      // 保留字 / 非字符串 / 可疑字符 → 整体作废
+      return new Set()
+    }
+    result.add(trimmed)
+  }
+  return result
 }
 
 /**
@@ -188,9 +282,10 @@ function resolveAdminPolicy(options = {}) {
   const rawIds = options.cloudAdminIds !== undefined
     ? options.cloudAdminIds
     : process.env.STUDYTRACE_CLOUD_ADMIN_IDS
+  // 显式传入的 Set 也要过一遍校验：测试/调用方可能塞进保留字
   const cloudAdminIds = rawIds instanceof Set
-    ? rawIds
-    : parseAdminIds(Array.isArray(rawIds) ? rawIds.join(',') : rawIds)
+    ? parseAdminIds([...rawIds])
+    : parseAdminIds(rawIds)
   return { adminToken, cloudAdminIds }
 }
 
@@ -252,6 +347,7 @@ function requireHostAdmin(options = {}) {
  * @param {string} [options.adminToken] 独立 host 管理员令牌
  * @param {string} [options.cloudAdminIds] 云端管理员 allowlist
  * @param {number} [options.verifyTimeoutMs] Supabase 校验超时
+ * @param {number} [options.jwtCacheTtlMs] JWT 成功缓存 TTL（默认取 STUDYTRACE_JWT_CACHE_TTL_MS，再默认 60s）
  * @param {Function} [options.fetchImpl] 测试注入用
  */
 function createAuthMiddleware(options = {}) {
@@ -289,6 +385,7 @@ function createAuthMiddleware(options = {}) {
         cache,
         fetchImpl: options.fetchImpl,
         ...(options.verifyTimeoutMs ? { timeoutMs: options.verifyTimeoutMs } : {}),
+        ...(options.jwtCacheTtlMs !== undefined ? { successTtlMs: options.jwtCacheTtlMs } : {}),
       })
       ok = Boolean(identity)
     } else {
@@ -318,5 +415,7 @@ module.exports = {
     unauthorized,
     forbiddenHostResource,
     resolveAdminPolicy,
+    resolveJwtCacheTtlMs,
+    parseAdminIds,
   },
 }
