@@ -61,11 +61,14 @@ describe('E2E 端口分配确定性', () => {
     expect(CONFIG).toContain('STUDYTRACE_E2E_API_PORT')
   })
 
-  it('端口缺失时落到 0（系统分配），不使用任何具体端口兜底', () => {
-    expect(CONFIG).toMatch(/STUDYTRACE_E2E_(WEB|API)_PORT\s*\?\?\s*'0'/)
-    // 任何「?? 一个非 0 的具体端口」都等于写死端口，必须判红
+  it('端口由系统分配，不使用任何写死的具体端口兜底', () => {
+    // 端口来自 resolvePort()：环境变量优先，否则 freePortSync()（listen(0)）。
+    expect(CONFIG).toMatch(/resolvePort\('STUDYTRACE_E2E_WEB_PORT'\)/)
+    expect(CONFIG).toMatch(/resolvePort\('STUDYTRACE_E2E_API_PORT'\)/)
+    expect(CONFIG).toContain('listen(0')
+    // 任何「?? 一个具体端口」都等于写死端口，必须判红
     const fallbacks = [...CONFIG.matchAll(/\?\?\s*'(\d+)'/g)].map((match) => match[1])
-    expect(fallbacks.filter((value) => value !== '0')).toEqual([])
+    expect(fallbacks).toEqual([])
   })
 
   it('服务启动顺序是确定的：后端先 listen 并回写端口，前端再用它做代理目标', () => {

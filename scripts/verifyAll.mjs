@@ -16,6 +16,7 @@
  * 退出码：0 = 全部通过；1 = 有 gate 失败；2 = 参数错误。
  */
 import { spawnSync } from 'node:child_process'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -42,7 +43,11 @@ export const GATES = [
     title: '前端测试 + 覆盖率门槛（vitest run --coverage）',
     // 必须是 --coverage：只有带 --coverage 时才读 vitest.config.ts 的 coverage.thresholds，
     // 裸 `vitest run` 会让 lines 门槛静默失效。
+    // ST-P1-07：输出同时落盘到 .verify-artifacts/，并用固定 reportsDirectory，
+    // 这样「跑完看不到统计」不再因为临时目录被并发运行删掉而丢失证据。
     run: 'cd frontend && npx vitest run --coverage',
+    artifactLog: path.join('.verify-artifacts', 'frontend-coverage.log'),
+    coverageDir: path.join('.verify-artifacts', 'coverage'),
   },
   {
     id: 'frontend-build',
@@ -216,6 +221,57 @@ async function runRuntimeSmoke() {
   }
 }
 
+/**
+ * 从覆盖率门禁的原始输出里抽出「可追溯的统计行」。
+ * 无论门禁通过还是失败都必须打印：失败时最容易只剩一条 ENOENT/超时，
+ * 看不到到底跑了多少测试、覆盖率多少，无法判断红的是门槛还是环境。
+ * @param {string} output vite + vitest 的原始输出
+ */
+export function summarizeFrontendCoverage(output) {
+  const text = String(output || '')
+  const pick = (pattern) => {
+    const match = text.match(pattern)
+    return match ? match[0].replace(/\s+/g, ' ').trim() : null
+  }
+  const testFiles = pick(/Test Files\s+\S+.*?(?=\n|$)/)
+  const tests = pick(/Tests\s+\S+.*?(?=\n|$)/)
+  const allFiles = pick(/All files\s*\|[^\n]*/)
+  const errors = pick(/Error: ENOENT[^\n]*/)
+  const failedCase = pick(/FAIL\s+\S+\s*>\s*[^\n]*/)
+  return { testFiles, tests, allFiles, errors, failedCase }
+}
+
+/** 读 coverage-summary.json 的 total 行（存在才有；用于门禁通过后的机器可核对留档） */
+function readCoverageSummaryTotal(dir) {
+  try {
+    const raw = readFileSync(path.join(dir, 'coverage-summary.json'), 'utf8')
+    const parsed = JSON.parse(raw)
+    return parsed && parsed.total ? parsed.total : null
+  } catch {
+    return null
+  }
+}
+
+function formatCoverageReport(gate, status, summary, total) {
+  const lines = [`覆盖率门禁统计（${status === 0 ? '通过' : '失败'}）：`]
+  const push = (label, value) => lines.push(`  ${label}：${value === null || value === undefined ? '（未产出）' : value}`)
+  push('Test Files', summary.testFiles)
+  push('Tests', summary.tests)
+  push('All files', summary.allFiles)
+  if (total) {
+    push(
+      'coverage-summary.json total',
+      `lines ${total.lines && total.lines.pct}% / statements ${total.statements && total.statements.pct}% / branches ${total.branches && total.branches.pct}% / functions ${total.functions && total.functions.pct}%`,
+    )
+  } else {
+    push('coverage-summary.json total', null)
+  }
+  if (summary.failedCase) push('失败用例', summary.failedCase)
+  if (summary.errors) push('错误', summary.errors)
+  if (gate.artifactLog) push('原始输出留档', gate.artifactLog)
+  return lines.join('\n')
+}
+
 function runShell(gate) {
   const result = spawnSync('bash', ['-c', gate.run], { cwd: REPO_ROOT, stdio: 'inherit' })
   if (result.error) {
@@ -223,6 +279,37 @@ function runShell(gate) {
     return 1
   }
   return result.status === null ? 1 : result.status
+}
+
+/**
+ * 覆盖率门禁专用执行器：输出既打到屏幕，也完整落盘一份。
+ * 失败时仍然打印测试数与覆盖率汇总，避免「只知道红了、不知道为什么红」。
+ */
+function runCoverageGate(gate) {
+  const logPath = path.join(REPO_ROOT, gate.artifactLog)
+  const coverageDir = path.join(REPO_ROOT, gate.coverageDir)
+  mkdirSync(path.dirname(logPath), { recursive: true })
+  rmSync(coverageDir, { recursive: true, force: true })
+  mkdirSync(coverageDir, { recursive: true })
+
+  const result = spawnSync('bash', ['-c', gate.run], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    env: { ...process.env, STUDYTRACE_COVERAGE_DIR: coverageDir },
+    maxBuffer: 64 * 1024 * 1024,
+  })
+  const output = `${result.stdout || ''}${result.stderr || ''}`
+  writeFileSync(logPath, output, 'utf8')
+  // vitest 的 text reporter 输出到 stderr，逐字回放到屏幕，保持和直跑一致的可见性
+  process.stdout.write(output)
+
+  const status = result.error ? 1 : result.status === null ? 1 : result.status
+  const summary = summarizeFrontendCoverage(output)
+  const total = readCoverageSummaryTotal(coverageDir)
+  console.log('')
+  console.log(formatCoverageReport(gate, status, summary, total))
+  if (result.error) console.error(`${gate.id} 执行失败：${result.error.message}`)
+  return status
 }
 
 function printPlan() {
@@ -254,6 +341,7 @@ async function main(argv) {
     let status
     if (gate.id === 'build-smoke') status = await runBuildSmoke()
     else if (gate.id === 'runtime-smoke') status = await runRuntimeSmoke()
+    else if (gate.id === 'frontend-coverage') status = runCoverageGate(gate)
     else status = runShell(gate)
     if (status !== 0) {
       failures.push(gate.id)

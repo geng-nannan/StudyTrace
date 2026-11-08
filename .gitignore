@@ -21,6 +21,8 @@ logs/
 .DS_Store
 # --- Phase 0 additions ---
 coverage/
+# verify 门禁的留档（覆盖率原始输出与 summary）：属于运行产物，不入库
+.verify-artifacts/
 node_modules.windows-bak/
 .env.local
 .env.*.local
