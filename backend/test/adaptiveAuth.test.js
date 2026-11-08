@@ -88,3 +88,83 @@ test('携带本地配对令牌的 adjust 请求可正常进入业务处理', asy
     assert.equal(body.code, 0)
   })
 })
+
+// ==================== adaptive 入参校验回归（ST-AUD-006） ====================
+// 这三个用例对应本轮修复前真实观测到的三个坏行为，钉住不让它们回来：
+//   "abc"      → 原先 TypeError → 500（栈进日志）
+//   [1,"x",{}] → 原先 200，且对用户文案里出现「正确率均值为 NaN%」
+//   20 万长数组 → 原先 200 照收，无上限
+const INVALID_ADJUST_CASES = [
+  { label: 'recentAccuracy 是字符串', body: { nodeId: 'n1', currentDifficulty: 3, recentAccuracy: 'abc' } },
+  { label: 'recentAccuracy 混入非数字元素', body: { nodeId: 'n1', currentDifficulty: 3, recentAccuracy: [1, 'x', {}] } },
+  { label: 'recentAccuracy 超长（无上限漏洞）', body: { nodeId: 'n1', currentDifficulty: 3, recentAccuracy: new Array(200000).fill(0.5) } },
+  { label: 'currentDifficulty 是字符串 "3"', body: { nodeId: 'n1', currentDifficulty: '3', recentAccuracy: [1] } },
+  { label: 'currentDifficulty 越界 9', body: { nodeId: 'n1', currentDifficulty: 9, recentAccuracy: [1] } },
+  { label: 'currentDifficulty 非整数 3.5', body: { nodeId: 'n1', currentDifficulty: 3.5, recentAccuracy: [1] } },
+  { label: 'targetBand 是字符串', body: { nodeId: 'n1', currentDifficulty: 3, recentAccuracy: [1], targetBand: 'zz' } },
+  { label: 'targetBand 逆序', body: { nodeId: 'n1', currentDifficulty: 3, recentAccuracy: [1], targetBand: [0.9, 0.1] } },
+  { label: 'recentAccuracy 为空数组', body: { nodeId: 'n1', currentDifficulty: 3, recentAccuracy: [] } },
+  { label: 'nodeId 为空串', body: { nodeId: '', currentDifficulty: 3, recentAccuracy: [1] } },
+]
+
+// 边界合法值不能被误伤：正好 200 个样本是上限内的合法输入
+test('adaptive adjust 的边界合法值仍返回 200', async () => {
+  await withServer(async (base) => {
+    const token = loadOrCreateLocalToken()
+    const res = await fetch(base + '/api/adaptive-difficulty/adjust', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ nodeId: 'n1', currentDifficulty: 1, recentAccuracy: new Array(200).fill(0.5) }),
+    })
+    assert.equal(res.status, 200)
+    const body = await res.json()
+    assert.equal(body.code, 0)
+  })
+})
+
+test('adaptive adjust 的畸形入参一律 400，不落 500、不出 NaN', async () => {
+  await withServer(async (base) => {
+    const token = loadOrCreateLocalToken()
+    for (const c of INVALID_ADJUST_CASES) {
+      const res = await fetch(base + '/api/adaptive-difficulty/adjust', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(c.body),
+      })
+      const raw = await res.text()
+      assert.equal(res.status, 400, `${c.label} 应返回 400，实际 ${res.status}`)
+      assert.ok(!raw.includes('NaN'), `${c.label} 的响应文案不得出现 NaN：${raw.slice(0, 120)}`)
+    }
+  })
+})
+
+// ==================== 未认证流量不得先付 body 解析成本 ====================
+// 派生活动：requireAuth 必须在 body parser 之前。修复前三棵写盘前缀是「先解析 2MB
+// 再 401」，且限流器挂在鉴权之后，未认证流量永远不占配额。
+// 断言只用状态码分布，不测耗时（耗时断言在 CI 上必然 flaky）。
+const WRITE_PREFIXES = ['/api/local-notes', '/api/config', '/api/adaptive-difficulty']
+
+test('未认证 2MB 请求在 body parser 之前即被 401，且不触发 429', async () => {
+  await withServer(async (base) => {
+    const bigBody = JSON.stringify({ pad: 'x'.repeat(2 * 1024 * 1024) })
+    for (const prefix of WRITE_PREFIXES) {
+      const statuses = []
+      for (let i = 0; i < 45; i++) {
+        const res = await fetch(base + prefix, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: bigBody,
+        })
+        statuses.push(res.status)
+        await res.arrayBuffer().catch(() => {})
+      }
+      assert.deepEqual(
+        statuses.filter((s) => s !== 401),
+        [],
+        `${prefix} 未认证请求必须全部 401，实际分布：${JSON.stringify(statuses.reduce((a, s) => ((a[s] = (a[s] || 0) + 1), a), {}))}`
+      )
+      assert.equal(statuses.filter((s) => s === 429).length, 0, `${prefix} 未认证请求不应占用限流配额`)
+    }
+  })
+})
+

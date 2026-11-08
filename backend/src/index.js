@@ -95,6 +95,13 @@ app.use((req, _res, next) => {
 const { createAuthMiddleware } = require('./middleware/auth.js')
 const requireAuth = createAuthMiddleware()
 app.use('/api/ai', requireAuth)
+// 写盘/自适应前缀同样在 body parser 之前鉴权（缺口报告 P2-13 补强）：
+// requireAuth 只读 Authorization 头（auth.js:130-136），不碰 req.body，前移安全。
+// 否则未认证请求会先把最大 2MB 的 JSON 解析完才被拒，且后续限流器挂在 requireAuth
+// 之后，未认证流量永远不占配额（实测 2MB ×45 全部 401、零 429）。
+app.use('/api/local-notes', requireAuth)
+app.use('/api/config', requireAuth)
+app.use('/api/adaptive-difficulty', requireAuth)
 
 // ==================== 解析请求体（ST-SEC-003 收紧上限）====================
 // 默认 2MB；仅错题识别（多模态图片）放宽到 20MB。移除未使用的 urlencoded 解析。
@@ -227,8 +234,9 @@ const adaptiveLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 })
-// 认证与限流与其他受保护路由一致：认证在前，未认证请求不消耗限流配额
-app.use('/api/adaptive-difficulty', requireAuth, adaptiveLimiter)
+// 认证已在 body parser 之前完成（见文件上部），这里只挂限流：
+// 未认证请求到不了这里，不会消耗限流配额。
+app.use('/api/adaptive-difficulty', adaptiveLimiter)
 // adaptive.js 只剩真实实现：/adaptive-difficulty/adjust。
 // zpd、bkt/update、flow-sessions、energy-profile 均已删除（前端零调用，且算法与前端重复）。
 app.use('/api', require('./routes/adaptive.js'))
@@ -250,7 +258,6 @@ function writeOnlyLimiter(message) {
 // Obsidian vault 本地笔记（读写 .md 文件；鉴权见 ST-SEC-001）
 app.use(
   '/api/local-notes',
-  requireAuth,
   writeOnlyLimiter('笔记写入过于频繁，请稍后再试'),
   require('./routes/local-notes.js')
 )
@@ -258,7 +265,6 @@ app.use(
 // 可配置的后端设置（vault 路径等；鉴权见 ST-SEC-001）
 app.use(
   '/api/config',
-  requireAuth,
   writeOnlyLimiter('配置写入过于频繁，请稍后再试'),
   require('./routes/config.js').router
 )
