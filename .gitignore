@@ -41,3 +41,23 @@ deliverables/paired-scan-samples-*/
 # Python 字节码缓存
 __pycache__/
 *.pyc
+
+# 视频渲染产物：三个目录合计 6.4 GB、可重建，不入库；结论文档 md 仍入库。
+# gitignore 两条硬规则，这组写法都在规避：
+#   1) 目录一旦被排除（dir/），git 不再进入它，后面的 ! 白名单永远匹配不到。
+#      → 所以排的是目录内容 dir/*，目录本身保持可遍历。
+#   2) dir/* 只作用一层，深层的 assets/seed/*.json 之类漏网。
+#      → 素材子目录单独用 dir/*/** 排除（子目录里没有要保留的文档）。
+deliverables/studytrace-promo-*/*
+deliverables/studytrace-promo-*/*/**
+!deliverables/studytrace-promo-*/design/
+!deliverables/studytrace-promo-*/design/*.md
+deliverables/studytrace-onetake-*/*
+deliverables/studytrace-onetake-*/*/**
+!deliverables/studytrace-onetake-60s/交付说明.md
+
+# 探针/日志类过程文件按仓库既有纪律不入库（见本文件上方 security-audit 一段）：
+# 只入库 md/html 报告，原始日志与探针输出留在本地。evidence/ 下的 *.md 复核记录仍入库。
+deliverables/scan-improvement-2026-10-11/evidence/*.cjs
+deliverables/scan-improvement-2026-10-11/evidence/*.json
+deliverables/scan-improvement-2026-10-11/evidence/*.log
