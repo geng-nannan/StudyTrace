@@ -25,12 +25,13 @@ StudyTrace 是面向初高中学生的**知识整理与错题复习工具**。�
 
 ## 快速开始
 
-> 本项目是纯 Web 应用（React + Express），**Mac 和 Windows 均可运行**，数据保存在浏览器 IndexedDB 中。
+> 本项目是纯 Web 应用（React + Express），数据保存在浏览器 IndexedDB 中。
+> 下文的命令与端口均在 macOS 14 + Node v24.18.0 上**实测**；Windows 脚本**未在 Windows 实机验证**（见 [平台状态](#平台状态)）。
 
 ### 环境要求
 
-- [Node.js](https://nodejs.org/) 24（含 npm）——本项目仅在 Node v24.18.0 上实际验证过，Node 18/20/22 未经验证
-- 一个 [DeepSeek API Key](https://platform.deepseek.com/)（AI 功能需要，按量计费）
+- [Node.js](https://nodejs.org/) `>=24.0.0`（含 npm）。根 `package.json` 已通过 `engines` 声明该约束；本项目仅在 **Node v24.18.0 + npm 11.16.0** 上实测，Node 18/20/22 未经验证
+- 一个 [DeepSeek API Key](https://platform.deepseek.com/)（仅 AI 功能需要，按量计费；不填也能启动，AI 入口会明确报错）
 
 ### 第一步：获取代码
 
@@ -45,6 +46,21 @@ cd StudyTrace
 npm run install:all
 ```
 
+`install:all` 会依次安装 **根 / `frontend` / `backend` 三层**依赖。三层缺一不可：
+
+| 层级 | 何时需要 | 缺了会怎样（实测） |
+|------|----------|--------------------|
+| 根 | 跑 `npm run dev` / `npm run build` / `npm run verify` | `npm run dev` 报 `sh: concurrently: command not found` |
+| `frontend` | 开发模式、生产构建、前端测试 | 前端起不来，`npm run build` 失败 |
+| `backend` | 所有模式（API 服务） | 后端 `Cannot find module 'express'` |
+| `e2e` | **只有**跑端到端测试时需要 | `npm run verify` 最后一步失败 |
+
+端到端测试的依赖不在 `install:all` 里（会让日常安装多下载一个浏览器内核），需要时单独执行：
+
+```bash
+npm run install:e2e   # 装 e2e 依赖并下载 Playwright Chromium
+```
+
 ### 第三步：配置环境变量
 
 ```bash
@@ -53,36 +69,89 @@ cp backend/.env.example backend/.env
 # 用编辑器打开 backend/.env，填入你的 DeepSeek API Key
 ```
 
-### 第四步：启动（二选一，按你的系统）
+不填 Key 也能完整启动并浏览界面，只是 AI 功能不可用。
+
+### 第四步：启动（按你的系统选一种）
+
+> 本机访问统一用 `127.0.0.1`。开发模式下 Vite 只监听 IPv4 回环
+> （`frontend/vite.config.js` 的 `server.host`），用 `localhost` 可能被解析到
+> IPv6 `[::1]` 而连不上；本机系统代理对 `localhost` 的处理也各不相同
+> —— 这是「页面能开、接口 Failed to fetch」的常见来源。
 
 #### 🍎 macOS
 
 在访达中**双击**任意启动脚本即可：
 
-| 脚本 | 说明 |
-|------|------|
-| `轻量启动.command` | **推荐**：轻量生产模式，单进程同时提供 API 和前端 |
-| `快速启动.command` | 跳过依赖安装，直接启动（需已安装依赖） |
-| `start.command` | 完整启动：检查 Node → 安装依赖 → 启动 → 打开浏览器 |
-| `轻量停止.command` / `停止服务.command` | 停止服务 |
+| 脚本 | 模式 | 端口 | 说明 |
+|------|------|------|------|
+| `轻量启动.command` | 轻量生产（单进程） | **3001** | **推荐**。后端同时提供 API 和构建后的前端页面；缺少或过期的构建会自动 `npm run build`；已运行且健康检查通过时不会重复启动 |
+| `快速启动.command` | 开发（Vite + 后端） | 前端 **3000**，后端 **3001** | 跳过依赖安装，直接启动（需已装根/前端/后端依赖） |
+| `start.command` | 开发（Vite + 后端） | 前端 **3000**，后端 **3001** | 完整启动：检查 Node → 首次自动创建 `backend/.env` → 按需 `npm install` → 启动 → 打开浏览器 |
+| `轻量停止.command` / `停止服务.command` | — | — | 分别停止轻量模式 / 开发模式的服务（按 PID 文件 + 工作目录 + 命令行三重校验，不会误杀其他程序） |
 
 > 如果双击提示"无法打开"，请在终端执行一次：`chmod +x *.command`
 
-启动后浏览器访问 http://localhost:3001 。
+- 轻量生产模式启动后访问 **http://127.0.0.1:3001**
+- 开发模式启动后访问 **http://127.0.0.1:3000**（前端页面），API 在 http://127.0.0.1:3001
 
-#### 🪟 Windows
+#### 🪟 Windows（**未在 Windows 实机验证**）
 
-双击 `start.bat`（完整启动）或 `快速启动.bat`（跳过依赖安装）。
+以下描述来自脚本源码，未在 Windows 上执行过：
 
-启动后浏览器访问 http://localhost:3001 。
+| 脚本 | 模式 | 端口 |
+|------|------|------|
+| `start.bat` | 开发（Vite + 后端） | 前端 3000，后端 3001 |
+| `快速启动.bat` | 开发（Vite + 后端） | 前端 3000，后端 3001 |
 
-### 开发者模式（热更新 + 详细日志）
+两个 `.bat` 都启动**开发模式**（Vite 开发服务器 + 后端），**没有**对应轻量生产模式的 Windows 脚本；Windows 上要用轻量生产模式请手动执行下面的「轻量生产模式」命令。
+
+#### 命令行等价命令（两个平台通用）
 
 ```bash
+# 开发模式：Vite 热更新 + nodemon 后端
 npm run dev
+
+# 轻量生产模式：先构建，再由后端单进程托管
+npm run build
+npm run start:production
 ```
 
-前端 http://localhost:3000 ，后端 API http://localhost:3001 。
+### 本机配对（所有模式都需要一次）
+
+后端默认是**本地配对模式**：`/api/*` 除 `/health` 外都要求一个本机配对令牌。首次启动时后端会自动生成 `backend/.auth-token`（权限 0600，不入 git），并在启动日志里提示：
+
+```text
+- 配对令牌：backend/.auth-token（复制到前端 设置 → 高级 → 服务配对 完成一次配对）
+```
+
+把该文件内容粘到页面的「设置 → 高级 → 服务配对」即可，之后浏览器会记住。**未配对时页面能打开，但 AI/接口会返回 `401 AUTH_REQUIRED`** —— 这不是安装失败。
+
+### 健康检查
+
+```bash
+curl --noproxy '*' http://127.0.0.1:3001/health
+# {"status":"ok","timestamp":...}
+```
+
+### 端口一览
+
+| 模式 | 前端 | 后端 API | 脚本 |
+|------|------|----------|------|
+| 开发 `npm run dev` | 3000 | 3001 | `start.command` / `快速启动.command` / `start.bat` / `快速启动.bat` |
+| 轻量生产 `npm run start:production` | — | 3001（同时托管前端） | `轻量启动.command` |
+
+端口可用环境变量覆盖：后端认 `PORT`（`backend/.env` 或 shell 变量），开发模式下 Vite 认 `--port`（`frontend/vite.config.js` 默认 3000，代理目标默认 `http://127.0.0.1:3001`，可用 `VITE_API_PROXY_TARGET` 覆盖）。
+
+### 平台状态
+
+| 平台 | 状态 |
+|------|------|
+| macOS | 已在 macOS 14 + Node v24.18.0 实测：干净目录按本文安装 → `npm run dev`（3000/3001）→ `npm run build` + 轻量生产（3001） |
+| Windows | **未在 Windows 实机验证**。`.bat` 脚本仅经源码审阅，端口与脚本内容一致，但未实际运行 |
+
+### 构建产物
+
+`npm run build` 输出到 `frontend/dist`（已 gitignore）。后端只有在该目录存在时才托管静态页面；`NODE_ENV=production` 且目录缺失时启动日志会给出「请先执行 npm run build」的警告。
 
 ## 项目结构
 

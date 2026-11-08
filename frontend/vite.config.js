@@ -7,6 +7,10 @@ export default defineConfig(({ mode }) => {
     plugins: [react()],
     server: {
       port: 3000,
+      // 显式监听 IPv4 回环。默认只绑 IPv6 ::1 时，浏览器/curl 访问
+      // http://127.0.0.1:3000 会直接连接失败（localhost 解析到 IPv4 也一样），
+      // 而系统代理对 localhost 的处理又各不相同，问题很难定位。
+      host: '127.0.0.1',
       proxy: {
         '/api': {
           target: env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:3001',
