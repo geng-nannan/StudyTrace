@@ -1,12 +1,16 @@
 {
   "name": "studytrace",
   "private": true,
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "dev": "concurrently \"npm run dev:frontend\" \"npm run dev:backend\"",
     "dev:frontend": "cd frontend && npm run dev",
     "dev:backend": "cd backend && npm run dev",
     "build": "cd frontend && npm run build",
-    "install:all": "cd frontend && npm install && cd ../backend && npm install",
+    "install:all": "npm install --no-audit --no-fund && cd frontend && npm install --no-audit --no-fund && cd ../backend && npm install --no-audit --no-fund",
+    "install:e2e": "cd e2e && npm install --no-audit --no-fund && npx playwright install chromium",
     "verify": "cd frontend && npm run lint && npm run typecheck && npx vitest run && npm run build && cd ../backend && npm run lint && npm test && find src -name '*.js' -exec node --check {} + && cd .. && npm --prefix e2e test",
     "start:production": "npm run build && cd backend && NODE_ENV=production node src/index.js",
     "ledger": "node scripts/gapLedger.mjs"
