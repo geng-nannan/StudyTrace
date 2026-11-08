@@ -30,20 +30,60 @@ function getFocusable(container) {
     .filter(el => !el.hasAttribute('disabled'))
 }
 
+/** 原生可聚焦元素（不含 tabindex=-1，也不含带 disabled 的表单控件） */
+const NATIVELY_FOCUSABLE = [
+  'a[href]',
+  'area[href]',
+  'button',
+  'input',
+  'select',
+  'textarea',
+  'iframe',
+  'summary',
+  '[contenteditable]',
+].join(',')
+
+/**
+ * 判断一个曾经拥有焦点的元素现在还能不能接住焦点归还。
+ *
+ * 为什么需要它：hook 原先只校验 `instanceof HTMLElement && isConnected`，
+ * 于是 document.body（以及 tabindex=-1、display:none、disabled、inert 的元素）
+ * 都会通过校验——body.focus() 相当于把焦点丢掉，键盘用户下一次 Tab
+ * 从文档开头重新开始，屏幕阅读器也不再停在任何有意义的位置。
+ */
+export function isRestorableFocusTarget(el) {
+  if (!(el instanceof HTMLElement) || !el.isConnected) return false
+  // 文档根不是可落脚的焦点位置
+  if (el === document.body || el === document.documentElement) return false
+  if (el.hasAttribute('disabled')) return false
+  if (el.getAttribute('inert') !== null) return false
+  // tabindex 显式给出时以它为准：-1 表示只能被脚本聚焦、不在 Tab 序列里
+  const tabindexAttr = el.getAttribute('tabindex')
+  if (tabindexAttr !== null) {
+    const parsed = Number.parseInt(tabindexAttr, 10)
+    if (!Number.isFinite(parsed) || parsed < 0) return false
+    return true
+  }
+  return el.matches(NATIVELY_FOCUSABLE)
+}
+
 /**
  * @param {Object}   options
  * @param {boolean}  options.open      - 弹窗是否打开
  * @param {Function} [options.onClose] - Esc 时调用
  * @param {Object}   [options.initialFocusRef] - 打开后优先聚焦的元素
+ * @param {Object}   [options.fallbackFocusRef] - 关闭时原触发元素不可用时回落的元素（例如触发按钮/首个可聚焦元素）
  * @returns {{ containerRef: import('react').MutableRefObject<any>,
  *             onOverlayKeyDown: (event: any) => void }}
  */
-export function useModalA11y({ open, onClose, initialFocusRef } = {}) {
+export function useModalA11y({ open, onClose, initialFocusRef, fallbackFocusRef } = {}) {
   const containerRef = useRef(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   const initialRef = useRef(initialFocusRef)
   initialRef.current = initialFocusRef
+  const fallbackRef = useRef(fallbackFocusRef)
+  fallbackRef.current = fallbackFocusRef
 
   useEffect(() => {
     if (!open) return undefined
@@ -58,12 +98,24 @@ export function useModalA11y({ open, onClose, initialFocusRef } = {}) {
     const target = preferred || focusables[0] || containerRef.current
     target?.focus?.()
 
+    // 关闭时依次尝试：原触发元素 → 调用方指定的回落目标 → 文档里第一个可聚焦元素。
+    // 任何一次成功就返回；全都不行时保持现状（绝不 body.focus()）。
+    const restoreFocus = () => {
+      const candidates = [
+        previousFocus,
+        fallbackRef.current?.current,
+        ...getFocusable(document.body),
+      ]
+      for (const candidate of candidates) {
+        if (!isRestorableFocusTarget(candidate)) continue
+        candidate.focus()
+        if (document.activeElement === candidate) return
+      }
+    }
+
     return () => {
       document.body.style.overflow = previousOverflow
-      // 关闭后焦点回到触发点（若触发元素还在文档里）
-      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
-        previousFocus.focus()
-      }
+      restoreFocus()
     }
   }, [open])
 
