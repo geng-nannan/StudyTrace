@@ -61,3 +61,6 @@ deliverables/studytrace-onetake-*/*/**
 deliverables/scan-improvement-2026-10-11/evidence/*.cjs
 deliverables/scan-improvement-2026-10-11/evidence/*.json
 deliverables/scan-improvement-2026-10-11/evidence/*.log
+
+# 渲染出的 PDF 属产物：源 md 已入库，PDF 可随时重出，不入库（仓库既有纪律：只入 md/html）
+deliverables/**/output/pdf/
