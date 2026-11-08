@@ -156,9 +156,15 @@ backend/
 | `frontend/package.json` `version` | **唯一真值** | `1.1.0` |
 | `backend/package.json` `version` | 必须与前端一致（同一发布单元），由测试守住 | `1.1.0` |
 | `frontend/package-lock.json`、`backend/package-lock.json` `version` / `packages[""]` | 随 manifest 同步，避免 `npm ci` 元数据与 package.json 打架 | `1.1.0` |
-| 前端界面（侧边栏 / 设置→关于）/ 备份导出 | `src/config/version.js` 导出 `APP_VERSION`，构建期由 vite `define` 注入 `__APP_VERSION__` | 读真值 |
+| 前端界面（侧边栏 `Layout.jsx` / 设置→关于 `Settings.jsx`） | `src/config/version.js` 导出 `APP_VERSION`，构建期由 vite `define` 注入 `__APP_VERSION__` | 读真值 |
 | 构建产物 `frontend/dist` | 同上，构建期即固化进 bundle | `1.1.0` |
 | 后端 `/api/admin/diagnostics` | 直接读 `backend/package.json` | `1.1.0` |
+
+> **备份导出里的 `version` 不是应用版本。** `appSlice.exportAllData` 写出的是
+> `version: '2.0'`，含义是**备份文件 schema 版本**（决定导入方能否解析该结构），
+> 与 `APP_VERSION` 无关、不随应用版本变化。升级应用版本不需要也不应该改它；
+> 只有备份结构本身变化时才递增。该语义由
+> `frontend/src/__tests__/regression/releaseConsistency.test.js` 守住。
 
 修复前的实际状况是三个前端位置各写一个号：侧边栏 `v2.0.0`、关于页 `1.1.0`、
 诊断输出 `2.0.0`，而 package.json 是 `1.0.0`。现在源码里不再允许出现版本号字面量。
@@ -175,11 +181,14 @@ backend/
 
 | 层 | 数量 | 命令 |
 |----|------|------|
-| 后端 | **390** 条（`node --test`） | `npm --prefix backend test` |
-| 前端 | **1154** 用例 / 105 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
-| E2E | **12** 条（Playwright：`core-workflows` 7 + `password-recovery` 5） | `npm --prefix e2e test` |
+| 后端 | **406** 条（`node --test`） | `npm --prefix backend test` |
+| 前端 | **1234** 用例 / 116 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
+| E2E | 由 `npm run verify` 统一执行（Playwright，经 `verifyAll.mjs`） | `npm --prefix . run verify` |
 
-> 以上数字为 2026-11-08 1.1.0 定版时本机实测（后端 390/390、前端 1154/1154 全绿）。
+> 以上数字为 2026-11-08 ST-REL-03 实测（后端 406/406 全绿；前端 1234/1234 全绿，含本卡片新增的
+> `releaseConsistency.test.js`）。文件数由同文件守卫按磁盘实际数量核对，数字过期会直接红；
+> 用例数由 `vitest run` 汇总输出决定，改动测试后需要同步本行。
+> E2E 条数不在此处硬编码——它随用例增删漂移，以 `npm run verify` 的实际输出为准。
 > 文档里的历史数字（后端 50、前端 677 等）是 v1.0.0 封版语境，已不代表当前规模。
 > 数字随提交变动，引用前请以实际运行结果为准。
 

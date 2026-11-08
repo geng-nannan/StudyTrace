@@ -177,6 +177,17 @@ frontend/visual-audit/before/<page>-<viewport>-<theme>.png   基线 e9a5eab
 frontend/visual-audit/after/<page>-<viewport>-<theme>.png    本分支
 ```
 
+> **截图不进版本控制。** `frontend/visual-audit/` 已列入 `.gitignore`，
+> 本文件只记录截图的方法与结论，不携带 PNG。需要复现取证时按
+> `STUDYTRACE_VISUAL_AUDIT=1` 重新生成：
+>
+> ```bash
+> cd e2e && STUDYTRACE_VISUAL_AUDIT=1 node node_modules/@playwright/test/cli.js test tests/visual-audit.spec.js
+> ```
+>
+> 该 spec 默认跳过（`test.skip(!enabled, ...)`），是取证工具而非回归门禁；
+> 不设 `STUDYTRACE_VISUAL_AUDIT=1` 时不会进入 `npm run verify`。
+
 共 6 页 × 2 视口（desktop-1280 / narrow-375）× 2 主题（light / dark）= **24 组**，前后各 24 张。
 
 ### 逐页结论

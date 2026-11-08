@@ -44,6 +44,27 @@
 - **ST-P1-04 移动端导航与错误恢复**：此前部分功能入口在移动端不可达，现补齐学习界面在窄屏下的可达性与错误恢复路径
 - **ST-P1-05 可访问性专项**：键盘可达性、焦点可见性、`prefers-reduced-motion` 覆盖，并引入 axe 自动检查（仅 devDependency）。真实读屏软件**未验证**
 
+**P1 视觉与交互一致性（ST-P1-06）**
+
+- **最小 token 层**：`index.css` 的 `:root` 收敛圆角、阴影、z-index、主按钮内边距到有限几档，页面容器宽度统一；删掉不存在的 `hover:bg-primary-dark` 这类失效类名
+- **共享组件**：新增 `components/shared/`（InlineEmptyState / InlineSpinner / FeedbackBanner / CompatibilityCheck），替换各页自写的空态与加载态
+- **守卫测试**：`tokenGuards` 禁止新增越档圆角/阴影/z-index 与 `!important`；静态断言按候选根解析 `frontend/src`，不再依赖 cwd
+- **截图取证**：`e2e/tests/visual-audit.spec.js` 默认跳过，设 `STUDYTRACE_VISUAL_AUDIT=1` 才执行；截图目录 `frontend/visual-audit/` 已 gitignore，**不进版本控制**。详细盘点见 `docs/VISUAL-AUDIT.md`
+- **未覆盖**：Windows / Safari / Firefox 渲染，真实深色模式对比度数值（截图是视觉判断，不是 WCAG 数值验证）
+
+**测试确定性整改**
+
+- **Review 测试去时序依赖**：`ReviewKnowledgeMastery` 与 `ReviewKnowledgeReady` 此前等待异步就绪，在并行负载下首项 5s 超时并级联出「多个已掌握按钮」「多个索引库不可用」等假失败。改为显式等待真实就绪信号，不再依赖固定时序
+- **Notes 首屏图标桶**：Notes 首屏曾 20s 超时，根因不是 DB/定时器/act 未 flush，而是一次性编译求值 `@phosphor-icons/react` 的 7000+ 图标桶（本机实测冷 import ≈ 818ms，其中桶占 ≈ 744ms）。改为按图标子路径导入，消除该冷启动成本
+- **测试隔离守卫**：新增守卫禁止测试间隐式共享状态，避免单跑绿、全量红的假阴性
+- **useModalA11y TDZ**：修复六个页面首屏因 `useModalA11y` 触发的暂时性死区报错；移动端「更多」面板补焦点陷阱，关闭后不把焦点还给 body
+
+**发布验收（ST-REL）**
+
+- 版本口径复核：`frontend/package.json` = `backend/package.json` = 两份 lockfile = `1.1.0`；侧边栏、设置→关于、`/api/admin/diagnostics`、构建产物 `frontend/dist` 均读同一来源
+- 澄清备份导出的 `version` 是**备份 schema 版本**（`'2.0'`），不是应用版本，不随发布变化
+- ARCHITECTURE 测试数字改为实测事实，并加守卫按磁盘实际文件数核对，数字过期即红
+
 ## 2026-11-06 ~ 11-08 — 前端与后端结构整理（本地未发布）
 
 - **后端 AI 路由拆分**：`routes/ai.js` 由 1800+ 行拆为 `routes/ai/{scan,grading,exam,generate,meta,shared}.js`，`ai.js` 收成门面；扫描系统指令外置到 `prompts/scan.js`（152 行）
