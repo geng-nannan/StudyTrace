@@ -7,8 +7,9 @@ import ConfirmDialog from './ConfirmDialog.jsx'
 import AiAssistant from './ai/AiAssistant.jsx'
 import UserMenu from './UserMenu.jsx'
 import CuteIcon from './CuteIcon.jsx'
-import { MagnifyingGlass, Keyboard as KeyboardIcon, FloppyDisk, FolderOpen, Question, X, DotsThree } from '@phosphor-icons/react'
+import { MagnifyingGlass, Keyboard as KeyboardIcon, FloppyDisk, FolderOpen, Question, X, DotsThree, User, SignOut, Cloud } from '@phosphor-icons/react'
 import { PRODUCT } from '../config/product.js'
+import { describeAccount } from './accountStatus.js'
 import { APP_VERSION_LABEL } from '../config/version.js'
 import { NAV_ITEMS as navItems, MOBILE_NAV, MORE_NAV_SECTIONS, isNavItemActive, isMoreNavActive } from './navigation.js'
 
@@ -169,6 +170,23 @@ export default function Layout() {
   // 窄屏下侧边栏隐藏，设置/分析/备份/帮助与二级学习页必须有入口，否则只能靠记 URL。
   const [moreOpen, setMoreOpen] = useState(false)
   const moreBtnRef = useRef(null)
+
+  // 账户区（ST-P1-04b）：与桌面 UserMenu 共用 accountStatus 的文案与动作，只做显示
+  const supabaseUser = useStore((s) => s.supabaseUser)
+  const syncStatus = useStore((s) => s.syncStatus)
+  const lastSyncAt = useStore((s) => s.lastSyncAt)
+  const signOut = useStore((s) => s.signOut)
+  const account = describeAccount({ supabaseUser, syncStatus, lastSyncAt })
+
+  const handleMobileLogin = () => {
+    setMoreOpen(false)
+    navigate('/auth')
+  }
+
+  const handleMobileLogout = async () => {
+    setMoreOpen(false)
+    await signOut?.()
+  }
   const exportAllData = useStore((s) => s.exportAllData)
   const prepareDataExport = useStore((s) => s.prepareDataExport)
   const importAllData = useStore((s) => s.importAllData)
@@ -346,6 +364,51 @@ export default function Layout() {
               >
                 <X size={18} weight="bold" />
               </button>
+            </div>
+
+            {/* ── 账户区（ST-P1-04b）：一个分组、最多 2 行信息 + 1 个动作 ── */}
+            <div
+              role="region"
+              aria-label="账户"
+              className="px-4 py-3 border-b border-gray-100"
+              data-testid="mobile-account"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center flex-shrink-0">
+                  {account.signedIn
+                    ? <span className="text-sm font-bold">{account.title.charAt(0).toUpperCase()}</span>
+                    : <User size={16} weight="bold" />}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-gray-700 truncate">{account.title}</p>
+                  <div className="flex items-center gap-1.5 mt-0.5">
+                    <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${account.dot}`} aria-hidden="true" />
+                    <span className="text-xs text-gray-400 truncate">
+                      {account.detail}
+                      {account.lastSync && <> · {account.lastSync}</>}
+                    </span>
+                  </div>
+                </div>
+                {account.signedIn ? (
+                  <button
+                    type="button"
+                    onClick={handleMobileLogout}
+                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                  >
+                    <SignOut size={14} weight="bold" />
+                    退出登录
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleMobileLogin}
+                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs text-primary hover:bg-primary/10 rounded-lg transition-colors"
+                  >
+                    <Cloud size={14} weight="bold" />
+                    登录
+                  </button>
+                )}
+              </div>
             </div>
 
             {MORE_NAV_SECTIONS.map((section) => (

@@ -11,6 +11,7 @@ import { useApplePress } from '../utils/applePress.js'
 import { useToast } from './ToastProvider.jsx'
 import { isOnline } from '../lib/supabase.js'
 import HelpMenu from './guidance/HelpMenu.jsx'
+import { describeAccount } from './accountStatus.js'
 
 export default function UserMenu() {
   const navigate = useNavigate()
@@ -71,19 +72,8 @@ export default function UserMenu() {
     e.target.value = ''
   }
 
-  const syncDotColors = {
-    idle: 'bg-green-400',
-    syncing: 'bg-yellow-400 animate-pulse',
-    error: 'bg-red-400',
-    offline: 'bg-gray-300',
-  }
-
-  const syncLabels = {
-    idle: '学习统计已同步',
-    syncing: '正在同步学习统计',
-    error: '学习统计同步失败',
-    offline: '离线',
-  }
+  // ST-P1-04b：文案与色点统一来自 accountStatus，移动端账户区读同一份
+  const account = describeAccount({ supabaseUser, syncStatus, lastSyncAt })
 
   // ─── 通用菜单项（登录/未登录都显示） ───
 
@@ -122,8 +112,8 @@ export default function UserMenu() {
   )
 
   // 已登录状态
-  if (supabaseUser) {
-    const avatarLetter = supabaseUser.email?.charAt(0).toUpperCase() || 'U'
+  if (account.signedIn) {
+    const avatarLetter = account.title.charAt(0).toUpperCase() || 'U'
 
     return (
       <div className="space-y-1">
@@ -134,14 +124,14 @@ export default function UserMenu() {
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-gray-700 truncate">
-              {supabaseUser.email}
+              {account.title}
             </p>
             <div className="flex items-center gap-1.5">
-              <span className={`w-1.5 h-1.5 rounded-full ${syncDotColors[syncStatus] || syncDotColors.offline}`} />
+              <span className={`w-1.5 h-1.5 rounded-full ${account.dot}`} />
               <span className="text-xs text-gray-400">
-                {syncLabels[syncStatus] || syncLabels.offline}
-                {lastSyncAt && syncStatus === 'idle' && (
-                  <> · {formatSyncTime(lastSyncAt)}</>
+                {account.detail}
+                {account.lastSync && (
+                  <> · {account.lastSync}</>
                 )}
               </span>
             </div>
@@ -197,18 +187,4 @@ export default function UserMenu() {
       </button>
     </div>
   )
-}
-
-/** 格式化同步时间 */
-function formatSyncTime(isoStr) {
-  if (!isoStr) return ''
-  const now = new Date()
-  const synced = new Date(isoStr)
-  const diffMin = Math.round((now - synced) / 60000)
-
-  if (diffMin < 1) return '刚刚'
-  if (diffMin < 60) return `${diffMin}分钟前`
-  const diffHour = Math.round(diffMin / 60)
-  if (diffHour < 24) return `${diffHour}小时前`
-  return synced.toLocaleDateString('zh-CN')
 }
