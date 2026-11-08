@@ -44,8 +44,15 @@ jobs:
       - name: 后端静态检查（ESLint）
         run: cd backend && npm run lint
 
-      - name: 前端测试（vitest run）
-        run: cd frontend && npx vitest run
+      # P2-15：此前是裸 `npx vitest run`，不带 --coverage —— vitest 只有在 --coverage 下
+      # 才读 coverage.thresholds，所以当时 vitest.config.ts 里配的 lines 门槛从未生效过。
+      # 改为真跑覆盖率门槛：低于阈值即非零退出，CI 判红。
+      # 当前口径（2026-11-08 实测）：include = src/**/*.{js,jsx}（排除 __tests__、main.jsx，
+      # 即全仓 188 个源文件），All files % Lines = 45.43，阈值 lines: 45，**余量仅 0.43 个点**。
+      # 真要加严就往 60 走，但必须先补 workers/bkt.worker.js（0%）、plannerSlice（16.98%）、
+      # authSlice（19.67%）的测试，否则直接抬阈值必然恒红。
+      - name: 前端测试 + 覆盖率门槛（vitest run --coverage）
+        run: cd frontend && npx vitest run --coverage
 
       - name: 前端生产构建
         run: cd frontend && npm run build
