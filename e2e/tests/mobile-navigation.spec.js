@@ -107,3 +107,67 @@ test('桌面端不渲染移动端底部栏（避免与侧边栏重复入口）',
   await expect(page.getByRole('navigation', { name: '移动端主导航' })).toBeHidden()
   await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible()
 })
+
+// ==================== ST-P1-04b 账户区 ====================
+
+test('移动端「更多」面板显示账户区并可进入登录', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 })
+  await page.goto('/dashboard')
+
+  const mobileNav = page.getByRole('navigation', { name: '移动端主导航' })
+  await mobileNav.getByRole('button', { name: '更多' }).click()
+
+  const panel = page.getByRole('dialog', { name: '更多' })
+  await expect(panel).toBeVisible()
+
+  const account = panel.getByRole('region', { name: '账户' })
+  await expect(account).toBeVisible()
+  // 未配置 Supabase 的本地模式下应显示「本地模式」
+  await expect(account.getByText('本地模式')).toBeVisible()
+
+  await account.getByRole('button', { name: '登录' }).click()
+  await expect(page).toHaveURL(/\/auth$/)
+  await expect(panel).toHaveCount(0)
+})
+
+test('账户区键盘可达：Tab 进入、Esc 关闭后焦点回到「更多」', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 })
+  await page.goto('/dashboard')
+
+  const moreBtn = page.getByRole('navigation', { name: '移动端主导航' }).getByRole('button', { name: '更多' })
+  await moreBtn.focus()
+  await moreBtn.press('Enter')
+
+  const panel = page.getByRole('dialog', { name: '更多' })
+  await expect(panel).toBeVisible()
+
+  // Tab 能走到面板内的账户区按钮（键盘可达）
+  const loginBtn = panel.getByRole('region', { name: '账户' }).getByRole('button', { name: '登录' })
+  let reached = false
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.press('Tab')
+    if (await loginBtn.evaluate((el) => el === document.activeElement).catch(() => false)) {
+      reached = true
+      break
+    }
+  }
+  expect(reached, 'Tab 键无法到达账户区登录按钮').toBe(true)
+
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  await expect(moreBtn).toBeFocused()
+})
+
+test('未登录时账户区不出现退出入口（与已登录互斥）', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 })
+  await page.goto('/dashboard')
+
+  await page.getByRole('navigation', { name: '移动端主导航' }).getByRole('button', { name: '更多' }).click()
+  const account = page.getByRole('dialog', { name: '更多' }).getByRole('region', { name: '账户' })
+
+  // 本地模式（e2e 未配置 Supabase）：有登录入口，没有退出入口
+  await expect(account.getByRole('button', { name: '登录' })).toBeVisible()
+  await expect(account.getByRole('button', { name: /退出/ })).toHaveCount(0)
+  // 账户区保持紧凑：不含导航链接，不复制设置页
+  await expect(account.getByRole('link')).toHaveCount(0)
+})
