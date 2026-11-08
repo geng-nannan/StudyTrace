@@ -13,7 +13,6 @@ const TYPE_CONFIG = {
 }
 
 export default function Reflections() {
-  const editorModalA11y = useModalA11y({ open: showEditor, onClose: () => setShowEditor(false) })
   const reflections = useStore(s => s.reflections)
   const addReflection = useStore(s => s.addReflection)
   const updateReflection = useStore(s => s.updateReflection)
@@ -22,6 +21,9 @@ export default function Reflections() {
 
   const [showEditor, setShowEditor] = useState(false)
   const [editingId, setEditingId] = useState(null) // null = 新建，非 null = 编辑
+
+  // ST-P1-05：反思编辑器弹窗的 a11y 绑定（必须在 showEditor 之后）
+  const editorModalA11y = useModalA11y({ open: showEditor, onClose: () => setShowEditor(false) })
   const [draft, setDraft] = useState({ title: '', content: '', type: 'daily', prompts: [], answers: [], mode: 'free' })
   const [oridSteps, setOridSteps] = useState({ O: '', R: '', I: '', D: '' })
   const [activeTab, setActiveTab] = useState('all') // 'all' | 'daily' | 'weekly' | 'monthly'

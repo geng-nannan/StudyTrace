@@ -7,7 +7,6 @@ import CuteIcon from '../components/CuteIcon.jsx'
 import { useModalA11y } from '../hooks/useModalA11y.js'
 
 export default function ExamTake() {
-  const submitModalA11y = useModalA11y({ open: showSubmitConfirm, onClose: () => setShowSubmitConfirm(false) })
   const { id } = useParams()
   const navigate = useNavigate()
 
@@ -54,6 +53,9 @@ export default function ExamTake() {
   const [answers, setAnswers] = useState({})
   const [seconds, setSeconds] = useState(0)
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false)
+
+  // ST-P1-05：交卷确认弹窗的 a11y 绑定（必须在 showSubmitConfirm 之后）
+  const submitModalA11y = useModalA11y({ open: showSubmitConfirm, onClose: () => setShowSubmitConfirm(false) })
   const [started, setStarted] = useState(false)
   const timerRef = useRef(null)
 
