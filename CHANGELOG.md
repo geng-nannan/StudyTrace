@@ -36,6 +36,10 @@
 - **正误阈值统一**：主观题得分率 → `isCorrect` 的分档统一到 80%
 - **认证韧性**：JWT 成功缓存由 5 分钟缩短到 60 秒并补充管理员 allowlist 说明
 
+**发布前收尾：备份元数据**
+
+- **task-34 备份导出记录 appVersion**：导出的备份 JSON 顶层新增 `appVersion`（值来自 `src/config/version.js` 的 `APP_VERSION`，即 package.json 真值），用于排障时确认备份来源版本。**schema 字段 `version: '2.0'` 语义不变**，仍是决定结构解析的备份 schema 版本，不随应用版本变化。导入侧不校验、不比较 `appVersion`：缺该字段的旧备份照常导入，版本不同也不拒绝。两者区别写进 `docs/ARCHITECTURE.md` 的版本真值表
+
 **P1 可交付性（前五项）**
 
 - **ST-P1-01 安装与启动文档**：干净目录实测暴露 `npm run install:all` 漏装根层（导致 `npm run dev` 报 `concurrently: command not found`）与 Vite 只监听 IPv6 `::1`（`127.0.0.1` 连不上）两个断点；已修并在 README 补齐三层依赖安装、本机配对步骤、端口一览与平台状态。Windows 脚本**未在 Windows 实机验证**

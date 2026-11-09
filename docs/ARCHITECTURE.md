@@ -160,11 +160,24 @@ backend/
 | 构建产物 `frontend/dist` | 同上，构建期即固化进 bundle | `1.1.0` |
 | 后端 `/api/admin/diagnostics` | 直接读 `backend/package.json` | `1.1.0` |
 
-> **备份导出里的 `version` 不是应用版本。** `appSlice.exportAllData` 写出的是
-> `version: '2.0'`，含义是**备份文件 schema 版本**（决定导入方能否解析该结构），
-> 与 `APP_VERSION` 无关、不随应用版本变化。升级应用版本不需要也不应该改它；
-> 只有备份结构本身变化时才递增。该语义由
-> `frontend/src/__tests__/regression/releaseConsistency.test.js` 守住。
+### 备份文件里两个版本字段的区别
+
+备份 JSON 顶层**同时**有两个版本字段，语义完全不同，不要混用：
+
+| 字段 | 含义 | 谁写 | 谁读 | 变化时机 |
+|------|------|------|------|----------|
+| `version` | **备份 schema 版本**：决定导入方如何解析这份 JSON 的结构（`tables` 布局、字段映射） | `appSlice.exportAllData` 里的字面量 | 导入方的结构校验 | 只有**备份结构本身变化**时递增；升级应用版本不改它。当前为 `'2.0'` |
+| `appVersion` | **导出时的应用版本**：纯元数据，用于排障与对账（例如「这份备份是 1.1.0 导出的」） | `APP_VERSION`（`src/config/version.js`，即 package.json 真值） | 仅供人看与展示 | 每次发版自动跟着变 |
+
+两条对应的硬约束：
+
+- `version` **不得**被写成 `APP_VERSION`——应用版本升级不能让导入方以为结构变了。
+- `appVersion` **不参与**结构校验，也**不因版本不同拒绝导入**；缺该字段的旧备份照常导入
+  （`importAllData` 只会把它当来源元数据回传，缺省为 `undefined`）。
+
+这两条由 `frontend/src/__tests__/regression/releaseConsistency.test.js`（字段并存、
+version 仍是字面量）与 `frontend/src/__tests__/integration/backupAppVersion.test.js`
+（导出含字段、旧备份可导入、版本不同不拒绝、列表往返等价）共同守住。
 
 修复前的实际状况是三个前端位置各写一个号：侧边栏 `v2.0.0`、关于页 `1.1.0`、
 诊断输出 `2.0.0`，而 package.json 是 `1.0.0`。现在源码里不再允许出现版本号字面量。
@@ -182,7 +195,7 @@ backend/
 | 层 | 数量 | 命令 |
 |----|------|------|
 | 后端 | **406** 条（`node --test`） | `npm --prefix backend test` |
-| 前端 | **1234** 用例 / 116 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
+| 前端 | **1240** 用例 / 117 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
 | E2E | 由 `npm run verify` 统一执行（Playwright，经 `verifyAll.mjs`） | `npm --prefix . run verify` |
 
 > 以上数字为 2026-11-08 ST-REL-03 实测（后端 406/406 全绿；前端 1234/1234 全绿，含本卡片新增的
