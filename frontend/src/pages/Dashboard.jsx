@@ -5,7 +5,9 @@ import { limitReviewItems } from '../services/reviewSession.js'
 import FirstRunGuide from '../components/onboarding/FirstRunGuide.jsx'
 import ReviewQueue from '../components/review/ReviewQueue.jsx'
 import CuteIcon from '../components/CuteIcon.jsx'
-import { CaretDown } from '@phosphor-icons/react'
+// 按图标子路径导入：桶导入会把 7000+ 图标的编译与求值成本带到这个页面
+// （本机实测冷加载 ≈900ms）。不要退回桶导入，守卫测试会红。
+import { CaretDown } from '@phosphor-icons/react/dist/icons/CaretDown'
 import { parseLocalDate } from '../utils/date.js'
 
 /**

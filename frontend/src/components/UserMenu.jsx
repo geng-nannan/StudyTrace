@@ -4,7 +4,13 @@
  * 固定顺序：学习进展 / 使用帮助 / 导出备份 / 导入备份 / 设置 / 登录退出
  */
 import { useRef } from 'react'
-import { Gear, Cloud, SignOut, ChartLineUp, FloppyDisk, FolderOpen } from '@phosphor-icons/react'
+// 按图标子路径导入（桶导入冷加载 ≈900ms，见 pages/Dashboard.jsx 同处说明）
+import { Gear } from '@phosphor-icons/react/dist/icons/Gear'
+import { Cloud } from '@phosphor-icons/react/dist/icons/Cloud'
+import { SignOut } from '@phosphor-icons/react/dist/icons/SignOut'
+import { ChartLineUp } from '@phosphor-icons/react/dist/icons/ChartLineUp'
+import { FloppyDisk } from '@phosphor-icons/react/dist/icons/FloppyDisk'
+import { FolderOpen } from '@phosphor-icons/react/dist/icons/FolderOpen'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { useApplePress } from '../utils/applePress.js'

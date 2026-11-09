@@ -182,7 +182,7 @@ backend/
 | 层 | 数量 | 命令 |
 |----|------|------|
 | 后端 | **406** 条（`node --test`） | `npm --prefix backend test` |
-| 前端 | **1234** 用例 / 116 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
+| 前端 | **1238** 用例 / 117 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
 | E2E | 由 `npm run verify` 统一执行（Playwright，经 `verifyAll.mjs`） | `npm --prefix . run verify` |
 
 > 以上数字为 2026-11-08 ST-REL-03 实测（后端 406/406 全绿；前端 1234/1234 全绿，含本卡片新增的

@@ -4,7 +4,7 @@
  * 用于首次操作后或关键动作完成后引导用户执行后续步骤。
  */
 import { useState } from 'react'
-import { X } from '@phosphor-icons/react'
+import { X } from '@phosphor-icons/react/dist/icons/X'
 
 export default function NextStepBanner({
   title,

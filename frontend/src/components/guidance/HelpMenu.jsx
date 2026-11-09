@@ -7,7 +7,7 @@
  */
 import { useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Question } from '@phosphor-icons/react'
+import { Question } from '@phosphor-icons/react/dist/icons/Question'
 import useGuidance from '../../hooks/useGuidance.js'
 
 // 存在 PageGuide 的页面 key 映射
