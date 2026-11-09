@@ -79,7 +79,7 @@ test('Auth：Tab 顺序为 邮箱 → 密码 → 提交，焦点始终可见', a
   // WebKit 构建不支持 Tab 推进焦点（引擎限制），见 engineCapabilities.js
   if (skipIfNoTabTraversal(browserName)) return
   await mockVaultConfig(page)
-  await page.goto('/auth', { waitUntil: 'networkidle' })
+  await page.goto('/auth', { waitUntil: 'load' })
 
   await page.getByLabel('邮箱').focus()
   const order = []
@@ -99,7 +99,7 @@ test('Auth：Tab 顺序为 邮箱 → 密码 → 提交，焦点始终可见', a
 
 test('Auth：输入框有可访问名（label 关联真实生效）', async ({ page }) => {
   await mockVaultConfig(page)
-  await page.goto('/auth', { waitUntil: 'networkidle' })
+  await page.goto('/auth', { waitUntil: 'load' })
   await expect(page.getByLabel('邮箱')).toBeVisible()
   await expect(page.getByLabel('密码')).toBeVisible()
   // 可访问名来自真实关联，不是 placeholder
@@ -113,7 +113,7 @@ test('移动「更多」面板：打开焦点进入、Tab 圈定不逃逸、Esc 
   if (skipIfNoTabTraversal(browserName)) return
   await mockVaultConfig(page)
   await page.setViewportSize({ width: 375, height: 812 })
-  await page.goto('/dashboard', { waitUntil: 'networkidle' })
+  await page.goto('/dashboard', { waitUntil: 'load' })
 
   const moreButton = page.getByRole('button', { name: /更多/ })
   await moreButton.click()
@@ -153,7 +153,7 @@ test('移动「更多」面板：打开焦点进入、Tab 圈定不逃逸、Esc 
 test('错题手动录入：弹窗焦点进入、Tab 不逃逸、Esc 关闭焦点回触发按钮', async ({ page, browserName }) => {
   if (skipIfNoTabTraversal(browserName)) return
   await mockVaultConfig(page)
-  await page.goto('/wrong-answers', { waitUntil: 'networkidle' })
+  await page.goto('/wrong-answers', { waitUntil: 'load' })
 
   const trigger = page.getByRole('button', { name: /手动录入/ })
   await trigger.click()
@@ -178,7 +178,7 @@ test('错题手动录入：弹窗焦点进入、Tab 不逃逸、Esc 关闭焦点
 
 test('错题手动录入：表单控件全部有可访问名', async ({ page }) => {
   await mockVaultConfig(page)
-  await page.goto('/wrong-answers', { waitUntil: 'networkidle' })
+  await page.goto('/wrong-answers', { waitUntil: 'load' })
   await page.getByRole('button', { name: /手动录入/ }).click()
 
   const dialog = page.getByRole('dialog', { name: /手动录入错题/ })
@@ -205,7 +205,7 @@ test('错题手动录入：表单控件全部有可访问名', async ({ page }) 
 test('扫描弹窗：焦点进入、Tab 不逃逸、Esc 关闭焦点回触发按钮', async ({ page, browserName }) => {
   if (skipIfNoTabTraversal(browserName)) return
   await mockVaultConfig(page)
-  await page.goto('/wrong-answers', { waitUntil: 'networkidle' })
+  await page.goto('/wrong-answers', { waitUntil: 'load' })
 
   const trigger = page.getByRole('button', { name: /扫描试卷/ })
   await trigger.click()
@@ -234,7 +234,8 @@ test('Review 知识点自评：三个按钮可 Tab 到且有可访问名', async
   await mockVaultConfig(page)
   // 知识点复习入口：type=weakKnowledge 需要有队列才会有自评区；e2e 库里没有知识点数据，
   // 这里断言的是「页面可达 + 不崩溃 + 若出现三按钮则它们可聚焦」
-  const response = await page.goto('/review?type=weakKnowledge', { waitUntil: 'networkidle' })
+  const response = await page.goto('/review?type=weakKnowledge', { waitUntil: 'commit' })
+  await page.waitForURL(url => url.pathname.startsWith('/review'))
   expect(response?.status()).toBe(200)
 
   const buttons = page.getByRole('button', { name: /已掌握|未掌握|跳过/ })
@@ -255,7 +256,7 @@ test('Review 知识点自评：三个按钮可 Tab 到且有可访问名', async
 
 test('Settings：滑块可用方向键调整，且有可访问名', async ({ page }) => {
   await mockVaultConfig(page)
-  await page.goto('/settings', { waitUntil: 'networkidle' })
+  await page.goto('/settings', { waitUntil: 'load' })
 
   const sliders = page.locator('input[type="range"]')
   const count = await sliders.count()
@@ -287,7 +288,7 @@ test('Settings：滑块可用方向键调整，且有可访问名', async ({ pag
 
 test('Toast：真实 DOM 中 role / aria-live 生效', async ({ page }) => {
   await mockVaultConfig(page)
-  await page.goto('/settings', { waitUntil: 'networkidle' })
+  await page.goto('/settings', { waitUntil: 'load' })
 
   // 通过页面上的真实操作触发一个 toast：切换主题
   await page.evaluate(() => {
@@ -444,7 +445,7 @@ for (const path of CONTRAST_PAGES) {
     await page.addInitScript(() => {
       try { window.localStorage.setItem('studytrace-theme', 'dark') } catch { /* 忽略 */ }
     })
-    await page.goto(path, { waitUntil: 'networkidle' })
+    await page.goto(path, { waitUntil: 'load' })
     await page.evaluate(() => document.documentElement.classList.add('dark'))
     // 不用固定 sleep。等三类确定信号：
     //  1. 字体加载完成（避免回退字体先绘一帧字宽变化）

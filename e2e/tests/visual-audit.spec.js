@@ -99,7 +99,7 @@ test.describe('视觉审计截图', () => {
 
         // 页面数据以 IndexedDB 为准，localStorage 注入不生效，
         // 这里走应用自带的 importAllData（整表替换，写进临时 e2e 库）
-        await page.goto('/dashboard', { waitUntil: 'networkidle' })
+        await page.goto('/dashboard', { waitUntil: 'load' })
         await page.evaluate(async (payload) => {
           const mod = await import('/src/store/useStore.js')
           const store = mod.useStore
@@ -114,7 +114,7 @@ test.describe('视觉审计截图', () => {
         await settle(page)
 
         for (const target of PAGES) {
-          await page.goto(target.path, { waitUntil: 'networkidle' })
+          await page.goto(target.path, { waitUntil: 'load' })
           // 强制主题（有些页面读 store 的 theme 字段）
           await page.evaluate((t) => {
             document.documentElement.classList.toggle('dark', t === 'dark')

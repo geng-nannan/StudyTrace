@@ -139,10 +139,23 @@ const LazyClickEffectsDemo = import.meta.env.DEV
 
 function App() {
   const initAuth = useStore((state) => state.initAuth)
+  const initBKTWorker = useStore((state) => state.initBKTWorker)
+  const terminateBKTWorker = useStore((state) => state.terminateBKTWorker)
 
   useEffect(() => {
     initAuth?.()
   }, [initAuth])
+
+  // ST-REL-13：把 BKT Worker 接到启动路径。
+  // 此前 initBKTWorker 只被测试调用，运行时从未构造 Worker，
+  // 所有掌握度计算静默走同步 fallback（主线程被公式计算占据）。
+  // initBKTWorker 自身幂等（见 bktSlice），StrictMode 双执行不会产生第二个 Worker；
+  // Worker 构造失败时它返回 null 并置 isWorkerReady=false，
+  // updateBKT 会照旧走同步路径 —— fallback 语义不变。
+  useEffect(() => {
+    initBKTWorker?.()
+    return () => { terminateBKTWorker?.() }
+  }, [initBKTWorker, terminateBKTWorker])
 
   return (
     <ClickEffectsProvider>

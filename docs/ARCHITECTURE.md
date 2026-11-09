@@ -182,10 +182,10 @@ backend/
 | 层 | 数量 | 命令 |
 |----|------|------|
 | 后端 | **406** 条（`node --test`） | `npm --prefix backend test` |
-| 前端 | **1234** 用例 / 116 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
+| 前端 | **1242** 用例 / 117 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
 | E2E | 由 `npm run verify` 统一执行（Playwright，经 `verifyAll.mjs`） | `npm --prefix . run verify` |
 
-> 以上数字为 2026-11-08 ST-REL-03 实测（后端 406/406 全绿；前端 1234/1234 全绿，含本卡片新增的
+> 以上数字为 2026-11-09 ST-REL-13 实测（后端 417/417 全绿；前端 1242/1242 全绿，含 BKT Worker 启动接线新增的
 > `releaseConsistency.test.js`）。文件数由同文件守卫按磁盘实际数量核对，数字过期会直接红；
 > 用例数由 `vitest run` 汇总输出决定，改动测试后需要同步本行。
 > E2E 条数不在此处硬编码——它随用例增删漂移，以 `npm run verify` 的实际输出为准。
