@@ -12,6 +12,7 @@
  * 数据全部是合成样本，不含任何真实学习数据。
  */
 import { expect, test } from '@playwright/test'
+import { gotoStable } from './navigation.js'
 
 async function mockVaultConfig(page) {
   await page.route('**/api/config/vault', route => route.fulfill({
@@ -40,7 +41,7 @@ const BKT_PARAMS = [
 ]
 
 async function seedAndLoad(page) {
-  await page.goto('/dashboard', { waitUntil: 'networkidle' })
+  await page.goto('/dashboard', { waitUntil: 'load' })
   await page.evaluate(async (payload) => {
     const mod = await import('/src/store/useStore.js')
     const store = mod.useStore
@@ -81,7 +82,7 @@ async function readHistory(page) {
 }
 
 async function openKnowledgeReview(page, nodeId) {
-  await page.goto(`/review?type=weakKnowledge&id=${nodeId}`, { waitUntil: 'networkidle' })
+  await gotoStable(page, `/review?type=weakKnowledge&id=${nodeId}`)
   await expect(page.getByRole('button', { name: /已掌握/ })).toBeVisible()
 }
 
@@ -195,7 +196,7 @@ test.describe('BKT Web Worker 往返', () => {
         }
       }
     })
-    await page.goto('/dashboard', { waitUntil: 'networkidle' })
+    await page.goto('/dashboard', { waitUntil: 'load' })
     await settle(page)
 
     const probe = await page.evaluate(() => window.__workerProbe)
@@ -235,7 +236,7 @@ test.describe('BKT Web Worker 往返', () => {
         }
       }
     })
-    await page.goto('/dashboard', { waitUntil: 'networkidle' })
+    await page.goto('/dashboard', { waitUntil: 'load' })
     await seedAndLoad(page)
 
     const initResult = await page.evaluate(async () => {
@@ -288,7 +289,7 @@ test.describe('BKT Web Worker 往返', () => {
         constructor() { throw new Error('Worker 被故意禁用（验收探针）') }
       }
     })
-    await page.goto('/dashboard', { waitUntil: 'networkidle' })
+    await page.goto('/dashboard', { waitUntil: 'load' })
     await seedAndLoad(page)
 
     const initResult = await page.evaluate(async () => {
@@ -339,7 +340,7 @@ function findNode(tree, predicate) {
 test.describe('可访问性树（CDP，读屏代理证据）', () => {
   test('Auth：邮箱/密码输入框的 role 与 name 由浏览器计算得出', async ({ page }) => {
     await mockVaultConfig(page)
-    await page.goto('/auth', { waitUntil: 'networkidle' })
+    await page.goto('/auth', { waitUntil: 'load' })
     await settle(page)
     const tree = await axTree(page)
     test.info().annotations.push({
@@ -356,7 +357,7 @@ test.describe('可访问性树（CDP，读屏代理证据）', () => {
   test('移动「更多」面板：dialog 有名称，关闭按钮有名称', async ({ page }) => {
     await mockVaultConfig(page)
     await page.setViewportSize({ width: 375, height: 812 })
-    await page.goto('/dashboard', { waitUntil: 'networkidle' })
+    await page.goto('/dashboard', { waitUntil: 'load' })
     await page.getByRole('button', { name: /更多/ }).click()
     await settle(page)
     const tree = await axTree(page)
@@ -373,7 +374,7 @@ test.describe('可访问性树（CDP，读屏代理证据）', () => {
 
   test('扫描弹窗：dialog 有名称，上传控件与科目选择有名称', async ({ page }) => {
     await mockVaultConfig(page)
-    await page.goto('/wrong-answers', { waitUntil: 'networkidle' })
+    await page.goto('/wrong-answers', { waitUntil: 'load' })
     await page.getByRole('button', { name: /扫描试卷/ }).click()
     await settle(page)
     const tree = await axTree(page)
@@ -390,7 +391,7 @@ test.describe('可访问性树（CDP，读屏代理证据）', () => {
 
   test('Settings：滑块有 name，标签页按钮可识别', async ({ page }) => {
     await mockVaultConfig(page)
-    await page.goto('/settings', { waitUntil: 'networkidle' })
+    await page.goto('/settings', { waitUntil: 'load' })
     await settle(page)
     const tree = await axTree(page)
     const sliders = tree.filter(n => !n.ignored && n.role === 'slider')

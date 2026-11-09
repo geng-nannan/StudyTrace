@@ -88,6 +88,19 @@ export const createBktSlice = (set, get) => ({
    * Initialize BKT Web Worker
    */
   initBKTWorker: () => {
+    // ST-REL-13：幂等。应用启动时调用一次，但 StrictMode 双执行、
+    // 热更新、以及多处调用都可能重复进来；不判断就会留下多个 Worker，
+    // 每条 updateBKT 被多个 Worker 各算一遍、各回写一次历史。
+    const existing = get().bktWorker
+    if (existing && get().isWorkerReady) return existing
+
+    // 非浏览器环境（SSR / 纯 Node 测试）没有 Worker 构造器：直接回落同步路径，
+    // 不在这里抛错，保持 fallback 语义。
+    if (typeof Worker === 'undefined') {
+      set({ isWorkerReady: false })
+      return null
+    }
+
     try {
       const worker = new Worker(
         new URL('../../workers/bkt.worker.js', import.meta.url),
