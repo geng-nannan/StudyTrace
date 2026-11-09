@@ -135,7 +135,18 @@ describe('启动接线', () => {
   it('应用启动入口（App 挂载）会初始化 Worker', async () => {
     const fs = await import('node:fs/promises')
     const path = await import('node:path')
-    const appSource = await fs.readFile(path.resolve(process.cwd(), 'frontend/src/App.jsx'), 'utf8')
+    // cwd 会随调用方式变化（仓库根 / frontend 目录）：两种根都试，找不到就明确失败。
+    const candidates = ['src/App.jsx', 'frontend/src/App.jsx']
+    let appSource = null
+    for (const rel of candidates) {
+      try {
+        appSource = await fs.readFile(path.resolve(process.cwd(), rel), 'utf8')
+        break
+      } catch (err) {
+        if (err.code !== 'ENOENT') throw err
+      }
+    }
+    expect(appSource, '未找到 App.jsx：cwd=' + process.cwd()).toBeTruthy()
     // 必须真的调用（允许可选调用写法 initBKTWorker?.()），而不是只取引用
     expect(appSource).toMatch(/initBKTWorker\?\.?\(\)/)
     // 必须在 useEffect 里（挂载时执行），不能是模块顶层立即执行
