@@ -9,6 +9,7 @@ import { clearAllData } from '../../utils/storage.js'
 import { migrateAllData, checkMigrationFlag, migrateV8WrongAnswerStatus } from '../../db/migration.js'
 import { canEnterWrongAnswerReview } from '../../domain/wrongAnswerStatus.js'
 import { toLocalDateKey, getLocalDayRange, parseLocalDate } from '../../utils/date.js'
+import { APP_VERSION } from '../../config/version.js'
 
 /**
  * 备份 → { 表名: 记录数组 }。
@@ -330,8 +331,13 @@ export const createAppSlice = (set, get) => {
   /**
    * 导出全部数据为 JSON。
    * 改为从 IndexedDB 逐表读取（含 planner/examPapers/学科章节等旧导出遗漏的表），
-   * schema 版本 2.0：{ version, exportDate, tables: { 表名: 记录数组 } }（ST-AUD-003）。
+   * schema 版本 2.0：{ version, appVersion, exportDate, tables: { 表名: 记录数组 } }（ST-AUD-003）。
    * 不再依赖"页面是否访问过"的内存切片。
+   *
+   * version 与 appVersion 是**两个不同的东西**：
+   *   version    —— 备份 schema 版本，决定这份 JSON 结构怎么解析（结构校验只看它）
+   *   appVersion —— 导出这份备份时的应用版本，纯元数据，仅用于排障与对账
+   * 导入侧不校验、不比较 appVersion，缺字段的旧备份照常导入。
    */
   exportAllData: async () => {
     get().incrementExportCount()
@@ -341,6 +347,7 @@ export const createAppSlice = (set, get) => {
     }
     return JSON.stringify({
       version: '2.0',
+      appVersion: APP_VERSION,
       exportDate: new Date().toISOString(),
       scope: 'all-db-tables',
       tables,
@@ -445,6 +452,8 @@ export const createAppSlice = (set, get) => {
         if (data[field] === undefined) data[field] = current[field]
       }
       get().incrementImportCount()
+      // appVersion 只作为来源元数据回传，绝不参与结构校验或版本比较
+      const sourceAppVersion = typeof raw.appVersion === 'string' && raw.appVersion ? raw.appVersion : undefined
       set({
         notes: data.notes || [],
         flashcards: data.flashcards || [],
@@ -521,7 +530,8 @@ export const createAppSlice = (set, get) => {
       saveDataSync(STORAGE_KEYS.MASTERY_MILESTONES, data.masteryMilestones || [])
       // 导入后执行 v8 状态迁移（已有有效status保持不变）
       setTimeout(() => migrateV8WrongAnswerStatus({ wrongAnswers: data.wrongAnswers || [] }).catch(() => {}), 0)
-      return { success: true }
+      // appVersion 只回传来源信息（旧备份没有该字段时为 undefined），不参与任何校验
+      return { success: true, appVersion: sourceAppVersion }
     } catch (err) {
       console.error('[Store] 导入失败:', err)
       return { success: false, error: err.message }

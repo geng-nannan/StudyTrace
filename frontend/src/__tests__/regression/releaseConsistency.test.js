@@ -23,12 +23,15 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 describe('ST-REL-03 导出元数据的 version 是 schema 版本，不是应用版本', () => {
   const appSlice = read('frontend/src/store/slices/appSlice.js')
 
-  it('exportAllData 的 version 仍是备份 schema 版本字面量', () => {
-    // 产品行为不改：这里只是把「当前事实」钉住，避免有人误以为是应用版本而改成 APP_VERSION
+  it('exportAllData 的 version 仍是备份 schema 版本字面量，appVersion 是并列字段', () => {
+    // task-34（楠批准）：备份新增 appVersion 元数据，但**不能**把 schema 版本换成应用版本。
+    // 两个字段并存且语义不同：version 决定结构解析，appVersion 只记录来源版本。
     const block = appSlice.match(/exportAllData: async \(\) => \{([\s\S]*?)\n {2}\},/)
     expect(block, '找不到 exportAllData 实现').toBeTruthy()
     expect(block[1]).toMatch(/version: '2\.0'/)
-    expect(block[1], 'exportAllData 不应把应用版本写进备份 version 字段').not.toMatch(/APP_VERSION/)
+    expect(block[1]).toMatch(/appVersion:\s*APP_VERSION/)
+    // version 字段本身不得被换成应用版本
+    expect(block[1], 'version 字段不应写成 APP_VERSION').not.toMatch(/version:\s*APP_VERSION/)
   })
 
   it('ARCHITECTURE 不得声称备份导出携带应用版本', () => {
