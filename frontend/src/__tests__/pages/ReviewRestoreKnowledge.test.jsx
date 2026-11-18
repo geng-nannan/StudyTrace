@@ -144,8 +144,8 @@ describe('Review 页面：知识点会话恢复', () => {
     )
     await renderReview('/review?type=weakKnowledge')
     const raw = sessionStorage.getItem(KEY)
-    if (raw) {
-      expect(JSON.parse(raw).sessionId).toBe(seeded.sessionId)
-    }
+    // 快照必须仍在（不能被空会话覆盖），再断言内容未变；不允许用 if 空过
+    expect(raw).toBeTruthy()
+    expect(JSON.parse(raw).sessionId).toBe(seeded.sessionId)
   })
 })
