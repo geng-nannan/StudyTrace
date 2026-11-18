@@ -130,8 +130,12 @@ function restoreSession(validSourceIds) {
   if (!Array.isArray(s.items)) return null
   let items = s.items.filter(i => SUPPORTED_SESSION_TYPES.has(i.sourceType))
   // 过滤已删除/已掌握的 source
+  const supportedCount = items.length
   if (validSourceIds && validSourceIds instanceof Set) {
     items = items.filter(i => validSourceIds.has(`${i.sourceType}:${i.sourceId}`))
+    // 原本有可恢复项、过滤后一个不剩：这份快照不可恢复。
+    // 返回 null 让调用方走“新会话”分支，而不是拿一个 items 为空的会话去覆盖旧快照。
+    if (supportedCount > 0 && items.length === 0) return null
   }
   const validIds = new Set(items.map(i => i.id))
   return {
