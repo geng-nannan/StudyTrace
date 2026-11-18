@@ -117,6 +117,12 @@ export default function Review() {
     ;(state.wrongAnswers || []).forEach(wrongAnswer => {
       if (canEnterWrongAnswerReview(wrongAnswer)) validSourceIds.add(`wrongAnswer:${wrongAnswer.id}`)
     })
+    // 知识点会话的有效性只看「节点是否仍存在」——不看 mastery 是否低于阈值。
+    // 否则用户复习到一半掌握度升过线，刷新后这一项就被判为失效、进度被新会话覆盖。
+    const liveNodeIds = new Set((state.graphNodes || []).map(node => String(node.id)))
+    ;['weakKnowledge', 'staleKnowledge'].forEach(nodeType => {
+      liveNodeIds.forEach(nodeId => validSourceIds.add(`${nodeType}:${nodeId}`))
+    })
     const existing = restoreSession(validSourceIds)
 
     const startFresh = () => {
