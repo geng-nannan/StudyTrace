@@ -195,7 +195,7 @@ version 仍是字面量）与 `frontend/src/__tests__/integration/backupAppVersi
 | 层 | 数量 | 命令 |
 |----|------|------|
 | 后端 | **406** 条（`node --test`） | `npm --prefix backend test` |
-| 前端 | **1252** 用例 / 119 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
+| 前端 | **1261** 用例 / 121 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
 | E2E | 由 `npm run verify` 统一执行（Playwright，经 `verifyAll.mjs`） | `npm --prefix . run verify` |
 
 > 以上数字为 2026-11-09 ST-REL-13 实测（后端 417/417 全绿；前端 1242/1242 全绿，含 BKT Worker 启动接线新增的
