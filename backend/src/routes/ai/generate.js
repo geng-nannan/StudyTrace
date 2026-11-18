@@ -6,7 +6,7 @@
  */
 const express = require('express')
 const router = express.Router()
-const { requestSignal, extractJSON, callDeepSeekWithDedupe, parallelGenerateGraph, parallelGenerateFlashcards } = require('../../lib/deepseek.js')
+const { requestSignal, extractJSON, extractJSONArray, callDeepSeekWithDedupe, parallelGenerateGraph, parallelGenerateFlashcards, invalidateCachedResponse } = require('../../lib/deepseek.js')
 const { normalizeRequestOptions, isAiParallelMode } = require('../../utils/aiPolicy.js')
 const { clientSafeMessage, safeErrorSummary } = require('../../utils/errorResponse.js')
 const { readFields, sendFieldError, sendBusyIfNeeded } = require('./shared.js')
@@ -87,12 +87,15 @@ router.post('/ai/generate-graph', async (req, res) => {
     ]
     const content = await callDeepSeekWithDedupe(messages, { ...normalizeRequestOptions("generate-graph"), signal })
 
-    const jsonMatch = content.match(/\{[\s\S]*\}/)
-    if (!jsonMatch) throw new Error('AI 返回格式错误')
-    const graphData = JSON.parse(jsonMatch[0])
+    const graphData = extractJSON(content)
+    if (!graphData) {
+      invalidateCachedResponse(messages)
+      return res.status(502).json({ error: 'AI 返回格式异常，请重试', code: 'AI_OUTPUT_INVALID' })
+    }
 
     if (!Array.isArray(graphData.nodes) || !Array.isArray(graphData.links)) {
-      throw new Error('图谱数据结构无效')
+      invalidateCachedResponse(messages)
+      return res.status(502).json({ error: 'AI 返回格式异常，请重试', code: 'AI_OUTPUT_INVALID' })
     }
 
     res.json({ success: true, data: graphData })
@@ -137,11 +140,16 @@ router.post('/ai/flashcards', async (req, res) => {
     ]
     const content = await callDeepSeekWithDedupe(messages, { ...normalizeRequestOptions("flashcards"), signal })
 
-    const jsonMatch = content.match(/\[[\s\S]*\]/)
-    if (!jsonMatch) throw new Error('AI 返回格式错误')
-    const cards = JSON.parse(jsonMatch[0])
+    const cards = extractJSONArray(content)
+    if (!cards) {
+      invalidateCachedResponse(messages)
+      return res.status(502).json({ error: 'AI 返回格式异常，请重试', code: 'AI_OUTPUT_INVALID' })
+    }
 
-    if (!Array.isArray(cards)) throw new Error('闪卡数据格式无效')
+    if (!Array.isArray(cards)) {
+      invalidateCachedResponse(messages)
+      return res.status(502).json({ error: 'AI 返回格式异常，请重试', code: 'AI_OUTPUT_INVALID' })
+    }
     res.json({ success: true, cards })
   } catch (err) {
     console.error('[/ai/flashcards]', safeErrorSummary(err))
@@ -187,6 +195,7 @@ router.post('/ai/organize-note', async (req, res) => {
       typeof result.summary !== 'string' || result.summary.length > 600 ||
       typeof result.organizedContent !== 'string' || !result.organizedContent.trim() || result.organizedContent.length > 200000
     ) {
+      invalidateCachedResponse(messages)
       return res.status(502).json({ error: 'AI 整理结果格式无效，请重试' })
     }
     res.json({
@@ -246,6 +255,7 @@ router.post('/ai/classify-notes', async (req, res) => {
     const raw = await callDeepSeekWithDedupe(messages, { ...normalizeRequestOptions('note-classify'), signal })
     const result = extractJSON(raw)
     if (!Array.isArray(result?.classifications)) {
+      invalidateCachedResponse(messages)
       return res.status(502).json({ error: 'AI 分类结果格式无效，请重试' })
     }
     const seen = new Set()
@@ -258,6 +268,7 @@ router.post('/ai/classify-notes', async (req, res) => {
       return [{ id, category }]
     })
     if (classifications.length === 0) {
+      invalidateCachedResponse(messages)
       return res.status(502).json({ error: 'AI 未返回有效分类，请重试' })
     }
     res.json({ success: true, data: classifications })
@@ -306,9 +317,11 @@ router.post('/ai/mindmap', async (req, res) => {
     ]
     const content = await callDeepSeekWithDedupe(messages, { ...normalizeRequestOptions("mindmap"), signal })
 
-    const jsonMatch = content.match(/\{[\s\S]*\}/)
-    if (!jsonMatch) throw new Error('AI 返回格式错误')
-    const mindmapData = JSON.parse(jsonMatch[0])
+    const mindmapData = extractJSON(content)
+    if (!mindmapData) {
+      invalidateCachedResponse(messages)
+      return res.status(502).json({ error: 'AI 返回格式异常，请重试', code: 'AI_OUTPUT_INVALID' })
+    }
 
     res.json({ success: true, data: mindmapData })
   } catch (err) {
@@ -379,15 +392,19 @@ ${gapContext}
     ]
 
     const content = await callDeepSeekWithDedupe(messages, { ...normalizeRequestOptions("feynman-review"), signal })
-    const jsonMatch = content.match(/\{[\s\S]*\}/)
-    if (!jsonMatch) throw new Error('AI 返回格式错误')
-
-    const review = JSON.parse(jsonMatch[0])
+    const review = extractJSON(content)
+    if (!review) {
+      invalidateCachedResponse(messages)
+      return res.status(502).json({ error: 'AI 返回格式异常，请重试', code: 'AI_OUTPUT_INVALID' })
+    }
 
     // 验证必要字段
     const requiredFields = ['understandingLevel', 'rating', 'strengths', 'gaps', 'followUpQuestions']
     for (const field of requiredFields) {
-      if (review[field] === undefined) throw new Error(`AI 返回缺少字段: ${field}`)
+      if (review[field] === undefined) {
+        invalidateCachedResponse(messages)
+        return res.status(502).json({ error: 'AI 返回格式异常，请重试', code: 'AI_OUTPUT_INVALID' })
+      }
     }
 
     res.json({ success: true, review, iteration })

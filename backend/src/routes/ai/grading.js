@@ -6,7 +6,7 @@
  */
 const express = require('express')
 const router = express.Router()
-const { requestSignal, callDeepSeek, callDeepSeekWithDedupe } = require('../../lib/deepseek.js')
+const { requestSignal, callDeepSeek, callDeepSeekWithDedupe, invalidateCachedResponse } = require('../../lib/deepseek.js')
 const { normalizeRequestOptions } = require('../../utils/aiPolicy.js')
 const { clientSafeMessage, safeErrorSummary } = require('../../utils/errorResponse.js')
 const { normalizeGrading } = require('../../utils/grading.js')
@@ -235,9 +235,17 @@ ${passageText && String(passageText).trim() ? `阅读材料（作答依据，不
   try {
     const content = await callDeepSeekWithDedupe(messages, { ...normalizeRequestOptions('verify-answer'), signal })
     const jsonMatch = content.match(/\{[\s\S]*\}/)
-    if (!jsonMatch) throw new Error('AI 返回格式错误')
-
-    const parsed = JSON.parse(jsonMatch[0])
+    // 解析失败属于「上游输出无效」：先把这条请求的缓存删掉，
+    // 否则用户原样重试会命中同一份坏内容，必然再失败。
+    let parsed = null
+    if (jsonMatch) {
+      try { parsed = JSON.parse(jsonMatch[0]) } catch { parsed = null }
+    }
+    if (!parsed) {
+      // 保持既有契约：该端点无效输出仍回 500（既有测试锁定），只补缓存失效
+      invalidateCachedResponse(messages)
+      return res.status(500).json({ error: 'AI 核验失败，请稍后重试', code: 'AI_OUTPUT_INVALID' })
+    }
 
     // 归一化：字段缺失时给出安全默认值，避免前端拿到 undefined
     const result = {
@@ -366,6 +374,7 @@ ${pointList}`
         console.warn('[/ai/regrade] 请求已取消（客户端断开或超出截止时间），无有效轮次')
         return res.status(504).json({ error: '精确评分超时或客户端已断开，请重试' })
       }
+      invalidateCachedResponse(messages)
       return res.status(502).json({ error: '精确评分失败，请稍后重试' })
     }
 

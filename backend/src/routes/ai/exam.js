@@ -6,7 +6,7 @@
  */
 const express = require('express')
 const router = express.Router()
-const { requestSignal, callDeepSeekWithDedupe } = require('../../lib/deepseek.js')
+const { requestSignal, callDeepSeekWithDedupe, invalidateCachedResponse } = require('../../lib/deepseek.js')
 const { normalizeRequestOptions } = require('../../utils/aiPolicy.js')
 const { clientSafeMessage, safeErrorSummary } = require('../../utils/errorResponse.js')
 const { getGenerateExamPrompt, getGradeExamPrompt } = require('../../utils/examPrompts.js')
@@ -167,6 +167,7 @@ router.post('/ai/generate-exam', async (req, res) => {
       parsed = JSON.parse(jsonMatch[0])
     } catch (parseErr) {
       console.error('[/ai/generate-exam] JSON 解析失败:', safeErrorSummary(parseErr))
+      invalidateCachedResponse(messages)
       return res.status(502).json({
         error: 'AI 返回格式异常，请重试',
         code: 'AI_OUTPUT_INVALID',
@@ -174,6 +175,7 @@ router.post('/ai/generate-exam', async (req, res) => {
     }
 
     if (!parsed || !Array.isArray(parsed.questions)) {
+      invalidateCachedResponse(messages)
       return res.status(502).json({
         error: 'AI 返回数据格式无效：缺少 questions 数组',
         code: 'AI_OUTPUT_INVALID',
@@ -183,6 +185,7 @@ router.post('/ai/generate-exam', async (req, res) => {
     const validation = validateGeneratedExamQuestions(parsed.questions, count)
     if (!validation.ok) {
       console.warn('[/ai/generate-exam] AI 输出结构校验失败:', validation.message)
+      invalidateCachedResponse(messages)
       return res.status(502).json({ error: 'AI 返回的试卷结构不完整，请重试' })
     }
     const questions = validation.questions
@@ -245,6 +248,7 @@ router.post('/ai/grade-exam', async (req, res) => {
       parsed = JSON.parse(jsonMatch[0])
     } catch (parseErr) {
       console.error('[/ai/grade-exam] JSON 解析失败:', safeErrorSummary(parseErr))
+      invalidateCachedResponse(messages)
       return res.status(502).json({
         error: 'AI 返回格式异常，请重试',
         code: 'AI_OUTPUT_INVALID',
@@ -252,6 +256,7 @@ router.post('/ai/grade-exam', async (req, res) => {
     }
 
     if (!parsed || !Array.isArray(parsed.gradedResults)) {
+      invalidateCachedResponse(messages)
       return res.status(502).json({
         error: 'AI 返回数据格式无效：缺少 gradedResults 数组',
         code: 'AI_OUTPUT_INVALID',
@@ -261,6 +266,7 @@ router.post('/ai/grade-exam', async (req, res) => {
     const validation = validateGradedExamResults(parsed.gradedResults, questions)
     if (!validation.ok) {
       console.warn('[/ai/grade-exam] AI 输出结构校验失败:', validation.message)
+      invalidateCachedResponse(messages)
       return res.status(502).json({ error: 'AI 返回的评分结构无效，请重试' })
     }
     const gradedResults = validation.gradedResults

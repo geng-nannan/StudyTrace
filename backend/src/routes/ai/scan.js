@@ -8,7 +8,7 @@
  */
 const express = require('express')
 const router = express.Router()
-const { requestSignal, callDeepSeek, callDeepSeekWithDedupe, extractJSON } = require('../../lib/deepseek.js')
+const { requestSignal, callDeepSeek, callDeepSeekWithDedupe, extractJSON, invalidateCachedResponse } = require('../../lib/deepseek.js')
 const { normalizeRequestOptions } = require('../../utils/aiPolicy.js')
 const { LIMITS, validateImages } = require('../../utils/aiLimits.js')
 const { clientSafeMessage, safeErrorSummary } = require('../../utils/errorResponse.js')
@@ -175,6 +175,7 @@ reviewed 字段交给前端与用户决定，你不必为它操心：只按你�
       parsed = JSON.parse(jsonMatch[0])
     } catch (parseErr) {
       console.error('[/ai/wrong-answer] JSON 解析失败:', safeErrorSummary(parseErr))
+      invalidateCachedResponse(messages)
       return res.status(502).json({
         error: 'AI 返回格式异常，请重试',
         code: 'AI_OUTPUT_INVALID',
@@ -183,6 +184,7 @@ reviewed 字段交给前端与用户决定，你不必为它操心：只按你�
 
     // 字段校验
     if (!parsed || !Array.isArray(parsed.questions)) {
+      invalidateCachedResponse(messages)
       return res.status(502).json({
         error: 'AI 返回数据格式无效：缺少 questions 数组',
         code: 'AI_OUTPUT_INVALID',
@@ -196,6 +198,7 @@ reviewed 字段交给前端与用户决定，你不必为它操心：只按你�
     const scanCheck = validateScanQuestions(parsed.questions)
     if (!scanCheck.ok) {
       console.warn(`[/ai/wrong-answer] batchId=${batchId} 输出校验未通过 code=${scanCheck.code}`)
+      invalidateCachedResponse(messages)
       return res.status(502).json({ error: scanCheck.message, code: scanCheck.code })
     }
     if (scanCheck.warnings.truncated || scanCheck.warnings.dropped) {
@@ -441,12 +444,14 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
     const originParsed = extractJSON(originContent)
     if (!originParsed || !Array.isArray(originParsed.questions)) {
       console.error('[/ai/wrong-answer-paired] 原卷轮输出无法解析')
+      invalidateCachedResponse(originMessages)
       return res.status(502).json({
         error: 'AI 返回格式异常，请重试',
         code: 'AI_OUTPUT_INVALID',
       })
     }
     if (originParsed.questions.length === 0) {
+      invalidateCachedResponse(originMessages)
       return res.status(502).json({
         error: '原卷上没有识别到题目。请确认「原卷」放的是印有题目的试卷照片，题目拍全、题号拍清楚后重试',
         code: 'ORIGIN_NO_QUESTIONS',
@@ -460,12 +465,14 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
     const scanCheck = validateScanQuestions(originParsed.questions)
     if (!scanCheck.ok) {
       console.error(`[/ai/wrong-answer-paired] batchId=${batchId} 原卷轮输出校验未通过 code=${scanCheck.code}`)
+      invalidateCachedResponse(originMessages)
       return res.status(502).json({ error: scanCheck.message, code: scanCheck.code })
     }
     if (scanCheck.warnings.truncated || scanCheck.warnings.dropped) {
       console.warn(`[/ai/wrong-answer-paired] batchId=${batchId} 原卷轮输出已收敛：截断 ${scanCheck.warnings.truncated} 题、丢弃 ${scanCheck.warnings.dropped} 题`)
     }
     if (scanCheck.questions.length === 0) {
+      invalidateCachedResponse(originMessages)
       return res.status(502).json({
         error: '原卷上没有识别到题目。请确认「原卷」放的是印有题目的试卷照片，题目拍全、题号拍清楚后重试',
         code: 'ORIGIN_NO_QUESTIONS',
@@ -483,6 +490,7 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
         .map(e => `第${e.questionNumber || e.index}题第${e.pointIndex}个要点权重=${JSON.stringify(e.weight)}`)
         .join('；')
       console.warn(`[/ai/wrong-answer-paired] batchId=${batchId} 参考要点权重非法：${detail}`)
+      invalidateCachedResponse(originMessages)
       return res.status(502).json({
         error: `原卷参考要点权重必须是正数，AI 输出了非正数（${detail}），请重试`,
         code: 'REFERENCE_WEIGHT_INVALID',
@@ -582,6 +590,7 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
         }))
       } else {
         sheetFailed = true
+        invalidateCachedResponse(sheetMessages)
         console.warn('[/ai/wrong-answer-paired] 答题卡轮输出无法解析')
       }
     } catch (sheetErr) {

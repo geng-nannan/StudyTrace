@@ -233,6 +233,24 @@ function setCacheResponse(messages, response) {
   }
 }
 
+/**
+ * 让某次请求的缓存失效（只删这一条 key）。
+ *
+ * 为什么需要：缓存写入发生在 callDeepSeekWithDedupe 的 then 里，早于路由的
+ * JSON 解析与结构校验。模型偶发返回不可解析内容时，坏响应会留在缓存里，
+ * 用户不改输入点重试会命中同一份坏内容，10 分钟内必然再次失败。
+ *
+ * 约束：用与读写缓存**完全同一份** messages 计算 hash；不动 TTL、容量、
+ * 去重语义与 key 生成方式，也不做全量清空。
+ */
+function invalidateCachedResponse(messages) {
+  try {
+    aiCache.delete(hashRequest(messages))
+  } catch (_err) {
+    // 失效失败不应影响错误响应本身
+  }
+}
+
 // ==================== 请求去重（防止同一请求并发）====================
 // 去重条目按「订阅者」管理取消（ST-AUD-008）：一个客户端退出不得取消别人的任务，
 // 只有全部订阅者都退出，才真正撤销这次共享的上游调用与排队项。
@@ -905,6 +923,7 @@ module.exports = {
   acquirePermit,
   extractJSON,
   extractJSONArray,
+  invalidateCachedResponse,
   callDeepSeek,
   callDeepSeekWithDedupe,
   KeyPool,
