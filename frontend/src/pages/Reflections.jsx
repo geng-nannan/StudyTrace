@@ -3,14 +3,19 @@ import { useStore } from '../store/useStore.js'
 import PageTransition from '../components/PageTransition.jsx'
 import ConfirmDialog from '../components/ConfirmDialog.jsx'
 import SortableList from '../components/SortableList.jsx'
+import CuteIcon from '../components/CuteIcon.jsx'
 import { getDailyPrompts, getWeeklyPrompts, getMonthlyPrompts } from '../data/reflectionPrompts.js'
 import { useModalA11y } from '../hooks/useModalA11y.js'
 
 const TYPE_CONFIG = {
-  daily: { label: '每日反思', icon: '📝', badgeClass: 'bg-blue-100 text-blue-700' },
-  weekly: { label: '每周反思', icon: '📊', badgeClass: 'bg-amber-100 text-amber-700' },
-  monthly: { label: '每月反思', icon: '📆', badgeClass: 'bg-purple-100 text-purple-700' },
+  daily: { label: '每日反思', icon: 'note', badgeClass: 'bg-blue-100 text-blue-700' },
+  weekly: { label: '每周反思', icon: 'analytics', badgeClass: 'bg-amber-100 text-amber-700' },
+  monthly: { label: '每月反思', icon: 'calendar', badgeClass: 'bg-purple-100 text-purple-700' },
 }
+
+// 页头按钮沿用错题库的样式：主操作实心、次操作描边，保证两个页面观感一致
+const BTN_PRIMARY = 'apple-touch px-5 py-2.5 bg-primary text-white font-medium rounded-xl hover:bg-primary/90 transition-all shadow-sm inline-flex items-center gap-2 whitespace-nowrap'
+const BTN_SECONDARY = 'apple-touch px-5 py-2.5 bg-white text-primary border border-primary font-medium rounded-xl hover:bg-primary/5 transition-all shadow-sm inline-flex items-center gap-2 whitespace-nowrap'
 
 export default function Reflections() {
   const reflections = useStore(s => s.reflections)
@@ -151,32 +156,35 @@ export default function Reflections() {
     <PageTransition>
       <div className="p-8 max-w-6xl mx-auto">
         {/* 页面标题 */}
-        <div className="flex items-center justify-between mb-8">
+        <div className="flex items-center justify-between gap-4 mb-8">
           <div>
-            <h1 className="text-3xl font-bold text-gray-800 flex items-center gap-3">
-              <span className="text-4xl">📝</span>
+            <h1 className="text-2xl font-bold text-gray-800 flex items-center gap-2">
+              <CuteIcon name="note" size={28} className="text-indigo-600" />
               反思日记
             </h1>
-            <p className="text-gray-500 mt-2">通过反思深化学习，培养元认知能力 🧠</p>
+            <p className="text-sm text-gray-500 mt-1">通过反思深化学习，培养元认知能力</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <button
               onClick={() => handleNew('daily')}
-              className="apple-touch px-4 py-2 bg-blue-500 text-white rounded-lg hover:bg-blue-600 transition-colors text-sm font-medium"
+              className={BTN_PRIMARY}
             >
-              ✏️ 每日反思
+              <CuteIcon name="note" size={16} />
+              每日反思
             </button>
             <button
               onClick={() => handleNew('weekly')}
-              className="apple-touch px-4 py-2 bg-amber-500 text-white rounded-lg hover:bg-amber-600 transition-colors text-sm font-medium"
+              className={BTN_SECONDARY}
             >
-              📊 每周反思
+              <CuteIcon name="analytics" size={16} />
+              每周反思
             </button>
             <button
               onClick={() => handleNew('monthly')}
-              className="apple-touch px-4 py-2 bg-purple-500 text-white rounded-lg hover:bg-purple-600 transition-colors text-sm font-medium"
+              className={BTN_SECONDARY}
             >
-              📆 每月反思
+              <CuteIcon name="calendar" size={16} />
+              每月反思
             </button>
           </div>
         </div>
@@ -185,19 +193,20 @@ export default function Reflections() {
         <div className="flex gap-2 mb-6">
           {[
             { key: 'all', label: '全部' },
-            { key: 'daily', label: '📝 每日' },
-            { key: 'weekly', label: '📊 每周' },
-            { key: 'monthly', label: '📆 每月' },
+            { key: 'daily', label: '每日', icon: 'note' },
+            { key: 'weekly', label: '每周', icon: 'analytics' },
+            { key: 'monthly', label: '每月', icon: 'calendar' },
           ].map(tab => (
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors inline-flex items-center gap-1.5 ${
                 activeTab === tab.key
                   ? 'bg-primary text-white'
                   : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
               }`}
             >
+              {tab.icon && <CuteIcon name={tab.icon} size={16} />}
               {tab.label}
             </button>
           ))}
@@ -206,7 +215,7 @@ export default function Reflections() {
         {/* 反思列表 */}
         {sorted.length === 0 ? (
           <div className="text-center py-16 text-gray-400">
-            <p className="text-6xl mb-4">📝</p>
+            <div className="mb-4 flex justify-center text-gray-300"><CuteIcon name="note" size={60} /></div>
             <p className="text-lg mb-2">还没有反思日记</p>
             <p>点击右上角按钮，开始你的第一篇反思吧！</p>
           </div>
@@ -224,8 +233,9 @@ export default function Reflections() {
                   onClick={() => handleEdit(ref)}
                 >
                   <div className="flex items-center gap-2 mb-3">
-                    <span className={`px-2 py-0.5 rounded text-xs font-medium ${config.badgeClass}`}>
-                      {config.icon} {config.label}
+                    <span className={`px-2 py-0.5 rounded text-xs font-medium inline-flex items-center gap-1 ${config.badgeClass}`}>
+                      <CuteIcon name={config.icon} size={14} />
+                      {config.label}
                     </span>
                     <span className="text-xs text-gray-400 ml-auto">
                       {new Date(ref.updatedAt || ref.createdAt).toLocaleDateString('zh-CN')}
@@ -236,8 +246,9 @@ export default function Reflections() {
                     <p className="text-sm text-gray-500 line-clamp-3 mb-3">{ref.content}</p>
                   )}
                   {ref.prompts && ref.prompts.length > 0 && (
-                    <p className="text-xs text-gray-400">
-                      💡 包含 {ref.prompts.length} 个引导问题
+                    <p className="text-xs text-gray-400 flex items-center gap-1">
+                      <CuteIcon name="insight" size={14} />
+                      包含 {ref.prompts.length} 个引导问题
                     </p>
                   )}
                   <div className="flex items-center gap-2 mt-3 pt-3 border-t border-gray-50">
@@ -268,7 +279,7 @@ export default function Reflections() {
               {/* 标题栏 */}
               <div className="flex items-center justify-between p-6 border-b border-gray-100">
                 <h2 id="reflection-editor-title" className="text-xl font-bold text-gray-800">
-                  {editingId ? '✏️ 编辑反思' : `✏️ 新建${TYPE_CONFIG[draft.type].label}`}
+                  {editingId ? '编辑反思' : `新建${TYPE_CONFIG[draft.type].label}`}
                 </h2>
                 <button onClick={() => setShowEditor(false)} aria-label="关闭反思编辑器" className="text-gray-400 hover:text-gray-600 text-2xl min-h-[24px] min-w-[24px]">✕</button>
               </div>
@@ -287,15 +298,17 @@ export default function Reflections() {
                   <div className="flex items-center gap-2 mt-3">
                     <button
                       onClick={() => setDraft({ ...draft, mode: 'free' })}
-                      className={`text-xs px-3 py-1.5 rounded-full transition-colors ${draft.mode !== 'orid' ? 'bg-primary/10 text-primary' : 'bg-gray-100 text-gray-500'}`}
+                      className={`text-xs px-3 py-1.5 rounded-full transition-colors inline-flex items-center gap-1.5 ${draft.mode !== 'orid' ? 'bg-primary/10 text-primary' : 'bg-gray-100 text-gray-500'}`}
                     >
-                      ✏️ 自由书写
+                      <CuteIcon name="pen" size={14} />
+                      自由书写
                     </button>
                     <button
                       onClick={() => setDraft({ ...draft, mode: 'orid' })}
-                      className={`text-xs px-3 py-1.5 rounded-full transition-colors ${draft.mode === 'orid' ? 'bg-primary/10 text-primary' : 'bg-gray-100 text-gray-500'}`}
+                      className={`text-xs px-3 py-1.5 rounded-full transition-colors inline-flex items-center gap-1.5 ${draft.mode === 'orid' ? 'bg-primary/10 text-primary' : 'bg-gray-100 text-gray-500'}`}
                     >
-                      🧭 ORID 结构引导
+                      <CuteIcon name="compass" size={14} />
+                      ORID 结构引导
                     </button>
                   </div>
                 </div>
@@ -330,7 +343,7 @@ export default function Reflections() {
                 {/* 引导问题（如果有） */}
                 {draft.prompts && draft.prompts.length > 0 && (
                   <div className="p-6 border-b border-gray-100 bg-gradient-to-br from-blue-50/50 to-indigo-50/50">
-                    <h3 className="text-sm font-semibold text-gray-700 mb-4">💡 引导问题（帮助你深入反思）</h3>
+                    <h3 className="text-sm font-semibold text-gray-700 mb-4 flex items-center gap-1.5"><CuteIcon name="insight" size={16} />引导问题（帮助你深入反思）</h3>
                     <div className="space-y-4">
                       {draft.prompts.map((p, i) => (
                         <div key={i} className="bg-white rounded-lg p-4 border border-gray-100">
@@ -346,7 +359,7 @@ export default function Reflections() {
                             rows={2}
                           />
                           {p.followUp && (
-                            <p className="text-xs text-gray-400 mt-2 italic">💭 追问：{p.followUp}</p>
+                            <p className="text-xs text-gray-400 mt-2 italic flex items-start gap-1"><CuteIcon name="help" size={14} className="mt-0.5" />追问：{p.followUp}</p>
                           )}
                         </div>
                       ))}
@@ -356,8 +369,9 @@ export default function Reflections() {
 
                 {/* 自由反思内容 */}
                 <div className="p-6">
-                  <h3 className="text-sm font-semibold text-gray-700 mb-3">
-                    📝 {draft.prompts && draft.prompts.length > 0 ? '自由补充（可选）' : '反思内容'}
+                  <h3 className="text-sm font-semibold text-gray-700 mb-3 flex items-center gap-1.5">
+                    <CuteIcon name="note" size={16} />
+                    {draft.prompts && draft.prompts.length > 0 ? '自由补充（可选）' : '反思内容'}
                   </h3>
                   <textarea
                     value={draft.content}
@@ -368,8 +382,8 @@ export default function Reflections() {
                   />
                 </div>
                 {aiFeedback.source === aiReflectionText && aiFeedback.text && (
-                  <section aria-label="AI 反思建议" className="mx-6 mb-6 rounded-xl border border-violet-200 bg-violet-50/70 p-4">
-                    <h3 className="text-sm font-semibold text-violet-900 mb-2">AI 复盘建议</h3>
+                  <section aria-label="AI 反思建议" className="mx-6 mb-6 rounded-xl border border-indigo-200 bg-indigo-50/70 p-4">
+                    <h3 className="text-sm font-semibold text-indigo-900 mb-2 flex items-center gap-1.5"><CuteIcon name="brain" size={16} />AI 复盘建议</h3>
                     <p className="text-sm text-gray-700 leading-6 whitespace-pre-wrap">{aiFeedback.text}</p>
                   </section>
                 )}
@@ -378,16 +392,19 @@ export default function Reflections() {
 
               {/* 底部操作栏 */}
               <div className="flex items-center justify-between p-6 border-t border-gray-100 bg-gray-50">
-                <div className="text-xs text-gray-400">
-                  {draft.type === 'daily' && '💡 每日反思帮助你养成反思习惯，只需 3-5 分钟'}
-                  {draft.type === 'weekly' && '📊 每周反思帮你回顾一周的学习，发现规律和进步'}
-                  {draft.type === 'monthly' && '📆 每月深度反思，调整学习策略和方向'}
+                <div className="text-xs text-gray-400 flex items-center gap-1.5">
+                  <CuteIcon name={TYPE_CONFIG[draft.type]?.icon || 'note'} size={14} />
+                  <span>
+                    {draft.type === 'daily' && '每日反思帮助你养成反思习惯，只需 3-5 分钟'}
+                    {draft.type === 'weekly' && '每周反思帮你回顾一周的学习，发现规律和进步'}
+                    {draft.type === 'monthly' && '每月深度反思，调整学习策略和方向'}
+                  </span>
                 </div>
                 <button
                   onClick={handleAiFeedback}
                   disabled={!aiReflectionText || aiFeedbackLoading}
                   title="点击后会把当前反思内容发送给已配置的 AI；建议不会自动保存"
-                  className="px-3 py-2 text-violet-700 bg-violet-50 hover:bg-violet-100 rounded-lg transition-colors text-sm disabled:opacity-50"
+                  className="px-3 py-2 text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors text-sm disabled:opacity-50"
                 >
                   {aiFeedbackLoading ? '生成中…' : 'AI 复盘建议'}
                 </button>
@@ -400,9 +417,10 @@ export default function Reflections() {
                   </button>
                   <button
                     onClick={handleSave}
-                    className="px-5 py-2.5 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
+                    className="px-5 py-2.5 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium inline-flex items-center gap-2"
                   >
-                    💾 保存反思
+                    <CuteIcon name="check" size={16} />
+                    保存反思
                   </button>
                 </div>
               </div>

@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { useStore } from '../../store/useStore.js'
+import CuteIcon from '../CuteIcon.jsx'
 
 /**
  * T23: 费曼覆盖率评分面板
@@ -39,8 +40,9 @@ export default function FeynmanCoveragePanel({ sessionId, nodeId }) {
 
   return (
     <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
-      <h4 className="text-sm font-bold text-gray-800 mb-3">
-        📊 费曼覆盖率评分
+      <h4 className="text-sm font-bold text-gray-800 mb-3 flex items-center gap-1.5">
+        <CuteIcon name="analytics" size={16} />
+        费曼覆盖率评分
       </h4>
 
       {/* 覆盖率分数条 */}
@@ -69,7 +71,7 @@ export default function FeynmanCoveragePanel({ sessionId, nodeId }) {
       {/* 已覆盖概念 */}
       {coverage.coveredConcepts.length > 0 && (
         <div className="mb-3">
-          <p className="text-xs text-green-600 font-medium mb-1">✅ 已覆盖概念</p>
+          <p className="text-xs text-green-600 font-medium mb-1 flex items-center gap-1"><CuteIcon name="checkCircle" size={14} />已覆盖概念</p>
           <div className="flex flex-wrap gap-1.5">
             {coverage.coveredConcepts.map((c, i) => (
               <span key={i} className="px-2 py-0.5 bg-green-100 text-green-700 text-xs rounded-lg font-medium">
@@ -83,7 +85,7 @@ export default function FeynmanCoveragePanel({ sessionId, nodeId }) {
       {/* 未覆盖概念 */}
       {coverage.missedConcepts.length > 0 && (
         <div className="mb-3">
-          <p className="text-xs text-gray-500 font-medium mb-1">⚠️ 未覆盖概念</p>
+          <p className="text-xs text-gray-500 font-medium mb-1 flex items-center gap-1"><CuteIcon name="warning" size={14} />未覆盖概念</p>
           <div className="flex flex-wrap gap-1.5">
             {coverage.missedConcepts.map((c, i) => (
               <span key={i} className="px-2 py-0.5 bg-gray-100 text-gray-500 text-xs rounded-lg font-medium">
@@ -97,7 +99,7 @@ export default function FeynmanCoveragePanel({ sessionId, nodeId }) {
       {/* 掌握度变化 */}
       {nodeId && (
         <div className="mt-3 pt-3 border-t border-gray-100">
-          <p className="text-xs text-gray-600 font-medium mb-1">📈 知识掌握度变化</p>
+          <p className="text-xs text-gray-600 font-medium mb-1 flex items-center gap-1"><CuteIcon name="analytics" size={14} />知识掌握度变化</p>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1">
               <span className="text-xs text-gray-400">之前</span>

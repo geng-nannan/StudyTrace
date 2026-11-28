@@ -7,7 +7,7 @@ import {
   FileText, FolderOpen, GraduationCap, HelpCircle, Image, Keyboard, Lightbulb,
   Link2, Map, Monitor, Moon, Network, NotebookPen, PackageOpen, PenLine, Plug,
   Plus, RefreshCw, Search, Settings2, Sparkles, Sun, Target, Trash2, Trophy,
-  Upload, WandSparkles, XCircle, Zap,
+  Upload, WandSparkles, XCircle, Zap, Circle, Compass, Layers, Scale, Wrench,
 } from 'lucide-react'
 
 const ICONS = {
@@ -22,6 +22,7 @@ const ICONS = {
   settings: Settings2, sparkle: Sparkles, sun: Sun, target: Target,
   trash: Trash2, trophy: Trophy, upload: Upload, uploadCloud: CloudUpload,
   wand: WandSparkles, warning: XCircle, zap: Zap,
+  circle: Circle, compass: Compass, layers: Layers, scale: Scale, wrench: Wrench,
 }
 
 export default function CuteIcon({ name, size = 18, className = '', decorative = true, ...props }) {
