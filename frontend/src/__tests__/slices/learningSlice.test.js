@@ -128,6 +128,28 @@ describe('createLearningSlice', () => {
     expect(useStore.getState().getActiveCycles().length).toBe(1)
   })
 
+  // NCL-23：学习闭环必须能收口。五步（note / flashcard / review / feynman / reflection）
+  // 在应用里各有一条完成路径，这里把它们一次走完，断言闭环状态与「完整闭环」标记。
+  it('五步全部完成时闭环收口为 completed，并置 fullCycleCompleted', () => {
+    useStore.setState({ notes: [{ id: 'n1', title: 'T1' }] })
+    const cycle = useStore.getState().startLearningCycle('n1')
+    const { updateCycleStep } = useStore.getState()
+
+    expect(cycle.completedSteps).toBe(1) // note 步在建档时即完成
+
+    updateCycleStep(cycle.id, 'flashcard', { completed: true, generatedCount: 3 })
+    updateCycleStep(cycle.id, 'review', { completed: true, reviewedCount: 3, totalCount: 3 })
+    updateCycleStep(cycle.id, 'feynman', { completed: true, sessionId: 's1', level: 4 })
+    updateCycleStep(cycle.id, 'reflection', { completed: true, reflectionId: 'r1' })
+
+    const done = useStore.getState().learningCycleLogs.find(c => c.id === cycle.id)
+    expect(done.completedSteps).toBe(5)
+    expect(done.status).toBe('completed')
+    expect(done.completedAt).toBeTruthy()
+    expect(done.fullCycleCompleted).toBe(true)
+    expect(useStore.getState().getActiveCycles()).toHaveLength(0)
+  })
+
   // Content Links
   it('should add a content link', () => {
     const link = useStore.getState().addContentLink('note', 'n1', 'flashcard', 'f1', 'derived')
