@@ -120,6 +120,13 @@ const SCHEMA_V12 = {
   ...SCHEMA_V11,
 }
 
+// v13：表结构不变，为 notes / flashcards 初始化自定义顺序字段 order。
+// order 不进索引——排序在内存里做（Notes.jsx / Flashcards.jsx 的 sortMode 分支），
+// 加索引只会让写入变慢、库变大。upgrade 只补缺失值，不动已有数据。
+const SCHEMA_V13 = {
+  ...SCHEMA_V12,
+}
+
 /**
  * StudyTrace Dexie 数据库定义
  * IndexedDB 主存储，28 个表覆盖所有业务数据
@@ -271,6 +278,27 @@ export class StudyTraceDB extends Dexie {
       const finalCount = await trans.table('flashcards').count()
       if (finalCount !== count) throw new Error('v12 升级后记录数不匹配: ' + count + ' -> ' + finalCount)
       console.log('[DB v12] 严格日期校验完成。总计 ' + count + ' 条，合法 ' + ok + ' 条，修复 ' + fixed + ' 条，跳过 ' + skipped + ' 条')
+    })
+
+    // v13：为 notes / flashcards 初始化 order（自定义排序用）。
+    // 按 createdAt 升序赋初值：老用户升级后看到的顺序与既有「按创建时间」观感一致，不跳变。
+    // 已有 order 的记录一律不动——重跑 upgrade 或重复升级都不会覆盖用户的自定义顺序。
+    this.version(13).stores(SCHEMA_V13).upgrade(async (trans) => {
+      for (const tableName of ['notes', 'flashcards']) {
+        const table = trans.table(tableName)
+        const rows = await table.toArray()
+        const needsInit = rows
+          .filter(r => typeof r.order !== 'number')
+          .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
+        let initialized = 0
+        for (const row of needsInit) {
+          await table.update(row.id, { order: initialized })
+          initialized++
+        }
+        if (initialized > 0) {
+          console.log('[DB v13] ' + tableName + ' order 初始化完成：' + initialized + ' 条')
+        }
+      }
     })
   }
 }

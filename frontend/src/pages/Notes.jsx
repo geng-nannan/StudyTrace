@@ -498,7 +498,17 @@ export default function Notes() {
       }
     }
     const byUpdatedAt = (a, b) => new Date(b.updatedAt) - new Date(a.updatedAt)
-    if (sortMode === 'title') result.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'zh-CN'))
+    // custom 档直接沿用 loadNotesFromDB 恢复的 order 顺序，不再重排——
+    // 这样 reorderNotes 的落库结果才能真正体现在界面上。
+    if (sortMode === 'custom') {
+      const byOrder = (a, b) => {
+        const ao = typeof a.order === 'number' ? a.order : Number.MAX_SAFE_INTEGER
+        const bo = typeof b.order === 'number' ? b.order : Number.MAX_SAFE_INTEGER
+        if (ao !== bo) return ao - bo
+        return String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
+      }
+      result.sort(byOrder)
+    } else if (sortMode === 'title') result.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'zh-CN'))
     else if (sortMode === 'category') {
       result.sort((a, b) => (a.category || '未分类').localeCompare(b.category || '未分类', 'zh-CN') || byUpdatedAt(a, b))
     } else result.sort(byUpdatedAt)
@@ -926,6 +936,7 @@ export default function Notes() {
                     <option value="updatedAt">最近更新</option>
                     <option value="category">按分类排列</option>
                     <option value="title">按标题排列</option>
+                    <option value="custom">自定义顺序</option>
                   </select>
                 </div>
                 <button

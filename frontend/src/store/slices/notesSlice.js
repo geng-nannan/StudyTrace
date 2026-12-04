@@ -95,15 +95,35 @@ export const createNotesSlice = (set, get) => ({
     db.notes.delete(id).catch(err => console.warn('[DB] notes.delete 失败:', err))
   },
 
-  reorderNotes: (fromId, toId) => {
+  /**
+   * 自定义排序。返回 Promise<boolean>：true 表示新顺序已真正写入 IndexedDB。
+   *
+   * 旧实现只 set 内存 + saveDataSync，不落 Dexie——刷新后顺序丢失（数据设计缺口）。
+   * 现在把 order 写进 db.notes，loadNotesFromDB 按 order 恢复。
+   * 永不 reject，忽略返回值的旧调用方不受影响。
+   */
+  reorderNotes: async (fromId, toId) => {
     const notes = [...get().notes]
     const fromIdx = notes.findIndex(n => n.id === fromId)
     const toIdx = notes.findIndex(n => n.id === toId)
-    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return
+    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return false
     const [moved] = notes.splice(fromIdx, 1)
     notes.splice(toIdx, 0, moved)
-    set({ notes })
-    saveDataSync(STORAGE_KEYS.NOTES, notes)
+    // 整表重排后 order 必须连续重编，否则中间会留下空洞/重复值
+    const reordered = notes.map((n, i) => ({ ...n, order: i }))
+    set({ notes: reordered })
+    saveDataSync(STORAGE_KEYS.NOTES, reordered)
+    try {
+      await db.transaction('rw', db.notes, async () => {
+        for (const n of reordered) {
+          await db.notes.update(n.id, { order: n.order })
+        }
+      })
+      return true
+    } catch (err) {
+      console.warn('[DB] reorderNotes 落库失败:', err)
+      return false
+    }
   },
 
   addFolder: (name, parentId = null) => {
@@ -137,8 +157,16 @@ export const createNotesSlice = (set, get) => ({
     try {
       const notes = await db.notes.toArray()
       const folders = await db.folders.toArray()
+      // 按自定义顺序恢复；order 缺失的（v13 升级前写入、或 fallback 数据）排在后面，
+      // 彼此之间按 createdAt 兜底，保证顺序稳定不随机跳变。
+      const byOrder = (a, b) => {
+        const ao = typeof a.order === 'number' ? a.order : Number.MAX_SAFE_INTEGER
+        const bo = typeof b.order === 'number' ? b.order : Number.MAX_SAFE_INTEGER
+        if (ao !== bo) return ao - bo
+        return String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
+      }
       set({
-        notes: notes.length > 0 ? notes : (loadDataSync(STORAGE_KEYS.NOTES) || []),
+        notes: notes.length > 0 ? notes.sort(byOrder) : (loadDataSync(STORAGE_KEYS.NOTES) || []),
         folders: folders.length > 0 ? folders : (loadDataSync(STORAGE_KEYS.FOLDERS) || []),
       })
       return { success: true, source: notes.length > 0 ? 'indexedDB' : 'fallback' }

@@ -99,15 +99,35 @@ export const createFlashcardSlice = (set, get) => ({
     db.flashcards.delete(id).catch(err => console.warn('[DB] flashcards.delete 失败:', err))
   },
 
-  reorderFlashcards: (fromId, toId) => {
+  /**
+   * 自定义排序。返回 Promise<boolean>：true 表示新顺序已真正写入 IndexedDB。
+   *
+   * 旧实现只 set 内存 + saveDataSync，不落 Dexie——刷新后顺序丢失。
+   * 现在把 order 写进 db.flashcards，loadFlashcardsFromDB 按 order 恢复。
+   * 永不 reject，忽略返回值的旧调用方不受影响。
+   */
+  reorderFlashcards: async (fromId, toId) => {
     const cards = [...get().flashcards]
     const fromIdx = cards.findIndex(c => c.id === fromId)
     const toIdx = cards.findIndex(c => c.id === toId)
-    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return
+    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return false
     const [moved] = cards.splice(fromIdx, 1)
     cards.splice(toIdx, 0, moved)
-    set({ flashcards: cards })
-    saveDataSync(STORAGE_KEYS.FLASHCARDS, cards)
+    // 整表重排后 order 必须连续重编，否则中间会留下空洞/重复值
+    const reordered = cards.map((c, i) => ({ ...c, order: i }))
+    set({ flashcards: reordered })
+    saveDataSync(STORAGE_KEYS.FLASHCARDS, reordered)
+    try {
+      await db.transaction('rw', db.flashcards, async () => {
+        for (const c of reordered) {
+          await db.flashcards.update(c.id, { order: c.order })
+        }
+      })
+      return true
+    } catch (err) {
+      console.warn('[DB] reorderFlashcards 落库失败:', err)
+      return false
+    }
   },
 
   addReviewLog: (entry) => {
@@ -655,8 +675,15 @@ export const createFlashcardSlice = (set, get) => ({
     try {
       const flashcards = await db.flashcards.toArray()
       const reviewLogs = await db.reviewLogs.toArray()
+      // 按自定义顺序恢复；order 缺失的排在后面，彼此按 createdAt 兜底。
+      const byOrder = (a, b) => {
+        const ao = typeof a.order === 'number' ? a.order : Number.MAX_SAFE_INTEGER
+        const bo = typeof b.order === 'number' ? b.order : Number.MAX_SAFE_INTEGER
+        if (ao !== bo) return ao - bo
+        return String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
+      }
       set({
-        flashcards: flashcards.length > 0 ? flashcards : (loadDataSync(STORAGE_KEYS.FLASHCARDS) || []),
+        flashcards: flashcards.length > 0 ? flashcards.sort(byOrder) : (loadDataSync(STORAGE_KEYS.FLASHCARDS) || []),
         reviewLog: reviewLogs.length > 0 ? reviewLogs : (loadDataSync(STORAGE_KEYS.REVIEW_LOG) || []),
       })
       return { success: true, source: flashcards.length > 0 ? 'indexedDB' : 'fallback' }
