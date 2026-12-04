@@ -195,14 +195,15 @@ version 仍是字面量）与 `frontend/src/__tests__/integration/backupAppVersi
 | 层 | 数量 | 命令 |
 |----|------|------|
 | 后端 | **438** 条（`node --test`） | `npm --prefix backend test` |
-| 前端 | **1329** 用例 / 133 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
+| 前端 | **1335** 用例 / 138 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
 | E2E | 由 `npm run verify` 统一执行（Playwright，经 `verifyAll.mjs`） | `npm --prefix . run verify` |
 
-> 以上数字为 2026-12-04 实测（后端 438/438 全绿；前端 1329/1329 全绿，含本轮新增的
+> 以上数字为 2026-12-04 实测（后端 438/438 全绿；前端 1335/1335 全绿，含本轮新增的
 > `bktMasteryProjection.test.js` 8 条——掌握度投影到 `graphNodes.mastery`；
 > `reorderPersist.test.js` 7 条——自定义排序落库与刷新恢复；
 > `a11y/iconButtonNames.test.js` 3 条——关闭类图标按钮可访问名守卫；
-> axe 扩面 6 → 12 页：Flashcards / Reflections / Analytics / Feynman / Planner / ExamPapers）。
+> **axe 覆盖 6 → 17 页（全量）**：新增 Flashcards / Reflections / Analytics / Feynman /
+> Planner / ExamPapers / ExamTake / ExamResult / AdaptivePath / WrongAnswerDetail / ClickEffectsDemo）。
 > 此前 2026-11-28 的记录是前端 1299/1299、124 个文件。文件数由同文件守卫按磁盘实际数量核对，数字过期会直接红；
 > 用例数由 `vitest run` 汇总输出决定，改动测试后需要同步本行。
 > E2E 条数不在此处硬编码——它随用例增删漂移，以 `npm run verify` 的实际输出为准。

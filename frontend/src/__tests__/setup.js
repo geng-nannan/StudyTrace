@@ -5,6 +5,21 @@ import { afterEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
 
 /**
+ * jsdom 缺失的浏览器 API 补齐（2026-12-04，axe 扩面到 AdaptivePath 时需要）
+ *
+ * ResizeObserver：jsdom 不实现，但 D3 知识图谱画布在挂载时就会 new ResizeObserver。
+ * 这里只补 API 形状（observe/unobserve/disconnect 空实现），**不改变任何断言**——
+ * 与本文件既有纪律一致：隔离与补齐环境，不掩蔽真实错误。
+ */
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+}
+
+/**
  * 全局测试隔离（ST-P1-07 验收收尾）
  *
  * 背景：firstPaintSmoke 这类「一次渲染多个页面」的用例，一旦前一条在挂载途中失败，

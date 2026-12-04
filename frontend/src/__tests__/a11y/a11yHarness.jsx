@@ -89,6 +89,21 @@ export function baseStore(overrides = {}) {
     getTasksByDate: () => [],
     getWeekTasks: () => [],
     plannerWeekStart: null,
+    // —— pathSlice / 图谱相关（AdaptivePath 用）——
+    // pathNodeStatusMap 是 { [nodeId]: 'mastered'|'zpd'|'locked' }，页面会 Object.keys/entries
+    pathRecommendations: [], pathRecommendationsLoading: false,
+    pathNodeStatusMap: {}, dagZpdHighlight: false, dagSelectedNodeId: null,
+    graphMigrationStatus: null,
+    getCurrentEnergyLevel: () => 50,
+    habitStrength: {},
+    loadDemoKnowledge: () => {},
+    // pathSlice 动作：generateZpdPath / refreshPathRecommendations 返回 Promise，
+    // migrateToDAG 同步；页面在 useEffect 里直接调，缺了会 ReferenceError。
+    generateZpdPath: () => Promise.resolve([]),
+    refreshPathRecommendations: () => Promise.resolve([]),
+    migrateToDAG: () => {},
+    selectDagNode: () => {},
+    toggleZpdHighlight: () => {},
     ...actions,
     ...overrides,
   }

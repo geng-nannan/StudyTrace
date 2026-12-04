@@ -138,6 +138,7 @@ function ClickEffectsDemoContent() {
                   min="200"
                   max="2000"
                   step="100"
+                  aria-label="持续时间"
                   value={config.duration}
                   onChange={(e) => updateConfig({ duration: parseInt(e.target.value) })}
                 />
@@ -152,6 +153,7 @@ function ClickEffectsDemoContent() {
                   min="4"
                   max="30"
                   step="1"
+                  aria-label="粒子数量"
                   value={config.particleCount}
                   onChange={(e) => updateConfig({ particleCount: parseInt(e.target.value) })}
                 />
@@ -166,6 +168,7 @@ function ClickEffectsDemoContent() {
                   min="10"
                   max="200"
                   step="10"
+                  aria-label="节流延迟"
                   value={config.throttle}
                   onChange={(e) => updateConfig({ throttle: parseInt(e.target.value) })}
                 />
@@ -180,6 +183,7 @@ function ClickEffectsDemoContent() {
                   min="1"
                   max="6"
                   step="1"
+                  aria-label="涟漪圈数"
                   value={config.rippleCount}
                   onChange={(e) => updateConfig({ rippleCount: parseInt(e.target.value) })}
                 />
