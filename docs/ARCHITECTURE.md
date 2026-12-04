@@ -195,10 +195,10 @@ version 仍是字面量）与 `frontend/src/__tests__/integration/backupAppVersi
 | 层 | 数量 | 命令 |
 |----|------|------|
 | 后端 | **438** 条（`node --test`） | `npm --prefix backend test` |
-| 前端 | **1335** 用例 / 138 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
+| 前端 | **1298** 用例 / 135 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
 | E2E | 由 `npm run verify` 统一执行（Playwright，经 `verifyAll.mjs`） | `npm --prefix . run verify` |
 
-> 以上数字为 2026-12-04 实测（后端 438/438 全绿；前端 1335/1335 全绿，含本轮新增的
+> 以上数字为 2026-12-04 实测（后端 438/438 全绿；前端 1298/1298 全绿，含本轮新增的
 > `bktMasteryProjection.test.js` 8 条——掌握度投影到 `graphNodes.mastery`；
 > `reorderPersist.test.js` 7 条——自定义排序落库与刷新恢复；
 > `a11y/iconButtonNames.test.js` 3 条——关闭类图标按钮可访问名守卫；
