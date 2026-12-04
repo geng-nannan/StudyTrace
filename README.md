@@ -186,6 +186,13 @@ curl --noproxy '*' http://127.0.0.1:3001/health
 
 - [架构文档](docs/ARCHITECTURE.md)
 - [产品说明](docs/PRODUCT.md)
+- [无障碍说明](docs/A11Y.md)
+
+## 参与贡献
+
+- [贡献指南](CONTRIBUTING.md) — 提交前必读：11 道门禁、覆盖率与提交信息纪律、缺口台账
+- [安全策略](SECURITY.md) — 报告安全问题的私下渠道、威胁模型、已知未关闭问题
+- [行为准则](CODE_OF_CONDUCT.md)
 
 ## 许可证
 
