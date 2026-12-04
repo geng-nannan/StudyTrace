@@ -12,9 +12,11 @@ import { verdictOf, SCORE_BANDS } from '../domain/scoring.js'
 
 // ─── Constants ────────────────────────────────────────────────
 
+// 存 CuteIcon 名而非 emoji——与 components/review/ReviewQueueItem.jsx 的既有惯例一致。
 const SUBJECT_ICONS = {
-  语文: '📚', 数学: '🔢', 英语: '🌍', 物理: '⚡', 化学: '🧪',
-  生物: '🧬', 历史: '📜', 地理: '🌏', 道法: '⚖️', 其他: '📌',
+  语文: 'subjectChinese', 数学: 'subjectMath', 英语: 'subjectEnglish', 物理: 'subjectPhysics',
+  化学: 'subjectChemistry', 生物: 'subjectBiology', 历史: 'subjectHistory', 地理: 'subjectGeography',
+  道法: 'subjectPolitics', 其他: 'subjectOther',
 }
 
 const TYPE_LABELS = {
@@ -323,7 +325,7 @@ export default function WrongAnswerDetail() {
       {/* ── Header ── */}
       <div className="bg-white rounded-xl border border-gray-200 p-5">
         <div className="flex items-center flex-wrap gap-3 mb-3">
-          <span className="text-2xl">{SUBJECT_ICONS[wrongAnswer.subject] || '📌'}</span>
+          <span className="text-2xl"><CuteIcon name={SUBJECT_ICONS[wrongAnswer.subject] || 'subjectOther'} size={22} /></span>
           <h1 className="text-xl font-bold text-gray-800">{wrongAnswer.subject || '未分类'}</h1>
           <span className="text-sm px-3 py-1 rounded-full bg-gray-100 text-gray-600">
             {TYPE_LABELS[wrongAnswer.questionType] || '未知题型'}

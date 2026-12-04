@@ -4,10 +4,17 @@ import { useToast } from '../ToastProvider.jsx'
 import CuteIcon from '../CuteIcon.jsx'
 import { useModalA11y } from '../../hooks/useModalA11y.js'
 
+// 存 CuteIcon 名而非 emoji——与 components/review/ReviewQueueItem.jsx 的既有惯例一致。
+const TYPE_ICONS = {
+  choice: 'typeChoice',
+  fill: 'typeFill',
+  essay: 'typeEssay',
+}
+
 const TYPE_LABELS = {
-  choice: '📝 选择题',
-  fill: '✏️ 填空题',
-  essay: '📖 解答题',
+  choice: '选择题',
+  fill: '填空题',
+  essay: '解答题',
 }
 
 /**
@@ -489,7 +496,8 @@ export default function ResultReviewPanel({ scanResult, onSave, onClose, extraFi
                   )}
 
                   {/* Type + index */}
-                  <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 flex-shrink-0">
+                  <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 flex-shrink-0 inline-flex items-center gap-1">
+                    {TYPE_ICONS[q.questionType] && <CuteIcon name={TYPE_ICONS[q.questionType]} size={12} />}
                     {TYPE_LABELS[q.questionType] || `第${q.index || idx + 1}题`}
                   </span>
 

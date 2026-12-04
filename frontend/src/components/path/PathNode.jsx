@@ -5,19 +5,22 @@
 import { memo } from 'react'
 import { Handle, Position } from '@xyflow/react'
 
+// 本组件是纯 SVG 实现（Safari 兼容，不用 foreignObject），所以这里的标记只能是
+// 文本字符，不能用 <CuteIcon>。改用 Unicode 符号替代 emoji：emoji 在 SVG <text> 里
+// 宽度与基线随字体变化，会把右侧标签挤歪；几何符号在所有平台渲染一致。
 const STATUS_STYLES = {
   mastered: {
     fill: '#22c55e',
     stroke: '#16a34a',
     textFill: '#ffffff',
-    badge: '✅',
+    badge: '✓',
     badgeBg: '#15803d',
   },
   zpd: {
     fill: '#f59e0b',
     stroke: '#d97706',
     textFill: '#ffffff',
-    badge: '🎯',
+    badge: '◎',
     badgeBg: '#b45309',
     animation: 'animate-pulse-gold',
   },
@@ -25,23 +28,23 @@ const STATUS_STYLES = {
     fill: '#3b82f6',
     stroke: '#2563eb',
     textFill: '#ffffff',
-    badge: '🔓',
+    badge: '○',
     badgeBg: '#1d4ed8',
   },
   locked: {
     fill: '#9ca3af',
     stroke: '#6b7280',
     textFill: '#ffffff',
-    badge: '🔒',
+    badge: '×',
     badgeBg: '#4b5563',
   },
 }
 
 const CATEGORY_ICONS = {
-  concept: '📘',
-  skill: '🔧',
-  fact: '📋',
-  method: '🔬',
+  concept: '◆',
+  skill: '⚙',
+  fact: '▪',
+  method: '◈',
 }
 
 function PathNode({ data, selected }) {
@@ -51,7 +54,7 @@ function PathNode({ data, selected }) {
   const isZPD = data?.isZPD
   const zpdHighlight = data?.zpdHighlight
   const style = STATUS_STYLES[status] || STATUS_STYLES.unlocked
-  const categoryIcon = CATEGORY_ICONS[data?.category] || '📘'
+  const categoryIcon = CATEGORY_ICONS[data?.category] || '◆'
 
   const width = 160
   const height = 72

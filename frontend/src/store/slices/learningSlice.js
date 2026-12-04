@@ -249,12 +249,15 @@ export const createLearningSlice = (set, get) => ({
   getRecommendedNextStep: (cycleId) => {
     const cycle = get().learningCycleLogs.find(c => c.id === cycleId); if (!cycle || cycle.status !== 'in_progress') return null
     const stepOrder = ['note', 'flashcard', 'review', 'feynman', 'reflection']
+    // icon 存 CuteIcon 名而非 emoji——与 components/review/ReviewQueueItem.jsx 的既有惯例一致。
+    // 注：这条链路目前没有 UI 消费方（台账 R4-N03「学习闭环没有启动入口」）：
+    // analyticsSlice.getNextStepRecommendation 会调它，但返回值里的 icon 没有渲染点。
     const navMap = {
-      note: { path: '/notes', label: '查看笔记', icon: '📝' },
-      flashcard: { path: '/flashcards', label: '生成闪卡', icon: '🃏' },
-      review: { path: '/review', label: '复习闪卡', icon: '📖' },
-      feynman: { path: '/notes', label: '费曼讲解', icon: '🎓' },
-      reflection: { path: '/analytics', label: '写反思', icon: '💭' },
+      note: { path: '/notes', label: '查看笔记', icon: 'note' },
+      flashcard: { path: '/flashcards', label: '生成闪卡', icon: 'layers' },
+      review: { path: '/review', label: '复习闪卡', icon: 'book' },
+      feynman: { path: '/notes', label: '费曼讲解', icon: 'graduation' },
+      reflection: { path: '/analytics', label: '写反思', icon: 'insight' },
     }
     for (const step of stepOrder) {
       const stepData = cycle.steps[step]

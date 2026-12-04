@@ -7,9 +7,11 @@ import CuteIcon from '../CuteIcon.jsx'
 import { useState } from 'react'
 import { formatDate } from '../../utils/format.js'
 
+// 存 CuteIcon 名而非 emoji——与 components/review/ReviewQueueItem.jsx 的既有惯例一致。
 const SUBJECT_ICONS = {
-  语文: '📚', 数学: '🔢', 英语: '🌍', 物理: '⚡', 化学: '🧪',
-  生物: '🧬', 历史: '📜', 地理: '🌏', 道法: '⚖️', 其他: '📌',
+  语文: 'subjectChinese', 数学: 'subjectMath', 英语: 'subjectEnglish', 物理: 'subjectPhysics',
+  化学: 'subjectChemistry', 生物: 'subjectBiology', 历史: 'subjectHistory', 地理: 'subjectGeography',
+  道法: 'subjectPolitics', 其他: 'subjectOther',
 }
 
 const TYPE_LABELS = {
@@ -19,9 +21,9 @@ const TYPE_LABELS = {
 }
 
 const TYPE_ICONS = {
-  choice: '📝',
-  fill: '✏️',
-  essay: '📖',
+  choice: 'typeChoice',
+  fill: 'typeFill',
+  essay: 'typeEssay',
 }
 
 function truncate(text, maxLen = 60) {
@@ -90,13 +92,14 @@ export default function WrongAnswerCard({ data, onDelete }) {
         {/* Header: subject + type + correctness */}
         <div className="flex items-center gap-2 mb-2">
           <span className="text-lg" title={data.subject}>
-            {SUBJECT_ICONS[data.subject] || '📌'}
+            <CuteIcon name={SUBJECT_ICONS[data.subject] || 'subjectOther'} size={18} />
           </span>
           <span className="text-xs font-medium text-gray-500">
             {data.subject || '未分类'}
           </span>
-          <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">
-            {TYPE_ICONS[data.questionType] || '📝'} {TYPE_LABELS[data.questionType] || '未知题型'}
+          <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500 inline-flex items-center gap-1">
+            <CuteIcon name={TYPE_ICONS[data.questionType] || 'typeChoice'} size={12} />
+            {TYPE_LABELS[data.questionType] || '未知题型'}
           </span>
           {data.questionType === 'essay' && data.maxScore ? (
             (data.gradingFailed || data.score == null) ? (
