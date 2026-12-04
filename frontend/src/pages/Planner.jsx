@@ -35,9 +35,9 @@ const SUBJECT_COLORS = [
 ]
 
 const EXAM_PRIORITY_CONFIG = {
-  high:   { label: '高优先级', icon: '🔴', cls: 'bg-red-100 text-red-700 border-red-200' },
-  medium: { label: '中优先级', icon: '🟡', cls: 'bg-yellow-100 text-yellow-700 border-yellow-200' },
-  low:    { label: '低优先级', icon: '🟢', cls: 'bg-green-100 text-green-700 border-green-200' },
+  high:   { label: '高优先级', icon: 'warning', cls: 'bg-red-100 text-red-700 border-red-200' },
+  medium: { label: '中优先级', icon: 'circle', cls: 'bg-yellow-100 text-yellow-700 border-yellow-200' },
+  low:    { label: '低优先级', icon: 'checkCircle', cls: 'bg-green-100 text-green-700 border-green-200' },
 }
 
 function daysLeft(examDate) {
@@ -701,7 +701,8 @@ export default function Planner() {
                             : 'border-gray-200 text-gray-500 hover:bg-gray-50'
                         }`}
                       >
-                        {EXAM_PRIORITY_CONFIG[p].icon} {EXAM_PRIORITY_CONFIG[p].label}
+                        <CuteIcon name={EXAM_PRIORITY_CONFIG[p].icon} size={14} className="inline mr-1" />
+                        {EXAM_PRIORITY_CONFIG[p].label}
                       </button>
                     ))}
                   </div>
@@ -871,21 +872,21 @@ function ExamCard({ exam, onEdit, onDelete }) {
     if (isPast) return []
     const items = []
     if (days <= 1) {
-      items.push({ label: '最后回顾笔记重点', icon: '📝', link: '/notes' })
-      items.push({ label: '快速浏览闪卡', icon: '🃏', link: '/flashcards' })
-      items.push({ label: '放松心态、保证睡眠', icon: '😴', link: null })
+      items.push({ label: '最后回顾笔记重点', icon: 'note', link: '/notes' })
+      items.push({ label: '快速浏览闪卡', icon: 'layers', link: '/flashcards' })
+      items.push({ label: '放松心态、保证睡眠', icon: 'moon', link: null })
     } else if (days <= 3) {
-      items.push({ label: '整理错题和薄弱知识点', icon: '📝', link: '/notes' })
-      items.push({ label: '刷闪卡强化记忆', icon: '🃏', link: '/flashcards' })
-      items.push({ label: '做模拟题/真题', icon: '📋', link: null })
+      items.push({ label: '整理错题和薄弱知识点', icon: 'note', link: '/notes' })
+      items.push({ label: '刷闪卡强化记忆', icon: 'layers', link: '/flashcards' })
+      items.push({ label: '做模拟题/真题', icon: 'clipboard', link: null })
     } else if (days <= 7) {
-      items.push({ label: '整理知识框架到图谱', icon: '🕸️', link: '/adaptive-path' })
-      items.push({ label: '开始复习闪卡', icon: '🃏', link: '/flashcards' })
-      items.push({ label: '加强错题练习', icon: '📝', link: '/wrong-answers' })
+      items.push({ label: '整理知识框架到图谱', icon: 'network', link: '/adaptive-path' })
+      items.push({ label: '开始复习闪卡', icon: 'layers', link: '/flashcards' })
+      items.push({ label: '加强错题练习', icon: 'note', link: '/wrong-answers' })
     } else if (days <= 14) {
-      items.push({ label: '制定复习计划', icon: '📋', link: null })
-      items.push({ label: '开始整理笔记', icon: '📝', link: '/notes' })
-      items.push({ label: '构建知识图谱', icon: '🕸️', link: '/adaptive-path' })
+      items.push({ label: '制定复习计划', icon: 'clipboard', link: null })
+      items.push({ label: '开始整理笔记', icon: 'note', link: '/notes' })
+      items.push({ label: '构建知识图谱', icon: 'network', link: '/adaptive-path' })
     }
     return items
   }, [days, isPast])
@@ -932,7 +933,7 @@ function ExamCard({ exam, onEdit, onDelete }) {
               )}
             </div>
             <span className={`flex-shrink-0 text-xs px-2 py-0.5 rounded-full border ${priority.cls}`}>
-              {priority.icon}
+              <CuteIcon name={priority.icon} size={13} />
             </span>
           </div>
 
@@ -955,7 +956,7 @@ function ExamCard({ exam, onEdit, onDelete }) {
               <div className="space-y-1.5">
                 {sprintChecklist.map((item, i) => (
                   <div key={i} className="flex items-center gap-2 text-xs">
-                    <span>{item.icon}</span>
+                    <CuteIcon name={item.icon} size={14} />
                     {item.link ? (
                       <button onClick={() => navigate(item.link)} className="text-gray-700 hover:text-indigo-600 underline decoration-indigo-500/30 transition-colors">
                         {item.label} →
@@ -972,10 +973,10 @@ function ExamCard({ exam, onEdit, onDelete }) {
           {/* 快捷跳转按钮 */}
           {!isPast && (
             <div className="mt-3 flex gap-2">
-              <button onClick={() => navigate('/notes')} className="px-2.5 py-1 rounded text-xs bg-amber-50 text-amber-600 hover:bg-amber-100 transition-colors">📝 笔记</button>
-              <button onClick={() => navigate('/flashcards')} className="px-2.5 py-1 rounded text-xs bg-green-50 text-green-600 hover:bg-green-100 transition-colors">🃏 闪卡</button>
-              <button onClick={() => navigate('/review')} className="px-2.5 py-1 rounded text-xs bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors">📖 复习</button>
-              <button onClick={() => navigate('/adaptive-path')} className="px-2.5 py-1 rounded text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors">🕸️ 图谱</button>
+              <button onClick={() => navigate('/notes')} className="px-2.5 py-1 rounded text-xs bg-amber-50 text-amber-600 hover:bg-amber-100 transition-colors inline-flex items-center gap-1"><CuteIcon name="note" size={13} />笔记</button>
+              <button onClick={() => navigate('/flashcards')} className="px-2.5 py-1 rounded text-xs bg-green-50 text-green-600 hover:bg-green-100 transition-colors inline-flex items-center gap-1"><CuteIcon name="layers" size={13} />闪卡</button>
+              <button onClick={() => navigate('/review')} className="px-2.5 py-1 rounded text-xs bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors inline-flex items-center gap-1"><CuteIcon name="book" size={13} />复习</button>
+              <button onClick={() => navigate('/adaptive-path')} className="px-2.5 py-1 rounded text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition-colors inline-flex items-center gap-1"><CuteIcon name="network" size={13} />图谱</button>
             </div>
           )}
         </div>

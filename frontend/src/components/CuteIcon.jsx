@@ -5,10 +5,10 @@ import {
   Archive, Atom, BarChart3, Bell, BookOpen, Bot, Brain, Calculator, CalendarDays,
   Camera, Check, CheckCircle2, ClipboardList, Clock, Cloud, CloudUpload, Dna, Download,
   Eye, EyeOff, FileQuestion, FileText, FlaskConical, FolderOpen, Globe, GraduationCap,
-  HelpCircle, Image, Keyboard, Languages, Lightbulb, Link2, Map, MapPin, Monitor, Moon,
-  Network, NotebookPen, PackageOpen, PenLine, Plug, Plus, RefreshCw, Scale, ScrollText,
-  Search, Settings2, SlidersHorizontal, Sparkles, Sun, Target, Trash2, Trophy, Upload,
-  WandSparkles, XCircle, Zap, Circle, Compass, Layers, Wrench,
+  HelpCircle, Image, Keyboard, Languages, Lightbulb, Link2, Lock, Map, MapPin, Monitor,
+  Moon, Network, NotebookPen, PackageOpen, PenLine, Plug, Plus, RefreshCw, Scale,
+  ScrollText, Search, Settings2, SlidersHorizontal, Sparkles, Sun, Target, Trash2,
+  Trophy, Unlock, Upload, WandSparkles, XCircle, Zap, Circle, Compass, Layers, Wrench,
 } from 'lucide-react'
 
 const ICONS = {
@@ -41,6 +41,8 @@ const ICONS = {
   typeEssay: FileQuestion,       // 解答题
   // —— 工具栏（替换 D3 图谱与演示页的 emoji）——
   sliders: SlidersHorizontal,
+  lock: Lock,
+  unlock: Unlock,
 }
 
 export default function CuteIcon({ name, size = 18, className = '', decorative = true, ...props }) {

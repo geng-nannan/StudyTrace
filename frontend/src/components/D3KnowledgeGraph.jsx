@@ -4,6 +4,7 @@ import { zoom as d3Zoom, zoomIdentity } from 'd3-zoom'
 import { forceSimulation, forceLink, forceManyBody, forceCenter, forceCollide } from 'd3-force'
 import { drag as d3Drag } from 'd3-drag'
 import { scaleLinear } from 'd3-scale'
+import CuteIcon from './CuteIcon.jsx'
 
 const groupColors = ['#4F46E5', '#0EA5E9', '#F59E0B', '#10B981', '#EF4444']
 // 模块级稳定默认值：避免默认参数每次渲染创建新引用，
@@ -25,7 +26,12 @@ const hexToRgba = (hex, alpha = 0.55) => {
   const b = parseInt(h.length === 3 ? h[2]+h[2] : h.slice(4,6), 16)
   return `rgba(${r},${g},${b},${alpha})`
 }
-const groupIcons = { 1: '🔢', 2: '📐', 3: '📊', 4: '📁' }
+// SVG 画布内的分组标记：只能用纯文本字符（D3 的 .text() 塞不了 React 组件）。
+// 改用 Unicode 几何符号替代 emoji —— emoji 在部分 SVG 渲染路径下宽度不稳定，
+// 会把节点卡片标题挤歪。
+const groupIcons = { 1: '#', 2: '△', 3: '◈', 4: '▣' }
+// JSX 侧（选中节点面板 / 关联节点标签）用 CuteIcon，与全站图标规范一致。
+const GROUP_CUTE_ICONS = { 1: 'subjectMath', 2: 'compass', 3: 'analytics', 4: 'folder' }
 const groupNames = { 1: '代数', 2: '几何', 3: '统计', 4: '其他' }
 const MAX_NODES = 150 // 性能保护：最大节点数
 
@@ -503,9 +509,9 @@ export default function D3KnowledgeGraph({
 
     // T19: 节点学习状态标记
     const statusConfig = {
-      mastered: { icon: '✅', fill: '#22c55e', label: '已掌握' },
-      reviewing: { icon: '🔄', fill: '#3b82f6', label: '复习中' },
-      new: { icon: '○', fill: '#9ca3af', label: '未学习' },
+      mastered: { fill: '#22c55e', label: '已掌握' },
+      reviewing: { fill: '#3b82f6', label: '复习中' },
+      new: { fill: '#9ca3af', label: '未学习' },
     }
     nodeSelection.filter(d => nodeStatusMap[d.id])
       .append('circle').attr('class', 'status-badge')
@@ -848,10 +854,10 @@ export default function D3KnowledgeGraph({
           </span>
         </div>
         <div className="flex-1" />
-        <button onClick={handleFitToView} className={`px-2 py-1 text-xs rounded-md border ${darkMode ? 'border-gray-600 text-gray-300 hover:bg-gray-700' : 'border-gray-300 text-gray-600 hover:bg-gray-100'} transition-colors`} title="适应画布">🎯 适应</button>
-        <button onClick={handleExportPNG} className={`px-2.5 py-1 text-xs rounded-md border ${darkMode ? 'border-gray-600 text-gray-300 hover:bg-gray-700' : 'border-gray-300 text-gray-600 hover:bg-gray-100'} transition-colors`} title="导出PNG">📸 PNG</button>
-        <button onClick={handleExportSVG} className={`px-2.5 py-1 text-xs rounded-md border ${darkMode ? 'border-gray-600 text-gray-300 hover:bg-gray-700' : 'border-gray-300 text-gray-600 hover:bg-gray-100'} transition-colors`} title="导出SVG">🖼️ SVG</button>
-        <button onClick={() => setShowMinimap(!showMinimap)} className={`px-2 py-1 text-xs rounded-md ${showMinimap ? 'bg-indigo-100 text-indigo-600' : darkMode ? 'text-gray-400' : 'text-gray-500'} ${darkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'} transition-colors`} title="迷你地图">🗺️</button>
+        <button onClick={handleFitToView} className={`px-2 py-1 text-xs rounded-md border ${darkMode ? 'border-gray-600 text-gray-300 hover:bg-gray-700' : 'border-gray-300 text-gray-600 hover:bg-gray-100'} transition-colors inline-flex items-center gap-1`} title="适应画布"><CuteIcon name="target" size={13} />适应</button>
+        <button onClick={handleExportPNG} className={`px-2.5 py-1 text-xs rounded-md border ${darkMode ? 'border-gray-600 text-gray-300 hover:bg-gray-700' : 'border-gray-300 text-gray-600 hover:bg-gray-100'} transition-colors inline-flex items-center gap-1`} title="导出PNG"><CuteIcon name="camera" size={13} />PNG</button>
+        <button onClick={handleExportSVG} className={`px-2.5 py-1 text-xs rounded-md border ${darkMode ? 'border-gray-600 text-gray-300 hover:bg-gray-700' : 'border-gray-300 text-gray-600 hover:bg-gray-100'} transition-colors inline-flex items-center gap-1`} title="导出SVG"><CuteIcon name="image" size={13} />SVG</button>
+        <button onClick={() => setShowMinimap(!showMinimap)} aria-label="迷你地图" className={`px-2 py-1 text-xs rounded-md ${showMinimap ? 'bg-indigo-100 text-indigo-600' : darkMode ? 'text-gray-400' : 'text-gray-500'} ${darkMode ? 'hover:bg-gray-700' : 'hover:bg-gray-100'} transition-colors`} title="迷你地图"><CuteIcon name="map" size={13} /></button>
         {lassoActive && <span className={`text-xs px-2 py-0.5 rounded-full ${darkMode ? 'bg-indigo-900/60 text-indigo-200' : 'bg-indigo-100 text-indigo-600'}`}>框选中 (Shift)</span>}
         {dragCreateMode && <span className={`text-xs px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-600`}>拖拽连线中</span>}
       </div>
@@ -879,9 +885,9 @@ export default function D3KnowledgeGraph({
         <div className={`mt-3 p-4 rounded-xl shadow-sm border ${darkMode ? 'bg-gray-800 border-gray-700 text-gray-200' : 'bg-white border-gray-200'}`}>
           <div className="flex items-center justify-between mb-3">
             <h4 className={`font-semibold text-lg ${darkMode ? 'text-white' : 'text-gray-800'}`}>
-              <span className="mr-2">{groupIcons[selectedNode.group] || groupIcons[4]}</span>
+              <CuteIcon name={GROUP_CUTE_ICONS[selectedNode.group] || GROUP_CUTE_ICONS[4]} size={18} className="mr-2" />
               {selectedNode.label}
-              {lockedNodes.includes(selectedNode.id) && <span className="ml-2 text-xs">🔒</span>}
+              {lockedNodes.includes(selectedNode.id) && <CuteIcon name="lock" size={13} className="ml-2" decorative={false} aria-label="已锁定" />}
             </h4>
             <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${darkMode ? 'bg-gray-700' : 'bg-gray-100'} ${darkMode ? 'text-gray-300' : 'text-gray-600'}`}>
               {groupNames[selectedNode.group] || '其他'}
@@ -914,7 +920,7 @@ export default function D3KnowledgeGraph({
               <div className="flex gap-1.5 mt-1.5 flex-wrap">
                 {connectedNodes.map(cid => {
                   const cn = nodes.find(n => n.id === cid)
-                  return cn ? (<span key={cid} className={`px-2 py-0.5 rounded-full text-xs cursor-pointer transition-colors ${darkMode ? 'bg-gray-700 hover:bg-gray-600 text-gray-300' : 'bg-gray-100 hover:bg-gray-200 text-gray-600'}`}>{groupIcons[cn.group] || groupIcons[4]} {cn.label}</span>) : null
+                  return cn ? (<span key={cid} className={`px-2 py-0.5 rounded-full text-xs cursor-pointer transition-colors inline-flex items-center gap-1 ${darkMode ? 'bg-gray-700 hover:bg-gray-600 text-gray-300' : 'bg-gray-100 hover:bg-gray-200 text-gray-600'}`}><CuteIcon name={GROUP_CUTE_ICONS[cn.group] || GROUP_CUTE_ICONS[4]} size={12} />{cn.label}</span>) : null
                 })}
               </div>
             </div>

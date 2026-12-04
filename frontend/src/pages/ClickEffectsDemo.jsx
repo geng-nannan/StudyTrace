@@ -12,6 +12,7 @@
 
 import { useState, useCallback } from 'react'
 import { ClickEffectsProvider, ClickEffectsOverlay, useClickEffects } from '../components/ClickEffects.jsx'
+import CuteIcon from '../components/CuteIcon.jsx'
 
 // ==================== 演示主组件 ====================
 
@@ -102,7 +103,7 @@ function ClickEffectsDemoContent() {
           <aside className="demo-sidebar">
             {/* 快捷操作 */}
             <section className="control-panel">
-              <h3>⚡ 快捷操作</h3>
+              <h3 className="inline-flex items-center gap-1.5"><CuteIcon name="zap" size={16} />快捷操作</h3>
               <div className="button-group">
                 <button
                   className="control-btn undo-btn"
@@ -127,7 +128,7 @@ function ClickEffectsDemoContent() {
 
             {/* 参数调节 */}
             <section className="control-panel">
-              <h3>🎛️ 参数调节</h3>
+              <h3 className="inline-flex items-center gap-1.5"><CuteIcon name="sliders" size={16} />参数调节</h3>
               <div className="param-group">
                 <label>
                   <span>持续时间</span>
@@ -192,7 +193,7 @@ function ClickEffectsDemoContent() {
 
             {/* 统计信息 */}
             <section className="control-panel">
-              <h3>📊 统计信息</h3>
+              <h3 className="inline-flex items-center gap-1.5"><CuteIcon name="analytics" size={16} />统计信息</h3>
               <div className="stats-list">
                 <div className="stat-row">
                   <span>总点击次数</span>
@@ -217,7 +218,7 @@ function ClickEffectsDemoContent() {
 
             {/* 危险操作 */}
             <section className="control-panel danger-panel">
-              <h3>⚠️ 回退操作</h3>
+              <h3 className="inline-flex items-center gap-1.5"><CuteIcon name="warning" size={16} />回退操作</h3>
               <p className="danger-desc">
                 点击下方按钮可完全禁用并清除所有效果。
               </p>
@@ -232,7 +233,7 @@ function ClickEffectsDemoContent() {
                   className="danger-btn clear-btn"
                   onClick={clearAll}
                 >
-                  🗑️ 清除所有历史
+                  <CuteIcon name="trash" size={14} className="inline mr-1" />清除所有历史
                 </button>
               </div>
             </section>
@@ -241,7 +242,7 @@ function ClickEffectsDemoContent() {
 
         {/* 使用说明 */}
         <section className="usage-guide">
-          <h2>📖 使用说明</h2>
+          <h2 className="inline-flex items-center gap-1.5"><CuteIcon name="book" size={18} />使用说明</h2>
           <div className="guide-grid">
             <div className="guide-card">
               <h3>1️⃣ 全局启用</h3>
