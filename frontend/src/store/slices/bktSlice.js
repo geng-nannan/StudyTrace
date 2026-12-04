@@ -591,13 +591,26 @@ export const createBktSlice = (set, get) => ({
     })
 
     if (appliedWrites.length > 0) {
+      // 掌握度同时投影到 graphNodes.mastery：统计页 / 今日页读的是这个字段，
+      // 而权威值存在 bktParams.pL，两者不同步会让「知识掌握率」恒为 0%。
+      // 阈值口径与 services/learningProgress.js 的 0.8、appSlice 的 0.7 各自独立使用，
+      // 这里只搬运 pL 本身，不做任何判定。
+      const nextGraphNodes = Array.isArray(graphNodes)
+        ? graphNodes.map(n => (appliedWrites.some(w => w.nodeId === n.id)
+          ? { ...n, mastery: nextParams[n.id]?.pL }
+          : n))
+        : graphNodes
+
       set({
         bktParams: nextParams,
         bktHistory: [...bktHistory, ...historyEntries].slice(-BKT_HISTORY_LIMIT),
+        graphNodes: nextGraphNodes,
       })
       appliedWrites.forEach(w => {
         db.bktParams.put({ id: generateId(), nodeId: w.nodeId, ...nextParams[w.nodeId] })
           .catch(err => console.warn('[DB] bktParams.put 失败:', err))
+        db.graphNodes.update(w.nodeId, { mastery: nextParams[w.nodeId]?.pL })
+          .catch(err => console.warn('[DB] graphNodes.update 失败:', err))
       })
       historyEntries.forEach(entry => {
         db.bktHistory.put(entry).catch(err => console.warn('[DB] bktHistory.put 失败:', err))
@@ -840,11 +853,42 @@ export const createBktSlice = (set, get) => ({
         paramsMap[String(p.nodeId)] = p
       })
 
+      // 一次性回填：把权威的 bktParams.pL 投影到 graphNodes.mastery。
+      // 只补缺失/非数值的，不覆盖已有值——避免用旧缓存推翻更新过的掌握度。
+      // 整段对「graphNodes 表不存在」完全免疫：loadBKTFromDB 不能因此失败，
+      // 也不抢 knowledgeSlice 对 graphNodes 的所有权，只在成功回填时合并 mastery 字段。
+      let backfilled = 0
+      let projectedNodes = null
+      try {
+        const nodes = await db.graphNodes.toArray()
+        const stale = nodes.filter(n => {
+          const pL = paramsMap[String(n.id)]?.pL
+          return typeof pL === 'number' && typeof n.mastery !== 'number'
+        })
+        if (stale.length > 0) {
+          await db.transaction('rw', db.graphNodes, async () => {
+            for (const n of stale) {
+              await db.graphNodes.update(n.id, { mastery: paramsMap[String(n.id)].pL })
+            }
+          })
+          backfilled = stale.length
+        }
+        projectedNodes = (await db.graphNodes.toArray()).map(n => {
+          const pL = paramsMap[String(n.id)]?.pL
+          return typeof n.mastery === 'number' || typeof pL !== 'number'
+            ? n
+            : { ...n, mastery: pL }
+        })
+      } catch (err) {
+        console.warn('[BKT] graphNodes.mastery 回填跳过（不影响 BKT 本身）:', err?.message || err)
+      }
+
       set({
         bktParams: paramsMap,
         bktHistory: history || [],
+        ...(projectedNodes ? { graphNodes: projectedNodes } : {}),
       })
-      return { success: true, source: 'indexedDB' }
+      return { success: true, source: 'indexedDB', backfilled }
     } catch (err) {
       console.warn('[DB] loadBKTFromDB 失败:', err)
       return { success: false, error: err instanceof Error ? err.message : String(err) }

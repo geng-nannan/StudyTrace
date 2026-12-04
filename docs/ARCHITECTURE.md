@@ -195,11 +195,11 @@ version 仍是字面量）与 `frontend/src/__tests__/integration/backupAppVersi
 | 层 | 数量 | 命令 |
 |----|------|------|
 | 后端 | **438** 条（`node --test`） | `npm --prefix backend test` |
-| 前端 | **1262** 用例 / 121 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
+| 前端 | **1307** 用例 / 125 个文件（Vitest + jsdom） | `npx --prefix frontend vitest run --root frontend` |
 | E2E | 由 `npm run verify` 统一执行（Playwright，经 `verifyAll.mjs`） | `npm --prefix . run verify` |
 
-> 以上数字为 2026-11-28 实测（后端 438/438 全绿，含新增的 `parallelGenerate.test.js` 17 条；前端 1262/1262 全绿）。
-> 此前 2026-11-09 ST-REL-13 的记录是后端 417/417、前端 1242/1242。文件数由同文件守卫按磁盘实际数量核对，数字过期会直接红；
+> 以上数字为 2026-12-04 实测（后端 438/438 全绿；前端 1307/1307 全绿，含本次新增的 `bktMasteryProjection.test.js` 8 条——掌握度投影到 `graphNodes.mastery` 的回归）。
+> 此前 2026-11-28 的记录是前端 1299/1299、124 个文件。文件数由同文件守卫按磁盘实际数量核对，数字过期会直接红；
 > 用例数由 `vitest run` 汇总输出决定，改动测试后需要同步本行。
 > E2E 条数不在此处硬编码——它随用例增删漂移，以 `npm run verify` 的实际输出为准。
 > 文档里的历史数字（后端 50、前端 677 等）是 v1.0.0 封版语境，已不代表当前规模。

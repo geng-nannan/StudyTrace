@@ -84,3 +84,12 @@ deliverables/**/output/pdf/
 # ST-REL-02：视觉审计截图是测试产物（约 4MB），不纳入版本控制；
 # 需要时按 docs/VISUAL-AUDIT.md 用 STUDYTRACE_VISUAL_AUDIT=1 重新生成。
 frontend/visual-audit/
+
+# 本地 Python 虚拟环境与原生动态库：deliverables 下的报告脚本用 .pylibs 装依赖，
+# 其中 *.dylib / *.so 是二进制产物，误入仓库会让克隆体积暴涨且无法 diff。
+# 2026-12-04 补：此前未覆盖，`git add .` 会把 studytrace-product-report-2026-11/.pylibs 带入。
+.pylibs/
+**/.pylibs/
+*.dylib
+*.so
+__pycache__/
