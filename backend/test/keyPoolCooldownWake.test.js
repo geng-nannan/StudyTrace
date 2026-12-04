@@ -47,14 +47,19 @@ test('resetAll 立即唤醒排队者并清理定时器', async () => {
 
 test('多个 Key 全部冷却时按最早到期时间唤醒', async () => {
   const pool = new KeyPool([key('K1'), key('K2')])
-  pool.slots[0].cooldownUntil = Date.now() + 400
-  pool.slots[1].cooldownUntil = Date.now() + 60
+  // 冷却差距必须远大于调度抖动：原来 K2=60ms / K1=400ms 只差 340ms，
+  // 在 CI 虚拟机上（负载高、定时器精度差）调度延迟一旦超过 340ms，
+  // acquire 醒来时 K1 也已可用，就会拿到 K1 而非 K2（实测 GitHub ubuntu runner 复现）。
+  // 拉开到 150ms vs 2500ms，容忍约 2.3 秒抖动仍能断言「优先用最早到期的」。
+  pool.slots[0].cooldownUntil = Date.now() + 2500
+  pool.slots[1].cooldownUntil = Date.now() + 150
 
   const started = Date.now()
-  const slot = await pool.acquire(5000)
+  const slot = await pool.acquire(8000)
   const elapsed = Date.now() - started
 
   assert.equal(slot.label, '测试-K2', '应优先使用最早解除冷却的 Key')
-  assert.ok(elapsed < 1000, `实际等待 ${elapsed}ms`)
+  // K2 冷却是 150ms；若错误地等 K1（2500ms），elapsed 会远超 1500ms
+  assert.ok(elapsed < 1500, `实际等待 ${elapsed}ms`)
   pool.release(slot)
 })
