@@ -229,6 +229,7 @@ export default function Flashcards() {
                 </div>
                 <div className="flex gap-2">
                   <select value={filterNoteId} onChange={e => setFilterNoteId(e.target.value)}
+                    aria-label="按来源笔记筛选闪卡"
                     className="flex-1 px-2 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 bg-white">
                     <option value="">全部来源</option>
                     {notes.map(n => <option key={n.id} value={n.id}>{n.title}</option>)}
@@ -250,6 +251,7 @@ export default function Flashcards() {
                 {/* AI 生成 */}
                 <div className="flex gap-2 items-center">
                   <select value={genNoteId} onChange={e => setGenNoteId(e.target.value)}
+                    aria-label="选择用于生成闪卡的笔记"
                     className="flex-1 px-2 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/50 bg-white">
                     <option value="">选择笔记生成...</option>
                     {notes.map(n => <option key={n.id} value={n.id}>{n.title}</option>)}

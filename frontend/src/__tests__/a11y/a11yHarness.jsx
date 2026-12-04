@@ -68,6 +68,27 @@ export function baseStore(overrides = {}) {
     edgeWidthMode: 'byStrength', graphParams: {},
     isAuthenticated: false, user: null, isCloudMode: false, isLocalMode: true, loading: false,
     getDueFlashcards: () => [], getUnmasteredNodes: () => [],
+    // —— 以下为 2026-12-04 axe 扩面（6 → 17 页）补的成员 ——
+    // 数组字段必须给真数组：页面常直接 .includes / .filter / .map，空实现会崩。
+    starredCards: [], flashcardReviewLog: [], wrongAnswerReviewLog: [],
+    examPapersPagination: { hasMore: false, loading: false },
+    examPaperGenerating: false, examPaperGrading: false,
+    dailyGenerateCount: 0, _paperTypeLabels: {},
+    // 函数返回值的形状必须与页面用法匹配，不能一律 asyncNoop（那会返回 undefined）。
+    getTagsWithColors: () => [],
+    getFeynmanStats: () => ({ total: 0, avgCoverage: 0, recent: [] }),
+    getFeynmanTemplate: () => ({ sections: [] }),
+    getExamPaperById: () => null,
+    getExamPaperStats: () => ({ total: 0, graded: 0, avgScore: 0 }),
+    getTodayGoalProgress: () => ({ done: 0, total: 0 }),
+    checkDailyLimit: () => ({ allowed: true, remaining: 10 }),
+    previewFlashcardsFromNote: () => [],
+    // plannerSlice.getWeekStats 的返回形状（页面会解构 total/completed/completionRate 等）
+    getWeekStats: () => ({ total: 0, completed: 0, inProgress: 0, pending: 0, skipped: 0, completionRate: 0 }),
+    // plannerSlice.getTasksByDate / getWeekTasks 返回数组（页面会 .filter / .map）
+    getTasksByDate: () => [],
+    getWeekTasks: () => [],
+    plannerWeekStart: null,
     ...actions,
     ...overrides,
   }

@@ -247,6 +247,7 @@ export default function ExamPapers() {
             <select
               value={subjectFilter}
               onChange={(e) => setSubjectFilter(e.target.value)}
+              aria-label="按科目筛选试卷"
               className="px-3 py-1.5 text-sm border border-gray-200 rounded-lg bg-white"
             >
               <option value="">全部科目</option>
