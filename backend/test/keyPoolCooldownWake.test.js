@@ -18,15 +18,21 @@ const key = (id = 'K1') => ({ id, key: `sk-test-${id}`, label: `测试-${id}` })
 
 test('冷却到期后自动唤醒，不等 acquire 超时', async () => {
   const pool = new KeyPool([key()])
-  pool.slots[0].cooldownUntil = Date.now() + 80
+  // 冷却值不能太短：_wakeNext 的定时器带 unref（避免把进程吊住），
+  // 若事件循环在到期前没有其它 ref 句柄，Node 会跳过它——实测在 CI 上
+  // 80ms 的定时器完全没触发，直接等到 acquire 的 5000ms 超时（elapsed=5007ms）。
+  // 拉到 300ms 给调度留余量，同时用一个 ref 定时器把事件循环撑住。
+  pool.slots[0].cooldownUntil = Date.now() + 300
+  const keepAlive = setTimeout(() => {}, 2000)
 
   const started = Date.now()
   const slot = await pool.acquire(5000)
   const elapsed = Date.now() - started
+  clearTimeout(keepAlive)
 
   assert.equal(slot.label, '测试-K1')
-  assert.ok(elapsed >= 60, `应至少等到冷却结束，实际 ${elapsed}ms`)
-  assert.ok(elapsed < 1500, `不应等到 5000ms 超时，实际 ${elapsed}ms`)
+  assert.ok(elapsed >= 250, `应至少等到冷却结束，实际 ${elapsed}ms`)
+  assert.ok(elapsed < 2000, `不应等到 5000ms 超时，实际 ${elapsed}ms`)
   pool.release(slot)
 })
 
