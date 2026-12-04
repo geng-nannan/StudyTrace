@@ -101,6 +101,7 @@ const GlobalTagSelector = memo(function GlobalTagSelector({ mode = 'multi', sele
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); handleRemove(tag.name) }}
+              aria-label={`移除标签 ${tag.name}`}
               className="text-[10px] opacity-60 hover:opacity-100 leading-none"
             >
               ×

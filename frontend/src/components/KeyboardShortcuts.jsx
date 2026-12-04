@@ -100,6 +100,7 @@ export default function KeyboardShortcuts({ isOpen, onClose }) {
           <h3 id="keyboard-shortcuts-title" className="text-xl font-semibold text-gray-800 inline-flex items-center gap-1.5"><CuteIcon name="keyboard" size={20} />键盘快捷键</h3>
           <button
             onClick={onClose}
+            aria-label="关闭键盘快捷键说明"
             {...closeBtn.handlers}
             style={closeBtn.style}
             className="text-gray-400 hover:text-gray-600 text-2xl leading-none"

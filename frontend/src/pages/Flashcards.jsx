@@ -375,6 +375,7 @@ export default function Flashcards() {
                     {editingCard ? <><CuteIcon name="pen" size={16} />编辑闪卡</> : <>＋ 新建闪卡</>}
                   </h3>
                   <button onClick={handleCloseEditor}
+                    aria-label="关闭闪卡编辑表单"
                     className="text-gray-400 hover:text-gray-600 text-lg leading-none">&times;</button>
                 </div>
 

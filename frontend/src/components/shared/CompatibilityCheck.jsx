@@ -60,6 +60,7 @@ function CompatibilityCheck() {
         </div>
         <button
           onClick={() => setDismissed(true)}
+          aria-label="关闭兼容性提示"
           className="text-gray-400 hover:text-gray-600 text-sm ml-4 flex-shrink-0"
         >
           ✕

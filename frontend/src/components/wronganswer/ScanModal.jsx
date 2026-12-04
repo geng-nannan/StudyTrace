@@ -327,7 +327,9 @@ function ScanSlot({
                       onClick={() => onRotate(file)}
                       className="absolute top-1 left-1 w-6 h-6 bg-gray-800/80 text-white rounded-full
                         text-xs flex items-center justify-center opacity-0 group-hover:opacity-100
+                        focus:opacity-100 focus-visible:ring-2 focus-visible:ring-white
                         transition-opacity hover:bg-gray-900"
+                      aria-label={`旋转图片 ${file.name} 90°`}
                       title="旋转 90°（照片方向不对时点这里）"
                     >
                       ⟳
@@ -337,7 +339,9 @@ function ScanSlot({
                       onClick={() => onRemove(i)}
                       className="absolute top-1 right-1 w-6 h-6 bg-red-500 text-white rounded-full
                         text-xs flex items-center justify-center opacity-0 group-hover:opacity-100
+                        focus:opacity-100 focus-visible:ring-2 focus-visible:ring-white
                         transition-opacity hover:bg-red-600"
+                      aria-label={`移除图片 ${file.name}`}
                       title="移除图片"
                     >
                       ✕
@@ -347,7 +351,9 @@ function ScanSlot({
                       onClick={() => onRectify(file)}
                       className="absolute bottom-6 left-1 h-5 px-1.5 bg-blue-600/90 text-white rounded-md
                         text-[10px] leading-none flex items-center justify-center opacity-0
-                        group-hover:opacity-100 transition-opacity hover:bg-blue-700"
+                        group-hover:opacity-100 focus:opacity-100 focus-visible:ring-2 focus-visible:ring-white
+                        transition-opacity hover:bg-blue-700"
+                      aria-label={`框选校正图片 ${file.name} 的纸面四角`}
                       title="框出纸面四角，裁掉桌面背景与梯形透视"
                     >
                       校边

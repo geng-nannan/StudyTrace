@@ -211,7 +211,7 @@ export default function SortableList({
         <div className="col-span-full mb-2 p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-700 flex items-center gap-2">
           <CuteIcon name="insight" size={15} />
           <span>拖拽卡片可自由排序 · 键盘 <kbd className="px-1.5 py-0.5 bg-blue-100 rounded text-[10px] font-mono">↑↓</kbd> 导航 <kbd className="px-1.5 py-0.5 bg-blue-100 rounded text-[10px] font-mono">Ctrl+↑↓</kbd> 移动位置</span>
-          <button onClick={() => setShowHint(false)} className="ml-auto text-blue-400 hover:text-blue-600">✕</button>
+          <button onClick={() => setShowHint(false)} aria-label="关闭排序提示" className="ml-auto text-blue-400 hover:text-blue-600">✕</button>
         </div>
       )}
 

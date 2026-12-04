@@ -899,7 +899,7 @@ export default function Notes() {
                   {knowledgeFilter && (
                     <span className="text-xs text-primary bg-primary/5 px-2 py-0.5 rounded-full flex items-center gap-1 truncate max-w-[180px]">
                       <span className="truncate">{knowledgeFilter.name}</span>
-                      <button onClick={() => setKnowledgeFilter(null)} className="hover:text-primary/70 shrink-0">&times;</button>
+                      <button onClick={() => setKnowledgeFilter(null)} aria-label="清除知识点筛选" className="hover:text-primary/70 shrink-0">&times;</button>
                     </span>
                   )}
                 </div>
@@ -976,7 +976,7 @@ export default function Notes() {
                       {isMobile && (
                         <div className="flex items-center justify-between mb-2">
                           <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">知识体系</h3>
-                          <button onClick={() => setShowKnowledgeSidebar(false)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
+                          <button onClick={() => setShowKnowledgeSidebar(false)} aria-label="收起知识体系侧栏" className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button>
                         </div>
                       )}
                       {!isMobile && <h3 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">知识体系</h3>}
@@ -1154,6 +1154,7 @@ export default function Notes() {
                       {previewMode ? <><CuteIcon name="pen" size={13} />编辑</> : <><CuteIcon name="eye" size={13} />预览</>}
                     </button>
                     <button onClick={handleCloseEditor}
+                      aria-label="关闭笔记编辑器"
                       className="text-gray-400 hover:text-gray-600 text-lg leading-none">&times;</button>
                   </div>
                 </div>

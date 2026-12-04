@@ -702,7 +702,7 @@ export default function WrongAnswerDetail() {
                   return (
                     <span key={id} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs bg-blue-50 text-blue-700 border border-blue-200">
                       {node.label}
-                      <button onClick={() => toggleKpId(id)} className="text-blue-400 hover:text-blue-600">✕</button>
+                      <button onClick={() => toggleKpId(id)} aria-label={`移除知识点 ${node.label}`} className="text-blue-400 hover:text-blue-600">✕</button>
                     </span>
                   )
                 })}
