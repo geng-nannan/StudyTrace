@@ -29,15 +29,36 @@ function setLogLevel(level) {
   if (Object.prototype.hasOwnProperty.call(LEVELS, level)) threshold = LEVELS[level]
 }
 
-/** 当前请求的 requestId（由 requestId 中间件设置，见 index.js） */
-let currentRequestId = null
+/**
+ * 当前请求的 requestId。
+ *
+ * **2026-12-05 修正**：最初实现是模块级单值（`setRequestId(id)`），
+ * 但 Node 服务是并发的——请求 A 设了 id，请求 B 紧接着设另一个，
+ * A 后续的日志就会带上 B 的 id。串号比没有 id 更糟（会误导排查）。
+ *
+ * 改用 AsyncLocalStorage：每个请求的异步上下文独立持有自己的 id，
+ * 无需在每个 log 调用点手动传参。
+ */
+const { AsyncLocalStorage } = require('node:async_hooks')
+const requestContext = new AsyncLocalStorage()
 
-function setRequestId(id) {
-  currentRequestId = id || null
+/**
+ * 在一个请求的整个异步生命周期内绑定 requestId。
+ * 用法（index.js 的请求 ID 中间件）：
+ *   app.use((req, res, next) => requestContext.run({ requestId: req.id }, next))
+ */
+function runWithRequestId(requestId, fn) {
+  return requestContext.run({ requestId }, fn)
 }
 
 function getRequestId() {
-  return currentRequestId
+  return requestContext.getStore()?.requestId || null
+}
+
+/** 兼容旧接口名：仅在当前异步上下文内生效（不再是全局单值） */
+function setRequestId(id) {
+  const store = requestContext.getStore()
+  if (store) store.requestId = id || null
 }
 
 /**
@@ -83,7 +104,8 @@ function stringifyExtra(extra) {
 function emit(level, tag, message, extra) {
   if (LEVELS[level] > threshold) return
   const parts = [new Date().toISOString(), level.toUpperCase().padEnd(5)]
-  if (currentRequestId) parts.push(`[${currentRequestId}]`)
+  const rid = getRequestId()
+  if (rid) parts.push(`[${rid}]`)
   if (tag) parts.push(`[${tag}]`)
   parts.push(redact(String(message)))
   const line = parts.join(' ') + stringifyExtra(extra)
@@ -108,6 +130,7 @@ module.exports = {
   createLogger,
   redact,
   setLogLevel,
+  runWithRequestId,
   setRequestId,
   getRequestId,
   LEVELS,

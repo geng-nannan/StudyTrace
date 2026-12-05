@@ -10,7 +10,7 @@
  */
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { redact, createLogger, setLogLevel, setRequestId, getRequestId } = require('../src/utils/logger.js')
+const { redact, createLogger, setLogLevel, runWithRequestId, getRequestId } = require('../src/utils/logger.js')
 
 test('redact：剥掉 sk- 形式的 API Key', () => {
   assert.equal(redact('key=sk-abcdef1234567890'), 'key=sk-<redacted>')
@@ -92,24 +92,51 @@ test('logger：level 过滤生效（debug 在 info 阈值下不输出）', () =>
   assert.equal(captured[0].includes('这条不该出现'), false)
 })
 
-test('logger：requestId 贯穿输出', () => {
+test('logger：requestId 贯穿输出（AsyncLocalStorage）', () => {
   const captured = []
   const origLog = console.log
   console.log = (line) => captured.push(line)
   try {
     setLogLevel('info')
-    setRequestId('req-abc123')
-    createLogger('probe').info('带 requestId 的日志')
-    setRequestId(null)
-    createLogger('probe').info('不带 requestId 的日志')
+    runWithRequestId('req-abc123', () => {
+      createLogger('probe').info('带 requestId 的日志')
+    })
+    createLogger('probe').info('不在任何请求上下文里')
   } finally {
     console.log = origLog
-    setRequestId(null)
   }
   assert.equal(captured.length, 2)
-  assert.equal(captured[0].includes('[req-abc123]'), true, '设置后应带 requestId')
-  assert.equal(captured[1].includes('req-abc123'), false, '清除后不应带')
-  assert.equal(getRequestId(), null)
+  assert.equal(captured[0].includes('[req-abc123]'), true, '上下文内应带 requestId')
+  assert.equal(captured[1].includes('req-abc123'), false, '上下文外不应带')
+})
+
+test('logger：并发请求的 requestId 不串号（这是 AsyncLocalStorage 的核心价值）', async () => {
+  // 模块级单值实现会在这里失败：A 设了 id，B 紧接着设另一个，
+  // A 后续日志就会带上 B 的 id —— 串号比没有 id 更糟（会误导排查）。
+  const captured = []
+  const origLog = console.log
+  console.log = (line) => captured.push(line)
+  try {
+    setLogLevel('info')
+    const logFor = (id) => runWithRequestId(id, async () => {
+      log.info('第一条 ' + id)
+      await new Promise((r) => setTimeout(r, 10)) // 交错：A 在等，B 进来
+      log.info('第二条 ' + id)
+    })
+    const log = createLogger('probe')
+    await Promise.all([logFor('req-A'), logFor('req-B')])
+  } finally {
+    console.log = origLog
+  }
+
+  assert.equal(captured.length, 4)
+  // 每条日志的 requestId 必须与它自己的消息里的 id 一致
+  for (const line of captured) {
+    const rid = line.match(/\[(req-[AB])\]/)?.[1]
+    const msgId = line.match(/第[一二]条 (req-[AB])/)?.[1]
+    assert.ok(rid, `日志应带 requestId：${line}`)
+    assert.equal(rid, msgId, `requestId 串号：${line}`)
+  }
 })
 
 test('logger：不可序列化的 extra 不让日志调用抛错', () => {

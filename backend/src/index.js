@@ -84,9 +84,15 @@ const logFormat = ':method :urlClean :status :res[content-length] - :response-ti
 app.use(morgan(logFormat))
 
 // ==================== 请求 ID 中间件 ====================
-app.use((req, _res, next) => {
+// runWithRequestId 用 AsyncLocalStorage 绑定：并发请求各自持有自己的 id，
+// 后续所有 logger 调用自动带上，无需在每个调用点手动传参。
+// （2026-12-05：最初用模块级单值，并发时会串号——串号比没有 id 更糟。）
+const { runWithRequestId } = require('./utils/logger.js')
+app.use((req, res, next) => {
   req.id = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}`
-  next()
+  // 回传响应头：前端报错时可直接报出 requestId，不必翻日志猜
+  res.setHeader('X-Request-Id', req.id)
+  runWithRequestId(req.id, next)
 })
 
 // Authenticate AI requests before parsing their bodies. The wrong-answer
