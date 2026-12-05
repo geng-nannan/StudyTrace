@@ -180,76 +180,15 @@ async function acquirePermit(signal) {
 }
 
 // ==================== AI 响应缓存（减少重复请求）====================
-// 安全整改（ST-SEC-003）：Key 为规范化请求的 SHA-256（不保留原文/Base64），
-// 含图片的请求一律不缓存；缓存有 TTL、条数与总字节上限。
-const aiCache = new Map()
-const CACHE_TTL = LIMITS.cacheTtlMs
-
-/** 消息中是否包含图片（多模态 content 数组含 image_url） */
-function messagesContainImages(messages) {
-  try {
-    const raw = JSON.stringify(messages)
-    return raw.includes('"image_url"')
-  } catch (_err) {
-    return true // 无法判定时按含敏感内容处理，不缓存
-  }
-}
-
-function getCachedResponse(messages) {
-  const key = hashRequest(messages)
-  const cached = aiCache.get(key)
-  if (cached && Date.now() - cached.timestamp < CACHE_TTL) {
-    console.log('[AI Cache] 命中缓存，直接返回')
-    return cached.response
-  }
-  // 过期则删除
-  if (cached) {
-    aiCache.delete(key)
-  }
-  return null
-}
-
-function setCacheResponse(messages, response) {
-  const key = hashRequest(messages)
-  let sizeBytes = 0
-  try {
-    sizeBytes = Buffer.byteLength(JSON.stringify(response) || '', 'utf8')
-  } catch (_err) {
-    return // 不可序列化的响应不缓存
-  }
-  if (sizeBytes > LIMITS.cacheMaxBytes) return // 单条超上限不缓存
-  aiCache.set(key, { response, timestamp: Date.now(), sizeBytes })
-  // 淘汰：先按条数，再按总字节
-  while (aiCache.size > LIMITS.cacheMaxEntries) {
-    aiCache.delete(aiCache.keys().next().value)
-  }
-  let totalBytes = 0
-  for (const entry of aiCache.values()) totalBytes += entry.sizeBytes || 0
-  while (totalBytes > LIMITS.cacheMaxBytes && aiCache.size > 1) {
-    const oldest = aiCache.keys().next().value
-    const evicted = aiCache.get(oldest)
-    totalBytes -= evicted?.sizeBytes || 0
-    aiCache.delete(oldest)
-  }
-}
-
-/**
- * 让某次请求的缓存失效（只删这一条 key）。
- *
- * 为什么需要：缓存写入发生在 callDeepSeekWithDedupe 的 then 里，早于路由的
- * JSON 解析与结构校验。模型偶发返回不可解析内容时，坏响应会留在缓存里，
- * 用户不改输入点重试会命中同一份坏内容，10 分钟内必然再次失败。
- *
- * 约束：用与读写缓存**完全同一份** messages 计算 hash；不动 TTL、容量、
- * 去重语义与 key 生成方式，也不做全量清空。
- */
-function invalidateCachedResponse(messages) {
-  try {
-    aiCache.delete(hashRequest(messages))
-  } catch (_err) {
-    // 失效失败不应影响错误响应本身
-  }
-}
+// 纯缓存读写已抽到 lib/aiCache.js（2026-12-05）。
+// 去重部分（callDeepSeekWithDedupe）留在本文件：它同时依赖缓存函数与
+// callDeepSeek，而 callDeepSeek 又要写缓存——双向耦合，硬抽会形成循环依赖。
+const {
+  messagesContainImages,
+  getCachedResponse,
+  setCacheResponse,
+  invalidateCachedResponse,
+} = require('./aiCache.js')
 
 // ==================== 请求去重（防止同一请求并发）====================
 // 去重条目按「订阅者」管理取消（ST-AUD-008）：一个客户端退出不得取消别人的任务，

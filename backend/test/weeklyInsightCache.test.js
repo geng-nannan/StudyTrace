@@ -120,30 +120,52 @@ test('缓存受统一容量约束：超过条数上限后最早的条目被淘�
 })
 
 test('源码守卫：路由不得越过缓存 helper 直接操作 aiCache', () => {
-  // 传输层拆分后缓存 helper 落在 src/lib/deepseek.js，路由层不应再出现 aiCache
-  // 拆分后 ai 路由分散在门面与子模块中：动态枚举，避免只扫门面导致守卫空转
+  // 2026-12-05 更新：缓存 helper 已抽到 src/lib/aiCache.js，
+  // deepseek.js 只保留 require 引用、不再有 aiCache 实体。
+  // 所以扫描目标从「deepseek.js 里的 helper 区间」改为「aiCache.js 本身」。
+  // 路由层（src/routes/**）仍然不允许出现 aiCache. 直接读写。
+  //
+  // 同时修了覆盖缺口：原守卫只扫 readAiRouteSources() 返回的 7 个 AI 路由，
+  // config.js / local-notes.js / adaptive.js / health.js 都不在范围内——
+  // 那些文件里写 aiCache. 不会被发现。现在改为扫 src/routes 下全部文件。
   const { readAiRouteSources } = require('./sourceScan.js')
-  const targets = [...readAiRouteSources().map((file) => file.rel), 'src/lib/deepseek.js']
+  const routeFiles = new Set(readAiRouteSources().map((file) => file.rel))
+  const routesRoot = path.join(__dirname, '..', 'src/routes')
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, entry.name)
+      if (entry.isDirectory()) walk(p)
+      else if (entry.name.endsWith('.js')) routeFiles.add(path.relative(path.join(__dirname, '..'), p).replace(/\\/g, '/'))
+    }
+  }
+  walk(routesRoot)
+  const targets = [...routeFiles]
   const offenders = []
 
   for (const rel of targets) {
     const source = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8')
     const lines = source.split('\n')
 
-    const helperStart = lines.findIndex((l) => l.includes('function getCachedResponse'))
-    const helperEnd = lines.findIndex((l) => l.includes('async function callDeepSeekWithDedupe'))
-    if (lines.some((l) => l.includes('aiCache.'))) {
-      assert.ok(helperStart > 0 && helperEnd > helperStart, `${rel} 缓存 helper 结构变化，请更新本守卫`)
-    }
-
     lines.forEach((line, i) => {
       if (!line.includes('aiCache.')) return
-      if (i >= helperStart && i < helperEnd) return
       offenders.push(`${rel}:${i + 1}`)
     })
 
     assert.equal(/`wi-\$\{/.test(source), false, `${rel} 不得再用 weekStart 作为缓存键`)
   }
+
+  // aiCache 实体只允许出现在它自己的模块里
+  const cacheModule = fs.readFileSync(path.join(__dirname, '..', 'src/lib/aiCache.js'), 'utf8')
+  assert.ok(cacheModule.includes('const aiCache = new Map()'), 'aiCache 实体应在 src/lib/aiCache.js')
+  assert.ok(cacheModule.includes('function getCachedResponse'), 'aiCache.js 应导出 getCachedResponse')
+
+  // deepseek.js 不得再有 aiCache 实体（只能 require）
+  const deepseek = fs.readFileSync(path.join(__dirname, '..', 'src/lib/deepseek.js'), 'utf8')
+  assert.equal(
+    /const aiCache = new Map\(\)/.test(deepseek),
+    false,
+    'deepseek.js 不应再持有 aiCache 实体（应从 lib/aiCache.js 引入）'
+  )
 
   assert.deepEqual(offenders, [], '以下位置绕过统一缓存策略直接读写 aiCache')
 })
