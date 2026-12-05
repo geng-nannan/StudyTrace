@@ -439,6 +439,76 @@ async function readSheetAnswers({ sheetImages, subject, signal }) {
   return { answers, failed }
 }
 
+/**
+ * 结构补全重试（契约 §2.2）——2026-12-05 从 handler 抽出。
+ *
+ * 抽出的原因：`/ai/wrong-answer-paired` 的 handler 原本 423 行、复杂度 69。
+ * 这一段自包含：输入只有题目数组 / 原卷 messages / batchId / signal，
+ * 副作用是就地补全 questions 的 referencePoints。
+ *
+ * 语义原样保留（这些是踩过坑才定下的）：
+ *   - 重试判据是「解答题缺少参考要点」，不是「评分缺失」——配对模式不评分
+ *   - **禁止**写回任何判分字段（isCorrect/score/scoreRate/verdict/
+ *     scorePoints/gradingFailed）。旧实现正是在这里 Object.assign 把
+ *     「待人工核对」变成了「已判定」，凭空造出对错结论
+ *   - 查找键必须用 parseQuestionNumber(...).normalized（会把「十二」读成「12」
+ *     并保留小题路径）；若用 normalizeQuestionNumber，「十二」两边永远对不上，
+ *     补全重试会静默失效
+ *   - 重试补进来的权重同样要合法：非法就跳过这一题，不静默等分
+ *   - 失败保留首次结果，不影响已识别内容
+ */
+async function retryReferencePoints({ questions, originMessages, batchId, signal }) {
+  const referencePending = questions.filter(q => q.questionType === 'essay'
+    && normalizeReferencePoints(q.referencePoints).length === 0).length
+  if (referencePending === 0 || signal.aborted) return
+
+  console.warn(`[/ai/wrong-answer-paired] batchId=${batchId} ${referencePending} 道解答题缺少参考要点，重试一次原卷轮…`)
+  try {
+    const retryContent = await callDeepSeek(originMessages, {
+      ...normalizeRequestOptions('wrong-answer-paired'),
+      signal,
+    })
+    const retryParsed = extractJSON(retryContent)
+    if (!retryParsed || !Array.isArray(retryParsed.questions)) return
+
+    const retryByNumber = new Map()
+    for (const q of retryParsed.questions) {
+      const key = parseQuestionNumber(q && q.questionNumber).normalized
+      if (key) retryByNumber.set(key, q)
+    }
+    let recovered = 0
+    for (const question of questions) {
+      if (question.questionType !== 'essay' || question.referencePoints.length > 0) continue
+      const key = question.questionNumberNormalized
+      const retry = key ? retryByNumber.get(key) : null
+      if (!retry) continue
+      if (collectInvalidReferenceWeights([retry]).length > 0) {
+        console.warn(`[/ai/wrong-answer-paired] batchId=${batchId} 重试要点权重非法，跳过题号 ${question.questionNumber || question.index}`)
+        continue
+      }
+      const points = normalizeReferencePoints(retry.scorePoints)
+      if (points.length === 0) continue
+      // 只补参考要点与参考答案来源，判分字段一律不动
+      question.referencePoints = points
+      if (!question.correctAnswer && typeof retry.correctAnswer === 'string') {
+        question.correctAnswer = retry.correctAnswer
+      }
+      if (retry.answerSource != null) {
+        question.answerSource = normalizeAnswerSource(retry.answerSource)
+      }
+      recovered += 1
+    }
+    logScan(batchId, 'reference_retry_done', { promptVersion: SCAN_PROMPT_VERSION, recovered, pending: referencePending - recovered })
+    if (recovered > 0) {
+      console.log(`[/ai/wrong-answer-paired] 参考要点补全成功：${recovered} / ${referencePending} 道`)
+    } else {
+      console.warn('[/ai/wrong-answer-paired] 参考要点重试未改善，保留首次结果')
+    }
+  } catch (retryErr) {
+    console.warn('[/ai/wrong-answer-paired] 参考要点重试失败，保留首次结果：', safeErrorSummary(retryErr))
+  }
+}
+
 router.post('/ai/wrong-answer-paired', async (req, res) => {
   const check = readFields(req.body, {
     originImages: { type: 'array', label: '原卷图片', required: true, minLength: 1, missingMessage: '请至少上传一张原卷图片' },
@@ -685,65 +755,7 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
     }
 
     // ── 结构补全重试（契约 §2.2）──────────────────────────────────
-    // 重试判据从「评分缺失」改成「解答题缺少参考要点」：配对模式不评分，
-    // 重试的唯一目的是**把参考答案的要点补齐**，供人工核对时对照。
-    // 重试允许重跑原卷轮补 referencePoints，但**禁止**写回任何判分字段
-    // （isCorrect/score/scoreRate/verdict/scorePoints/gradingFailed）——
-    // 旧实现正是在这里 Object.assign({isCorrect, score, ...}) 把「待人工核对」
-    // 变成了「已判定」，凭空造出对错结论。
-    const referencePending = questions.filter(q => q.questionType === 'essay'
-      && normalizeReferencePoints(q.referencePoints).length === 0).length
-    if (referencePending > 0 && !signal.aborted) {
-      console.warn(`[/ai/wrong-answer-paired] batchId=${batchId} ${referencePending} 道解答题缺少参考要点，重试一次原卷轮…`)
-      try {
-        const retryContent = await callDeepSeek(originMessages, {
-          ...normalizeRequestOptions('wrong-answer-paired'),
-          signal,
-        })
-        const retryParsed = extractJSON(retryContent)
-        if (retryParsed && Array.isArray(retryParsed.questions)) {
-          const retryByNumber = new Map()
-          for (const q of retryParsed.questions) {
-            // 必须与查找侧用同一个规范化器：查找键是 parseQuestionNumber(...).normalized
-            // （会把「十二」读成「12」并保留小题路径）。若这里用 normalizeQuestionNumber，
-            // 「十二」这种写法两边永远对不上，补全重试会静默失效。
-            const key = parseQuestionNumber(q && q.questionNumber).normalized
-            if (key) retryByNumber.set(key, q)
-          }
-          let recovered = 0
-          for (const question of questions) {
-            if (question.questionType !== 'essay' || question.referencePoints.length > 0) continue
-            const key = question.questionNumberNormalized
-            const retry = key ? retryByNumber.get(key) : null
-            if (!retry) continue
-            // 重试补进来的权重同样要合法：非法就跳过这一题（保留首轮结果），不静默等分
-            if (collectInvalidReferenceWeights([retry]).length > 0) {
-              console.warn(`[/ai/wrong-answer-paired] batchId=${batchId} 重试要点权重非法，跳过题号 ${question.questionNumber || question.index}`)
-              continue
-            }
-            const points = normalizeReferencePoints(retry.scorePoints)
-            if (points.length === 0) continue
-            // 只补参考要点与参考答案来源，判分字段一律不动
-            question.referencePoints = points
-            if (!question.correctAnswer && typeof retry.correctAnswer === 'string') {
-              question.correctAnswer = retry.correctAnswer
-            }
-            if (retry.answerSource != null) {
-              question.answerSource = normalizeAnswerSource(retry.answerSource)
-            }
-            recovered += 1
-          }
-          logScan(batchId, 'reference_retry_done', { promptVersion: SCAN_PROMPT_VERSION, recovered, pending: referencePending - recovered })
-          if (recovered > 0) {
-            console.log(`[/ai/wrong-answer-paired] 参考要点补全成功：${recovered} / ${referencePending} 道`)
-          } else {
-            console.warn('[/ai/wrong-answer-paired] 参考要点重试未改善，保留首次结果')
-          }
-        }
-      } catch (retryErr) {
-        console.warn('[/ai/wrong-answer-paired] 参考要点重试失败，保留首次结果：', safeErrorSummary(retryErr))
-      }
-    }
+    await retryReferencePoints({ questions, originMessages, batchId, signal })
 
     // 判分说明：配对模式只保证「题目 ↔ 作答」的对应关系，判分留给人工核对。
     // 因此所有题目的 isCorrect/score/scoreRate/verdict 恒为 null、scorePoints 恒为空，
