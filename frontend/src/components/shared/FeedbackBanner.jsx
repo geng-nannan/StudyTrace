@@ -36,8 +36,10 @@ const TONE = {
  * @param {string} [props.title]    - 可选标题
  * @param {string} [props.message]  - 正文
  * @param {boolean} [props.prefix]  - 是否在正文前加类型前缀（默认 false，title 已带语义时可关）
+ * @param {React.ReactNode} [props.children] - 标题下方的补充内容（明细列表等），
+ *   用于替代此前页面里手写的「绿底 div + emoji + 列表」。
  */
-export default function FeedbackBanner({ tone = 'info', title, message, prefix = false, className = '', onDismiss }) {
+export default function FeedbackBanner({ tone = 'info', title, message, prefix = false, className = '', onDismiss, children }) {
   const config = TONE[tone] || TONE.info
   const role = tone === 'error' ? 'alert' : 'status'
   return (
@@ -51,6 +53,7 @@ export default function FeedbackBanner({ tone = 'info', title, message, prefix =
             {message}
           </p>
         )}
+        {children && <div className={title ? 'mt-1' : ''}>{children}</div>}
       </div>
       {onDismiss && (
         <button

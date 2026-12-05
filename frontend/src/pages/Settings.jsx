@@ -6,6 +6,7 @@ import { useToast } from '../components/ToastProvider.jsx'
 import { isSupabaseReady } from '../lib/supabase.js'
 import { migrateV7KnowledgeModel } from '../db/migration.js'
 import CuteIcon from '../components/CuteIcon.jsx'
+import FeedbackBanner from '../components/shared/FeedbackBanner.jsx'
 import { getPairingToken, setPairingToken, buildAuthHeaders } from '../services/apiClient.js'
 import { APP_VERSION } from '../config/version.js'
 
@@ -873,23 +874,21 @@ function MigrationCard() {
       </button>
       {migrating && <p className="text-xs text-indigo-500 mt-2 animate-pulse">正在扫描数据并创建知识模型...</p>}
       {status && (
-        <div className={`mt-3 p-3 rounded-lg text-sm ${status.success ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
+        <FeedbackBanner
+          className="mt-3"
+          tone={status.success ? 'success' : 'error'}
+          title={status.success ? '迁移完成' : '迁移出错'}
+        >
           {status.success ? (
-            <div className="space-y-1">
-              <p>✅ 迁移完成</p>
-              <ul className="text-xs space-y-0.5 opacity-75">
-                <li>创建科目：{status.subjectsCreated} 个</li>
-                <li>标记待整理节点：{status.nodesTagged} 个</li>
-                <li>建立内容关联：{status.contentLinksCreated} 条</li>
-              </ul>
-            </div>
+            <ul className="text-xs space-y-0.5 opacity-75">
+              <li>创建科目：{status.subjectsCreated} 个</li>
+              <li>标记待整理节点：{status.nodesTagged} 个</li>
+              <li>建立内容关联：{status.contentLinksCreated} 条</li>
+            </ul>
           ) : (
-            <div>
-              <p>❌ 迁移出错</p>
-              {(status.errors || []).map((e, i) => <p key={i} className="text-xs mt-1">{typeof e === 'string' ? e : e.error || e.message}</p>)}
-            </div>
+            (status.errors || []).map((e, i) => <p key={i} className="text-xs mt-1">{typeof e === 'string' ? e : e.error || e.message}</p>)
           )}
-        </div>
+        </FeedbackBanner>
       )}
     </SettingCard>
   )
