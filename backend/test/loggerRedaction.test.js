@@ -10,7 +10,7 @@
  */
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { redact, createLogger, setLogLevel, runWithRequestId, getRequestId } = require('../src/utils/logger.js')
+const { redact, createLogger, setLogLevel, runWithRequestId } = require('../src/utils/logger.js')
 
 // 假 Key 样本一律拼接构造：secretScan.mjs 会把字面量 sk-xxxx 当成真实密钥
 // （它自己的自检也是这么做的，见 scripts/secretScan.mjs:102）。
