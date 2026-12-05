@@ -379,6 +379,66 @@ const { PAIRED_SHEET_PROMPT, PAIRED_ORIGIN_PROMPT } = require('../../prompts/pai
 // 「3 与 3(2) 同卷」会漏配或抢配。契约要求的能力（中文数字、小题兜底、冲突给候选）
 // 都放进纯函数模块并单独测试，这里只消费它的结果。
 
+/**
+ * 第二轮：只喂答题卡，拿学生作答（2026-12-05 从 handler 抽出）。
+ *
+ * 抽出的原因：`/ai/wrong-answer-paired` 的 handler 原本 423 行、复杂度 69
+ * （lint 实测超阈值），其中这一段边界最清晰——输入只有图片/科目/signal，
+ * 输出只有作答数组 + 是否失败，不依赖第一轮的任何中间状态。
+ *
+ * 语义原样保留：
+ *   - 作答轮失败**不丢整轮题目**：题目仍可入库，只是全部标成「答题卡缺答」等人补
+ *   - 但 signal 已 abort 时必须抛出（客户端已断开，不该继续往下走）
+ *   - 契约 §2.5 字段规则：题号非字符串置空、页码非正整数置 null、
+ *     confidence 越界置 null（**不猜**，学生侧置信度宁可为空也不能编）
+ *   - 输出无法解析时 invalidateCachedResponse，防止坏响应留在缓存里
+ */
+async function readSheetAnswers({ sheetImages, subject, signal }) {
+  const sheetMessages = [
+    { role: 'system', content: PAIRED_SHEET_PROMPT },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: `请识别以下答题卡图片上的全部手写作答及对应题号。科目：${subject.trim()}。注意：只输出学生的作答，不要输出题目原文或参考答案。` },
+        ...sheetImages.map(base64 => ({ type: 'image_url', image_url: { url: base64 } })),
+      ],
+    },
+  ]
+
+  console.log(`[/ai/wrong-answer-paired] 第二轮：答题卡 ${sheetImages.length} 张`)
+  let answers = []
+  let failed = false
+  try {
+    const sheetContent = await callDeepSeekWithDedupe(sheetMessages, {
+      ...normalizeRequestOptions('wrong-answer-paired'),
+      signal,
+    })
+    const sheetParsed = extractJSON(sheetContent)
+    if (sheetParsed && Array.isArray(sheetParsed.answers)) {
+      answers = sheetParsed.answers.map(a => ({
+        questionNumber: a.questionNumber == null ? '' : String(a.questionNumber).trim(),
+        studentAnswer: typeof a.studentAnswer === 'string' ? a.studentAnswer : '',
+        correctionText: typeof a.correctionText === 'string' ? a.correctionText.trim() : '',
+        pageNumber: Number.isInteger(a.pageNumber) && a.pageNumber > 0 ? a.pageNumber : null,
+        confidence: typeof a.confidence === 'number' && Number.isFinite(a.confidence)
+          && a.confidence >= 0 && a.confidence <= 1
+          ? a.confidence
+          : null,
+        note: typeof a.note === 'string' ? a.note : '',
+      }))
+    } else {
+      failed = true
+      invalidateCachedResponse(sheetMessages)
+      console.warn('[/ai/wrong-answer-paired] 答题卡轮输出无法解析')
+    }
+  } catch (sheetErr) {
+    if (signal.aborted) throw sheetErr
+    failed = true
+    console.warn('[/ai/wrong-answer-paired] 答题卡轮失败：', safeErrorSummary(sheetErr))
+  }
+  return { answers, failed }
+}
+
 router.post('/ai/wrong-answer-paired', async (req, res) => {
   const check = readFields(req.body, {
     originImages: { type: 'array', label: '原卷图片', required: true, minLength: 1, missingMessage: '请至少上传一张原卷图片' },
@@ -554,51 +614,7 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
     })
 
     // ── 第二轮：只喂答题卡，拿学生作答 ──────────────────────────────
-    const sheetMessages = [
-      { role: 'system', content: PAIRED_SHEET_PROMPT },
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text: `请识别以下答题卡图片上的全部手写作答及对应题号。科目：${subject.trim()}。注意：只输出学生的作答，不要输出题目原文或参考答案。` },
-          ...sheetImages.map(base64 => ({ type: 'image_url', image_url: { url: base64 } })),
-        ],
-      },
-    ]
-
-    console.log(`[/ai/wrong-answer-paired] 第二轮：答题卡 ${sheetImages.length} 张`)
-    let sheetAnswers = []
-    let sheetFailed = false
-    try {
-      const sheetContent = await callDeepSeekWithDedupe(sheetMessages, {
-        ...normalizeRequestOptions('wrong-answer-paired'),
-        signal,
-      })
-      const sheetParsed = extractJSON(sheetContent)
-      if (sheetParsed && Array.isArray(sheetParsed.answers)) {
-        // 契约 §2.5 的字段规则同样适用于作答轮：题号非字符串置空、页码非正整数置 null、
-        // confidence 越界置 null（**不猜**，学生侧的置信度宁可为空也不能编一个出来）。
-        sheetAnswers = sheetParsed.answers.map(a => ({
-          questionNumber: a.questionNumber == null ? '' : String(a.questionNumber).trim(),
-          studentAnswer: typeof a.studentAnswer === 'string' ? a.studentAnswer : '',
-          correctionText: typeof a.correctionText === 'string' ? a.correctionText.trim() : '',
-          pageNumber: Number.isInteger(a.pageNumber) && a.pageNumber > 0 ? a.pageNumber : null,
-          confidence: typeof a.confidence === 'number' && Number.isFinite(a.confidence)
-            && a.confidence >= 0 && a.confidence <= 1
-            ? a.confidence
-            : null,
-          note: typeof a.note === 'string' ? a.note : '',
-        }))
-      } else {
-        sheetFailed = true
-        invalidateCachedResponse(sheetMessages)
-        console.warn('[/ai/wrong-answer-paired] 答题卡轮输出无法解析')
-      }
-    } catch (sheetErr) {
-      // 作答轮失败不该丢掉整轮题目：题目仍可入库，只是全部标成「答题卡缺答」等人补
-      if (signal.aborted) throw sheetErr
-      sheetFailed = true
-      console.warn('[/ai/wrong-answer-paired] 答题卡轮失败：', safeErrorSummary(sheetErr))
-    }
+    const { answers: sheetAnswers, failed: sheetFailed } = await readSheetAnswers({ sheetImages, subject, signal })
 
     // ── 对应：以题号为锚，把作答贴到题目上 ──────────────────────────
     // used 按**作答对象**记账：同一题号可能有多条作答，用题号字符串记账会把多出来的那条静默丢掉。
