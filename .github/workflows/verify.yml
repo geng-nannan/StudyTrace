@@ -22,6 +22,11 @@ jobs:
       CI: 'true'
     steps:
       - uses: actions/checkout@v4
+        # fetch-depth: 0 取全量历史与 tag。默认的 1 是浅克隆、不含 tag，
+        # 会让 version110.test.js 的「按 git tag 判断发布状态」读不到 v1.1.0，
+        # 误判成「未打 tag」而红（2026-12-05 实测踩过）。
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:

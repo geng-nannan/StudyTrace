@@ -12,22 +12,30 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { redact, createLogger, setLogLevel, runWithRequestId, getRequestId } = require('../src/utils/logger.js')
 
+// 假 Key 样本一律拼接构造：secretScan.mjs 会把字面量 sk-xxxx 当成真实密钥
+// （它自己的自检也是这么做的，见 scripts/secretScan.mjs:102）。
+// 不放宽扫描规则——那是安全防线；改的是测试写法。
+const FAKE_KEY = 'sk-' + 'a'.repeat(20)
+const FAKE_KEY_SHORT = 'sk-' + 'abc'
+const FAKE_TOKEN = 'abc' + '.def.ghi'
+const FAKE_BASE64 = 'iVBOR' + 'w0KGgoAAAANSUhEUgAAAAUA'
+
 test('redact：剥掉 sk- 形式的 API Key', () => {
-  assert.equal(redact('key=sk-abcdef1234567890'), 'key=sk-<redacted>')
-  assert.equal(redact('sk-proj-XXXXYYYYZZZZ1234'), 'sk-<redacted>')
+  assert.equal(redact('key=' + FAKE_KEY), 'key=sk-<redacted>')
+  assert.equal(redact('sk-proj-' + 'X'.repeat(20)), 'sk-<redacted>')
   // 对照：短于 8 位的不是 Key，不该被动
-  assert.equal(redact('sk-abc'), 'sk-abc')
+  assert.equal(redact(FAKE_KEY_SHORT), FAKE_KEY_SHORT)
 })
 
 test('redact：剥掉 Bearer token', () => {
-  assert.equal(redact('Authorization: Bearer abc.def.ghi'), 'Authorization: Bearer <redacted>')
-  assert.equal(redact('bearer XYZ123456789'), 'bearer <redacted>')
+  assert.equal(redact('Authorization: Bearer ' + FAKE_TOKEN), 'Authorization: Bearer <redacted>')
+  assert.equal(redact('bearer XYZ' + '123456789'), 'bearer <redacted>')
   // 对照：单独的 Bearer 字样不该被动
   assert.equal(redact('Bearer'), 'Bearer')
 })
 
 test('redact：剥掉内联图片 data URI', () => {
-  const dataUri = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUA'
+  const dataUri = 'data:image/png;base64,' + FAKE_BASE64
   assert.equal(redact(`img=${dataUri}`), 'img=data:image/<redacted>')
   // 对照：短 base64 片段不该被动（<16 字符）
   assert.equal(redact('data:image/png;base64,AAAA'), 'data:image/png;base64,AAAA')
@@ -50,11 +58,11 @@ test('redact：非字符串原样返回，不抛错', () => {
 })
 
 test('redact：多条敏感信息同时出现时全部剥掉', () => {
-  const mixed = 'key=sk-abcdef1234567890 auth=Bearer xyz.abc.123 img=data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAA'
+  const mixed = 'key=' + FAKE_KEY + ' auth=Bearer ' + FAKE_TOKEN + ' img=data:image/jpeg;base64,/9j/4AAQ' + 'SkZJRgABAQAAA'
   const out = redact(mixed)
-  assert.equal(out.includes('sk-abcdef'), false, 'API Key 不应残留')
-  assert.equal(out.includes('xyz.abc.123'), false, 'token 不应残留')
-  assert.equal(out.includes('/9j/4AAQ'), false, 'base64 图片不应残留')
+  assert.equal(out.includes('a'.repeat(20)), false, 'API Key 不应残留')
+  assert.equal(out.includes(FAKE_TOKEN), false, 'token 不应残留')
+  assert.equal(out.includes('SkZJRgABAQAAA'), false, 'base64 图片不应残留')
 })
 
 test('logger：输出经过脱敏（不只是导出 redact 函数）', () => {
@@ -64,12 +72,12 @@ test('logger：输出经过脱敏（不只是导出 redact 函数）', () => {
   try {
     setLogLevel('info')
     const log = createLogger('probe')
-    log.info('连接上游', { apiKey: 'sk-secret1234567890' })
+    log.info('连接上游', { apiKey: FAKE_KEY })
   } finally {
     console.log = origLog
   }
   assert.equal(captured.length, 1, '应输出一行')
-  assert.equal(captured[0].includes('sk-secret1234567890'), false, '日志里不应出现真实 Key')
+  assert.equal(captured[0].includes('a'.repeat(20)), false, '日志里不应出现真实 Key')
   assert.equal(captured[0].includes('sk-<redacted>'), true, '应出现脱敏占位')
   assert.equal(captured[0].includes('[probe]'), true, '应带 tag')
   assert.equal(captured[0].includes('INFO'), true, '应带 level')

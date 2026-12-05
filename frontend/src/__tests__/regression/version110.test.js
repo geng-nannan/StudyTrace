@@ -29,20 +29,39 @@ const readJson = (rel) => JSON.parse(read(rel))
 const TARGET = '1.1.0'
 
 /**
- * v1.1.0 是否已经打了 tag。读本地 tag 即可（发布流程是先打 tag 再推）。
- * 读失败时保守地当作「未发布」——宁可要求文档写「未发布」，
- * 也不要因为探测失败而误判成已发布。
+ * v1.1.0 是否已经打了 tag。
+ *
+ * 2026-12-05 踩过的坑：最初实现是「读失败就保守当作未发布」。
+ * 但 actions/checkout 默认 fetch-depth: 1（浅克隆、不含 tag），
+ * 于是 `git tag --list` 返回空 → 守卫误判成「未打 tag」而红，
+ * 尽管远端确实有 tag。**在 CI 环境里，「读不到」恰恰是常态。**
+ *
+ * 现在改为三级判断：
+ *   1. 本地有 tag → 已打
+ *   2. 本地无 tag，但能问远端 → 以远端为准
+ *   3. 都问不到（CI 浅克隆 + 无网络）→ 跳过发布状态断言，不猜
+ *
+ * 第 3 级不猜是对的：把「探测失败」当成「未发布」会误报，
+ * 当成「已发布」会漏报，两种都比「不判」更糟。
  */
-function isTagged() {
+function probeTag() {
   try {
-    const out = execFileSync('git', ['tag', '--list', `v${TARGET}`], { cwd: ROOT, encoding: 'utf8' })
-    return out.trim() === `v${TARGET}`
-  } catch {
-    return false
-  }
+    const local = execFileSync('git', ['tag', '--list', `v${TARGET}`], { cwd: ROOT, encoding: 'utf8' }).trim()
+    if (local === `v${TARGET}`) return { tagged: true, source: 'local' }
+  } catch { /* 落到下一级 */ }
+  try {
+    const remote = execFileSync('git', ['ls-remote', '--tags', 'origin', `refs/tags/v${TARGET}`], {
+      cwd: ROOT, encoding: 'utf8', timeout: 8000,
+    }).trim()
+    if (remote) return { tagged: true, source: 'remote' }
+    return { tagged: false, source: 'remote' }
+  } catch { /* 落到下一级 */ }
+  return { tagged: null, source: 'unknown' }
 }
 
-const TAGGED = isTagged()
+const TAG_STATE = probeTag()
+const TAGGED = TAG_STATE.tagged === true
+const TAG_UNKNOWN = TAG_STATE.tagged === null
 
 describe('版本号 1.1.0 固化', () => {
   it('frontend 与 backend package.json 都是 1.1.0', () => {
@@ -64,11 +83,14 @@ describe('文档版本口径', () => {
   const changelog = read('CHANGELOG.md')
   const arch = read('docs/ARCHITECTURE.md')
 
-  it(`CHANGELOG 顶部第一条版本条目是 1.1.0，且发布状态与 tag 一致（当前 tag：${TAGGED ? '已打' : '未打'}）`, () => {
+  it(`CHANGELOG 顶部第一条版本条目是 1.1.0，且发布状态与 tag 一致（探测源：${TAG_STATE.source}）`, () => {
     // 取第一个 «## » 标题行作为最新版本条目
     const firstEntry = changelog.split('\n').find((l) => l.startsWith('## '))
     expect(firstEntry, 'CHANGELOG 应有版本条目').toBeTruthy()
     expect(firstEntry).toContain(TARGET)
+    // 探测不到 tag 状态（CI 浅克隆 + 无网络）时不猜：既不要求「本地未发布」，
+    // 也不要求「已发布」。猜错任何一边都比不判更糟。
+    if (TAG_UNKNOWN) return
     if (TAGGED) {
       // 已打 tag：条目不得再标「本地未发布」
       expect(firstEntry, 'tag 已打，条目不应再写「本地未发布」').not.toContain('本地未发布')
@@ -89,7 +111,8 @@ describe('文档版本口径', () => {
     expect(section[0]).toContain(TARGET)
   })
 
-  it(`文档对 1.1.0 的发布表述与 tag 一致（当前 tag：${TAGGED ? '已打' : '未打'}）`, () => {
+  it(`文档对 1.1.0 的发布表述与 tag 一致（探测源：${TAG_STATE.source}）`, () => {
+    if (TAG_UNKNOWN) return // 探测不到就不判，见上
     const claims = /1\.1\.0[^\n]{0,30}(已发布|已打 ?tag|已推送|released)/i
     for (const file of ['CHANGELOG.md', 'docs/ARCHITECTURE.md', 'README.md']) {
       if (TAGGED) {
