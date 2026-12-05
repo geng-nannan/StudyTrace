@@ -48,6 +48,10 @@ export default defineConfig({
       // 补上 workers/bkt.worker.js、plannerSlice、authSlice 的测试后，应把阈值往上抬。
       thresholds: {
         lines: 45,
+        // 2026-12-05 补：functions 此前**没有门槛**，实际 44.94% 无人拦。
+        // 定 42 是止损线（略低于当前值留出抖动余量），不是达标线——
+        // 真要提质量得补测试后往上调，而不是把门槛调高求绿。
+        functions: 42,
       },
     },
   },

@@ -39,6 +39,14 @@ export default defineConfig(({ mode }) => {
             'react-vendor': ['react', 'react-dom', 'react-router-dom'],
             // 将 xyflow 独立拆分
             'xyflow-vendor': ['@xyflow/react'],
+            // 2026-12-05：把云同步客户端拆出去。
+            // supabase-js 只在云模式用（本机模式 lib/supabase.js 导出的 supabase 是 null），
+            // 但静态 import 让它的代码照样进首屏 index chunk（实测 index 691 kB，
+            // supabase 93 处引用）。拆成独立 chunk 后可与主包并行下载、独立缓存。
+            //
+            // 这里**没有**改成动态 import：authSlice 同步用 supabase.auth / supabase.from，
+            // 改异步要重写整条认证链路 —— 为 203 kB gzip 冒认证风险不值。
+            'supabase-vendor': ['@supabase/supabase-js'],
           },
         },
       },
