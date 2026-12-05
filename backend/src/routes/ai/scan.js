@@ -124,6 +124,135 @@ function logScan(batchId, stage, fields = {}) {
   console.log(`[/ai/wrong-answer-paired] batchId=${batchId} stage=${stage}${parts.length ? ' ' + parts.join(' ') : ''}`)
 }
 
+/**
+ * 把模型输出的一题构造为对外题目对象（2026-12-05 从 handler 内联箭头函数抽出）。
+ *
+ * 这里每一条字段规则都对应契约的一条，都是踩过坑定下的——**不要为了「少写几行」
+ * 合并或简化任何一条**：
+ *   - §2.1 三态一致：isCorrect 为 null 时 score/scoreRate/verdict 也必须是 null。
+ *     normalizeGrading 对「模型没给判定」的选择/填空会回落成 score=0、verdict='weak'，
+ *     原样输出会让界面变成「对错未知，但得 0 分」——用户读成「做错了」，正是 A01
+ *     禁止的自动回填。
+ *   - §2.3 题号结构化只加字段，不改动模型给的 questionNumber 原文。
+ *   - 红笔订正 correctionText 与原始作答分开存，**不参与判分**。
+ *   - gradingFailed=true 表示模型未给评分，前端显示「评分未完成」，不可记 0 分。
+ *
+ * @param {object} q       模型输出的一题（已过 validateScanQuestions）
+ * @param {number} idx     数组下标（0 起），用于生成稳定 questionId 与兜底 index
+ * @param {string} batchId 批次号
+ */
+function buildScanQuestion(q, idx, batchId) {
+  const questionType = q.questionType
+  // 客观评分归一化（实现见 utils/grading.js，含单元测试）
+  const normalized = normalizeGrading(q)
+  const rawScore = Number.isFinite(q.score) ? q.score : null
+  const gradingStatus = deriveScanGradingStatus(questionType, normalized, rawScore)
+  // 契约 §2.1：score 为 null 时 isCorrect 必须是 null，不得用 false 冒充「判错了」
+  const isCorrect = normalized.score === null
+    ? null
+    : (gradingStatus === 'unavailable' && !normalized.gradingFailed ? null : normalized.isCorrect)
+  // 题号结构化（契约 §2.3）：结构化结果只加字段，不改动模型给的 questionNumber 原文
+  const numbering = parseQuestionNumber(q.questionNumber)
+
+  const unjudged = isCorrect === null
+  const score = unjudged ? null : normalized.score
+  const scoreRate = unjudged ? null : normalized.scoreRate
+  const verdict = unjudged ? null : normalized.verdict
+
+  return {
+    // 契约 §2.1：稳定题目 ID（同一批次内可复现，前端据此做增量更新）
+    questionId: `${batchId}-q-${idx + 1}`,
+    index: q.index || idx + 1,
+    questionType,
+    questionText: q.questionText || '',
+    // 阅读材料（语文/英语阅读题的原文）：与题干分开存，复习时要先能看到材料才做得下去
+    passageText: typeof q.passageText === 'string' ? q.passageText.trim() : '',
+    options: q.options,
+    studentAnswer: q.studentAnswer || '',
+    // 红笔订正内容：与原始作答分开存储，不参与判分
+    correctionText: typeof q.correctionText === 'string' ? q.correctionText.trim() : '',
+    correctAnswer: q.correctAnswer || '',
+    // 契约 §2.1：参考答案的来源（印在卷上 / 手写 / AI 推导），前端据此提示核对
+    answerSource: normalizeAnswerSource(q.answerSource),
+    isCorrect,
+    score,
+    maxScore: normalized.maxScore,
+    scoreRate,
+    verdict,
+    scorePoints: normalized.scorePoints,
+    // true = 模型未给出评分（既无得分点也无分数）→ 前端显示「评分未完成」，不可记 0 分
+    gradingFailed: normalized.gradingFailed,
+    // 契约 §2.1：评分状态（解析用，不改动 v1 字段语义）
+    gradingStatus,
+    explanation: q.explanation || '',
+    tags: q.tags,
+    confidence: typeof q.confidence === 'number' ? q.confidence : 0.5,
+    // 契约 §2.1：单批模式本身就是「这一题自己认出来的」置信度
+    studentConfidence: typeof q.confidence === 'number' ? q.confidence : null,
+    // reviewed 的语义是「是否已进入复习流程」，不再被 AI 的未判定结果占用
+    reviewed: q.reviewed ?? true,
+    // 契约 §2.3：题号的结构化视图（Normalized 为 null 表示题号没认出来）
+    questionNumber: typeof q.questionNumber === 'string' ? q.questionNumber : null,
+    questionNumberRaw: numbering.raw,
+    questionNumberNormalized: numbering.normalized,
+    mainNumber: numbering.main,
+    subQuestionPath: numbering.sub,
+  }
+}
+
+/**
+ * 解答题评分缺失时重试一次（2026-12-05 从 handler 抽出）。
+ *
+ * 实测模型偶发漏输出 scorePoints，重试可挽回绝大多数情况。
+ * 返回**更好**的题目数组（评分缺失数确实下降时），否则返回 null——
+ * 调用方保留首轮结果，失败或未改善都不影响已识别内容。
+ *
+ * 两条约束别动：
+ *   - 重试输出同样是**不可信**模型输出，必须重新过 validateScanQuestions。
+ *     直接 buildQuestions 会把越界/缺失字段原样灌进响应，绕过首轮契约校验。
+ *   - 替换题目集合时，收敛计数（truncated/dropped）与 recognitionStatus
+ *     必须跟着重算，否则响应里会出现「题目换了但状态还是旧的」。
+ */
+async function retryFailedGrading({
+  questions, messages, signal, scanWarnings, normalized, buildQuestions, failedGrading,
+}) {
+  if (failedGrading === 0 || signal.aborted) return null
+
+  console.warn(`[/ai/wrong-answer] ${failedGrading} 道解答题未给出评分，重试一次…`)
+  try {
+    const retryContent = await callDeepSeek(messages, { ...normalizeRequestOptions('wrong-answer'), signal })
+    const retryMatch = retryContent.match(/\{[\s\S]*\}/)
+    if (!retryMatch) return null
+
+    const retryParsed = JSON.parse(retryMatch[0])
+    const retryCheck = (retryParsed && Array.isArray(retryParsed.questions))
+      ? validateScanQuestions(retryParsed.questions)
+      : { ok: false, code: 'AI_OUTPUT_INVALID', message: '重试结果缺少 questions 数组', warnings: { truncated: 0, dropped: 0 } }
+    if (!retryCheck.ok) {
+      console.warn(`[/ai/wrong-answer] 重试输出校验未通过 code=${retryCheck.code}，保留首轮已校验结果`)
+      return null
+    }
+
+    const retryQuestions = buildQuestions({ questions: retryCheck.questions })
+    const retryFailed = retryQuestions.filter(q => q.gradingFailed).length
+    if (retryFailed >= failedGrading) {
+      console.warn('[/ai/wrong-answer] 重试未改善，保留首次结果')
+      return null
+    }
+
+    scanWarnings.truncated = retryCheck.warnings.truncated
+    scanWarnings.dropped = retryCheck.warnings.dropped
+    normalized.recognitionStatus = (scanWarnings.truncated > 0 || scanWarnings.dropped > 0)
+      ? 'partial'
+      : 'completed'
+    console.log(`[/ai/wrong-answer] 重试成功：评分缺失由 ${failedGrading} 降至 ${retryFailed}`)
+    return retryQuestions
+  } catch (retryErr) {
+    console.warn('[/ai/wrong-answer] 重试失败，保留首次结果：', safeErrorSummary(retryErr))
+    return null
+  }
+}
+
 router.post('/ai/wrong-answer', async (req, res) => {
   const check = readFields(req.body, {
     images: { type: 'array', label: '试卷图片', required: true, minLength: 1, missingMessage: '请至少上传一张试卷图片' },
@@ -217,108 +346,15 @@ reviewed 字段交给前端与用户决定，你不必为它操心：只按你�
     }
 
     // 校验并补全每道题（抽成函数，以便评分失败时重试复用）
-    const buildQuestions = (parsedObj) => parsedObj.questions.map((q, idx) => {
-      const questionType = q.questionType
-      // 客观评分归一化（实现见 utils/grading.js，含单元测试）
-      const normalized = normalizeGrading(q)
-      const rawScore = Number.isFinite(q.score) ? q.score : null
-      const gradingStatus = deriveScanGradingStatus(questionType, normalized, rawScore)
-      // 契约 §2.1：score 为 null 时 isCorrect 必须是 null，不得用 false 冒充「判错了」
-      const isCorrect = normalized.score === null
-        ? null
-        : (gradingStatus === 'unavailable' && !normalized.gradingFailed ? null : normalized.isCorrect)
-      // 题号结构化（契约 §2.3）：结构化结果只加字段，不改动模型给的 questionNumber 原文
-      const numbering = parseQuestionNumber(q.questionNumber)
-
-      // 契约 §2.1 / A01：「未判定」必须整体三态一致——isCorrect 为 null 时
-      // score/scoreRate/verdict 也必须是 null。normalizeGrading 对「模型没给判定」
-      // 的选择/填空会回落成 score=0、verdict='weak'，若原样输出，界面就变成
-      // 「对错未知，但得 0 分」，用户会把它读成「做错了」——正是 A01 禁止的自动回填。
-      const unjudged = isCorrect === null
-      const score = unjudged ? null : normalized.score
-      const scoreRate = unjudged ? null : normalized.scoreRate
-      const verdict = unjudged ? null : normalized.verdict
-
-      return {
-        // 契约 §2.1：稳定题目 ID（同一批次内可复现，前端据此做增量更新）
-        questionId: `${batchId}-q-${idx + 1}`,
-        index: q.index || idx + 1,
-        questionType,
-        questionText: q.questionText || '',
-        // 阅读材料（语文/英语阅读题的原文）：与题干分开存，复习时要先能看到材料才做得下去
-        passageText: typeof q.passageText === 'string' ? q.passageText.trim() : '',
-        options: q.options,
-        studentAnswer: q.studentAnswer || '',
-        // 红笔订正内容：与原始作答分开存储，不参与判分
-        correctionText: typeof q.correctionText === 'string' ? q.correctionText.trim() : '',
-        correctAnswer: q.correctAnswer || '',
-        // 契约 §2.1：参考答案的来源（印在卷上 / 手写 / AI 推导），前端据此提示核对
-        answerSource: normalizeAnswerSource(q.answerSource),
-        isCorrect,
-        score,
-        maxScore: normalized.maxScore,
-        scoreRate,
-        verdict,
-        scorePoints: normalized.scorePoints,
-        // true = 模型未给出评分（既无得分点也无分数）→ 前端显示「评分未完成」，不可记 0 分
-        gradingFailed: normalized.gradingFailed,
-        // 契约 §2.1：评分状态（解析用，不改动 v1 字段语义）
-        gradingStatus,
-        explanation: q.explanation || '',
-        tags: q.tags,
-        confidence: typeof q.confidence === 'number' ? q.confidence : 0.5,
-        // 契约 §2.1：单批模式本身就是「这一题自己认出来的」置信度
-        studentConfidence: typeof q.confidence === 'number' ? q.confidence : null,
-        // reviewed 的语义是「是否已进入复习流程」，不再被 AI 的未判定结果占用
-        reviewed: q.reviewed ?? true,
-        // 契约 §2.3：题号的结构化视图（Normalized 为 null 表示题号没认出来）
-        questionNumber: typeof q.questionNumber === 'string' ? q.questionNumber : null,
-        questionNumberRaw: numbering.raw,
-        questionNumberNormalized: numbering.normalized,
-        mainNumber: numbering.main,
-        subQuestionPath: numbering.sub,
-      }
-    })
+    const buildQuestions = (parsedObj) => parsedObj.questions.map((q, idx) => buildScanQuestion(q, idx, batchId))
 
     let questions = buildQuestions(normalized)
 
     // 解答题评分缺失时重试一次（实测模型偶发漏输出 scorePoints；重试可挽回绝大多数情况）
-    const failedGrading = questions.filter(q => q.gradingFailed).length
-    if (failedGrading > 0 && !signal.aborted) {
-      console.warn(`[/ai/wrong-answer] ${failedGrading} 道解答题未给出评分，重试一次…`)
-      try {
-        const retryContent = await callDeepSeek(messages, { ...normalizeRequestOptions('wrong-answer'), signal })
-        const retryMatch = retryContent.match(/\{[\s\S]*\}/)
-        if (retryMatch) {
-          const retryParsed = JSON.parse(retryMatch[0])
-          // 重试输出同样是不可信模型输出，必须重新过一遍字段校验：
-          // 直接 buildQuestions() 会把越界/缺失字段原样灌进响应，绕过首轮的契约校验。
-          const retryCheck = (retryParsed && Array.isArray(retryParsed.questions))
-            ? validateScanQuestions(retryParsed.questions)
-            : { ok: false, code: 'AI_OUTPUT_INVALID', message: '重试结果缺少 questions 数组', warnings: { truncated: 0, dropped: 0 } }
-          if (!retryCheck.ok) {
-            console.warn(`[/ai/wrong-answer] 重试输出校验未通过 code=${retryCheck.code}，保留首轮已校验结果`)
-          } else {
-            const retryQuestions = buildQuestions({ questions: retryCheck.questions })
-            const retryFailed = retryQuestions.filter(q => q.gradingFailed).length
-            if (retryFailed < failedGrading) {
-              questions = retryQuestions
-              // 重试结果替换了题目集合，收敛计数与识别状态必须跟着重算
-              scanWarnings.truncated = retryCheck.warnings.truncated
-              scanWarnings.dropped = retryCheck.warnings.dropped
-              normalized.recognitionStatus = (scanWarnings.truncated > 0 || scanWarnings.dropped > 0)
-                ? 'partial'
-                : 'completed'
-              console.log(`[/ai/wrong-answer] 重试成功：评分缺失由 ${failedGrading} 降至 ${retryFailed}`)
-            } else {
-              console.warn('[/ai/wrong-answer] 重试未改善，保留首次结果')
-            }
-          }
-        }
-      } catch (retryErr) {
-        console.warn('[/ai/wrong-answer] 重试失败，保留首次结果：', safeErrorSummary(retryErr))
-      }
-    }
+    questions = await retryFailedGrading({
+      questions, messages, signal, scanWarnings, normalized,
+      buildQuestions, failedGrading: questions.filter(q => q.gradingFailed).length,
+    }) || questions
 
     const correctCount = questions.filter(q => q.isCorrect).length
     const partialCount = questions.filter(q => q.verdict === 'partial').length
