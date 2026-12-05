@@ -21,6 +21,7 @@ function modelConfigWarning() {
   }
 }
 const { normalizeRequestOptions, parallelBranchBudget } = require('../utils/aiPolicy.js')
+const { graphSystemPrompt, graphUserPrompt } = require('../prompts/graph.js')
 const { LIMITS, hashRequest, AiSemaphore, normalizeMaxRetries } = require('../utils/aiLimits.js')
 const { safeErrorSummary } = require('../utils/errorResponse.js')
 
@@ -322,51 +323,18 @@ async function parallelGenerateGraph(topic, signal = null) {
     console.log('[Parallel] 启动三 Key 并行图谱生成')
 
     const task1 = callDeepSeek([
-      {
-        role: 'system',
-        content: `你的任务是为指定主题生成结构化的知识点数据。主题是：「${topic}」
-
-请生成该主题的 8-12 个基础知识点（group=1）。这些知识点应该是该主题领域内的入门/核心概念，而非解释"知识图谱"这个词本身。
-
-输出纯 JSON（不要任何额外文字）：
-{
-  "nodes": [{"id":"a1","label":"具体知识点名称","group":1}, ...],
-  "links": [{"source":"a1","target":"a2","value":2}, ...]
-}`
-      },
-      { role: 'user', content: `主题：「${topic}」—— 请生成该主题的基础概念（8-12个），id 用 a1~a15 格式。必须直接输出 JSON，不要任何解释。` }
+      { role: 'system', content: graphSystemPrompt({ topic, levelText: '基础', scopeText: '入门/核心概念', groupText: '1', groupExample: 1, prefix: 'a', min: 8, max: 12 }) },
+      { role: 'user', content: graphUserPrompt({ topic, level: '基础概念', prefix: 'a', min: 8, max: 12, idMax: 15 }) }
     ], { max_tokens: parallelBranchBudget('generate-graph', 3), signal })
 
     const task2 = callDeepSeek([
-      {
-        role: 'system',
-        content: `你的任务是为指定主题生成结构化的知识点数据。主题是：「${topic}」
-
-请生成该主题的 8-12 个中等难度知识点（group=2）。这些知识点应该是该主题领域内的进阶概念，而非解释"知识图谱"这个词本身。
-
-输出纯 JSON（不要任何额外文字）：
-{
-  "nodes": [{"id":"b1","label":"具体知识点名称","group":2}, ...],
-  "links": [{"source":"b1","target":"b2","value":2}, ...]
-}`
-      },
-      { role: 'user', content: `主题：「${topic}」—— 请生成该主题的中级知识点（8-12个），id 用 b1~b15 格式。必须直接输出 JSON，不要任何解释。` }
+      { role: 'system', content: graphSystemPrompt({ topic, levelText: '中等难度', scopeText: '进阶概念', groupText: '2', groupExample: 2, prefix: 'b', min: 8, max: 12 }) },
+      { role: 'user', content: graphUserPrompt({ topic, level: '中级知识点', prefix: 'b', min: 8, max: 12, idMax: 15 }) }
     ], { max_tokens: parallelBranchBudget('generate-graph', 3), signal })
 
     const task3 = callDeepSeek([
-      {
-        role: 'system',
-        content: `你的任务是为指定主题生成结构化的知识点数据。主题是：「${topic}」
-
-请生成该主题的 8-12 个高级或应用层面的知识点（group=3 或 4）。这些知识点应该是该主题领域内的高阶/前沿内容，而非解释"知识图谱"这个词本身。
-
-输出纯 JSON（不要任何额外文字）：
-{
-  "nodes": [{"id":"c1","label":"具体知识点名称","group":3}, ...],
-  "links": [{"source":"c1","target":"c2","value":2}, ...]
-}`
-      },
-      { role: 'user', content: `主题：「${topic}」—— 请生成该主题的高级和应用知识点（8-12个），id 用 c1~c15 格式。必须直接输出 JSON，不要任何解释。` }
+      { role: 'system', content: graphSystemPrompt({ topic, levelText: '高级或应用层面的', scopeText: '高阶/前沿内容', groupText: '3 或 4', groupExample: 3, prefix: 'c', min: 8, max: 12 }) },
+      { role: 'user', content: graphUserPrompt({ topic, level: '高级和应用知识点', prefix: 'c', min: 8, max: 12, idMax: 15 }) }
     ], { max_tokens: parallelBranchBudget('generate-graph', 3), signal })
 
     try {
@@ -421,35 +389,13 @@ async function parallelGenerateGraph(topic, signal = null) {
   console.log('[Parallel] 启动双 Key 并行图谱生成')
 
   const task1 = callDeepSeek([
-    {
-      role: 'system',
-      content: `你的任务是为指定主题生成结构化的知识点数据。主题是：「${topic}」
-
-请生成该主题的 15-25 个基础到中级难度知识点（group=1 或 2）。这些知识点应该是该主题领域内的核心概念，而非解释"知识图谱"这个词本身。
-
-输出纯 JSON（不要任何额外文字）：
-{
-  "nodes": [{"id":"a1","label":"具体知识点名称","group":1}, ...],
-  "links": [{"source":"a1","target":"a2","value":2}, ...]
-}`
-    },
-    { role: 'user', content: `主题：「${topic}」—— 请生成该主题的基础和中级知识点（15-25个），id 用 a1~a30 格式。必须直接输出 JSON，不要任何解释。` }
+    { role: 'system', content: graphSystemPrompt({ topic, levelText: '基础到中级难度', scopeText: '核心概念', groupText: '1 或 2', groupExample: 1, prefix: 'a', min: 15, max: 25 }) },
+    { role: 'user', content: graphUserPrompt({ topic, level: '基础和中级知识点', prefix: 'a', min: 15, max: 25, idMax: 30 }) }
   ], { max_tokens: parallelBranchBudget('generate-graph', 2), signal })
 
   const task2 = callDeepSeek([
-    {
-      role: 'system',
-      content: `你的任务是为指定主题生成结构化的知识点数据。主题是：「${topic}」
-
-请生成该主题的 15-25 个高级或应用层面的知识点（group=3 或 4）。这些知识点应该是该主题领域内的进阶内容，而非解释"知识图谱"这个词本身。
-
-输出纯 JSON（不要任何额外文字）：
-{
-  "nodes": [{"id":"b1","label":"具体知识点名称","group":3}, ...],
-  "links": [{"source":"b1","target":"b2","value":2}, ...]
-}`
-    },
-    { role: 'user', content: `主题：「${topic}」—— 请生成该主题的高级和应用知识点（15-25个），id 用 b1~b30 格式。必须直接输出 JSON，不要任何解释。` }
+    { role: 'system', content: graphSystemPrompt({ topic, levelText: '高级或应用层面的', scopeText: '进阶内容', groupText: '3 或 4', groupExample: 3, prefix: 'b', min: 15, max: 25 }) },
+    { role: 'user', content: graphUserPrompt({ topic, level: '高级和应用知识点', prefix: 'b', min: 15, max: 25, idMax: 30 }) }
   ], { max_tokens: parallelBranchBudget('generate-graph', 2), signal })
 
   try {
