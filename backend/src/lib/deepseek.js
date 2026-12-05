@@ -22,6 +22,11 @@ function modelConfigWarning() {
 }
 const { normalizeRequestOptions, parallelBranchBudget } = require('../utils/aiPolicy.js')
 const { graphSystemPrompt, graphUserPrompt } = require('../prompts/graph.js')
+const { createLogger } = require('../utils/logger.js')
+
+const log = createLogger('DeepSeek')
+const parallelLog = createLogger('Parallel')
+const dedupeLog = createLogger('AI Dedupe')
 const { LIMITS, hashRequest, AiSemaphore, normalizeMaxRetries } = require('../utils/aiLimits.js')
 const { safeErrorSummary } = require('../utils/errorResponse.js')
 
@@ -146,7 +151,7 @@ async function callDeepSeekWithDedupe(messages, options = {}) {
     // 检查是否已有相同的请求在进行中
     const existing = pendingRequests.get(cacheKey)
     if (existing) {
-      console.log('[AI Dedupe] 等待进行中的相同请求...')
+      dedupeLog.info('等待进行中的相同请求...')
       return await subscribeToPending(existing, signal)
     }
   }
@@ -190,7 +195,7 @@ if (process.env.DEEPSEEK_API_KEY_4 && process.env.DEEPSEEK_API_KEY_4 !== 'sk-you
 const KeyPool = require('./keyPool.js').createKeyPool({ LIMITS, abortedError, busyError })
 
 const keyPool = new KeyPool(API_KEYS)
-console.log(`[KeyPool] 初始化完成：${keyPool.total} 个 API Key 可用`)
+log.info(`KeyPool 初始化完成：${keyPool.total} 个 API Key 可用`)
 
 /**
  * 调用 DeepSeek API（池化版本 — Key 用完即释放，允许并行）
@@ -269,13 +274,13 @@ async function callDeepSeek(messages, options = {}) {
             slot.busy = false
             slot.failures++
             slot.cooldownUntil = Date.now() + authCooldown
-            console.warn(
-              `[DeepSeek] ${slot.label} 认证失败（第 ${slot.failures} 次），` +
+            log.warn(
+              `${slot.label} 认证失败（第 ${slot.failures} 次），` +
               `冷却 ${Math.round(authCooldown / 1000)}s 后重试`
             )
             if (slot.failures >= 3) {
-              console.warn(
-                `[DeepSeek] ${slot.label} 已连续 ${slot.failures} 次认证失败，` +
+              log.warn(
+                `${slot.label} 已连续 ${slot.failures} 次认证失败，` +
                 `可能是 API Key 无效。请检查 backend/.env 中 DEEPSEEK_API_KEY_1 的值。`
               )
             }
@@ -300,7 +305,7 @@ async function callDeepSeek(messages, options = {}) {
     permit.release()
   }
 
-  console.error('[DeepSeek] 所有 Key 均失败:', safeErrorSummary(lastError))
+  log.error('所有 Key 均失败', safeErrorSummary(lastError))
   // 永不抛出 null：调用方会读 err.message，抛 null 会让它在 catch 里二次抛错
   throw lastError instanceof Error ? lastError : new Error('所有 API Key 均失败，请检查 Key 配置与网络')
 }
@@ -314,13 +319,13 @@ async function callDeepSeek(messages, options = {}) {
 async function parallelGenerateGraph(topic, signal = null) {
   const keyCount = keyPool.total
   if (keyCount < 2) {
-    console.log('[Parallel] 单 Key 模式，使用普通生成')
+    parallelLog.info('单 Key 模式，使用普通生成')
     return null
   }
 
   // 🔥 三线并行模式（keyCount >= 3）
   if (keyCount >= 3) {
-    console.log('[Parallel] 启动三 Key 并行图谱生成')
+    parallelLog.info('启动三 Key 并行图谱生成')
 
     const task1 = callDeepSeek([
       { role: 'system', content: graphSystemPrompt({ topic, levelText: '基础', scopeText: '入门/核心概念', groupText: '1', groupExample: 1, prefix: 'a', min: 8, max: 12 }) },
@@ -346,7 +351,7 @@ async function parallelGenerateGraph(topic, signal = null) {
       // 至少 2 个子任务成功即可合并
       const validJsons = [json1, json2, json3].filter(Boolean)
       if (validJsons.length < 2) {
-        console.warn('[Parallel 3-Way] 子任务成功率不足，回退到单 Key')
+        parallelLog.warn('三路子任务成功率不足，回退到单 Key')
         return validJsons[0] ? { nodes: validJsons[0].nodes, links: validJsons[0].links } : null
       }
 
@@ -377,16 +382,16 @@ async function parallelGenerateGraph(topic, signal = null) {
 
       allNodes.forEach(n => delete n._origId)
 
-      console.log(`[Parallel 3-Way] 图谱合并完成：${allNodes.length} 节点，${uniqueLinks.length} 连线（${validJsons.length}/3 子任务成功）`)
+      parallelLog.info(`三路图谱合并完成：${allNodes.length} 节点，${uniqueLinks.length} 连线（${validJsons.length}/3 子任务成功）`)
       return { nodes: allNodes, links: uniqueLinks }
     } catch (err) {
-      console.warn('[Parallel 3-Way] 并行生成失败，回退到单 Key 模式:', safeErrorSummary(err))
+      parallelLog.warn('三路并行生成失败，回退到单 Key 模式', safeErrorSummary(err))
       return null
     }
   }
 
   // 🔥 双线并行模式（keyCount == 2）
-  console.log('[Parallel] 启动双 Key 并行图谱生成')
+  parallelLog.info('启动双 Key 并行图谱生成')
 
   const task1 = callDeepSeek([
     { role: 'system', content: graphSystemPrompt({ topic, levelText: '基础到中级难度', scopeText: '核心概念', groupText: '1 或 2', groupExample: 1, prefix: 'a', min: 15, max: 25 }) },
@@ -404,7 +409,7 @@ async function parallelGenerateGraph(topic, signal = null) {
     const json2 = extractJSON(result2)
 
     if (!json1 || !json2) {
-      console.warn('[Parallel] 其中一个子任务解析失败，回退到单结果')
+      parallelLog.warn('其中一个子任务解析失败，回退到单结果')
       return json1 || json2 || null
     }
 
@@ -433,10 +438,10 @@ async function parallelGenerateGraph(topic, signal = null) {
 
     allNodes.forEach(n => delete n._origId)
 
-    console.log(`[Parallel] 图谱合并完成：${allNodes.length} 节点，${uniqueLinks.length} 连线`)
+    parallelLog.info(`图谱合并完成：${allNodes.length} 节点，${uniqueLinks.length} 连线`)
     return { nodes: allNodes, links: uniqueLinks }
   } catch (err) {
-    console.warn('[Parallel] 并行生成失败，回退到单 Key 模式:', safeErrorSummary(err))
+    parallelLog.warn('并行生成失败，回退到单 Key 模式', safeErrorSummary(err))
     return null
   }
 }
@@ -450,7 +455,7 @@ async function parallelGenerateFlashcards(noteTitle, noteContent, signal = null)
 
   // 🔥 三线并行（keyCount >= 3）
   if (keyCount >= 3) {
-    console.log(`[Parallel] 启动三 Key 并行闪卡生成`)
+    parallelLog.info('启动三 Key 并行闪卡生成')
 
     // 按段落拆分成三等份
     const paragraphs = noteContent.split(/\n{2,}/).filter(p => p.trim().length > 20)
@@ -494,16 +499,16 @@ async function parallelGenerateFlashcards(noteTitle, noteContent, signal = null)
         return true
       })
 
-      console.log(`[Parallel 3-Way] 闪卡合并完成：${unique.length} 张（去重前 ${allCards.length}）`)
+      parallelLog.info(`三路闪卡合并完成：${unique.length} 张（去重前 ${allCards.length}）`)
       return unique.length >= 6 ? unique : null
     } catch (err) {
-      console.warn('[Parallel 3-Way] 并行闪卡生成失败:', safeErrorSummary(err))
+      parallelLog.warn('三路并行闪卡生成失败', safeErrorSummary(err))
       return null
     }
   }
 
   // 两路并行
-  console.log(`[Parallel] 启动双路并行闪卡生成`)
+  parallelLog.info('启动双路并行闪卡生成')
   const fc2Budget = { max_tokens: parallelBranchBudget('flashcards', 2), signal }
 
   const task1 = callDeepSeek([
@@ -538,10 +543,10 @@ async function parallelGenerateFlashcards(noteTitle, noteContent, signal = null)
       return true
     })
 
-    console.log(`[Parallel] 闪卡合并完成：${unique.length} 张（去重前 ${allCards.length}）`)
+    parallelLog.info(`闪卡合并完成：${unique.length} 张（去重前 ${allCards.length}）`)
     return unique.length >= 6 ? unique : null
   } catch (err) {
-    console.warn('[Parallel] 并行闪卡生成失败:', safeErrorSummary(err))
+    parallelLog.warn('并行闪卡生成失败', safeErrorSummary(err))
     return null
   }
 }

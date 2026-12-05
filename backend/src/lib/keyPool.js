@@ -21,7 +21,10 @@
  * @param {(message?: string) => Error} deps.busyError   构造「排队已满」错误
  * @returns {typeof KeyPool}
  */
+const { createLogger } = require('../utils/logger.js')
+
 function createKeyPool({ LIMITS, abortedError, busyError }) {
+  const log = createLogger('KeyPool')
   return class KeyPool {
     constructor(keys, { maxQueue = LIMITS.concurrency.maxQueue } = {}) {
       // 每个 slot 记录 Key 信息 + 是否正在使用
@@ -54,7 +57,7 @@ function createKeyPool({ LIMITS, abortedError, busyError }) {
         if (!slot.busy && now > slot.cooldownUntil) {
           slot.busy = true
           this.nextIndex = (idx + 1) % this.slots.length
-          console.log(`[KeyPool] 分配 ${slot.label}（剩余可用: ${this.available}）`)
+          log.info(`分配 ${slot.label}（剩余可用: ${this.available}）`)
           return slot
         }
       }
@@ -62,10 +65,10 @@ function createKeyPool({ LIMITS, abortedError, busyError }) {
 
       // 所有 Key 都忙或冷却中，排队等待
       if (this.waitQueue.length >= this.maxQueue) {
-        console.warn(`[KeyPool] 排队已满（上限 ${this.maxQueue}），拒绝新请求`)
+        log.warn(`排队已满（上限 ${this.maxQueue}），拒绝新请求`)
         throw busyError('AI 服务当前排队已满，请稍后重试')
       }
-      console.log(`[KeyPool] 所有 ${this.total} 个 Key 均繁忙，排队等待...`)
+      log.info(`所有 ${this.total} 个 Key 均繁忙，排队等待...`)
       return new Promise((resolve, reject) => {
         const entry = { resolve, reject }
         const removeFromQueue = () => {
@@ -107,7 +110,7 @@ function createKeyPool({ LIMITS, abortedError, busyError }) {
       if (success) {
         slot.failures = 0 // 成功后重置失败计数
       }
-      console.log(`[KeyPool] 释放 ${slot.label}（剩余可用: ${this.available}）`)
+      log.info(`释放 ${slot.label}（剩余可用: ${this.available}）`)
 
       // 唤醒等待队列中的下一个请求
       this._wakeNext()
@@ -121,7 +124,7 @@ function createKeyPool({ LIMITS, abortedError, busyError }) {
         ? Math.min(5000 * Math.pow(2, slot.failures - 1), 60000) // 限流：5s→10s→20s→40s→60s
         : Math.min(2000 * slot.failures, 15000)                  // 其他错误：2s→4s→8s→15s
       slot.cooldownUntil = Date.now() + backoff
-      console.warn(`[KeyPool] ${slot.label} 进入冷却 ${backoff}ms（连续失败 ${slot.failures} 次）`)
+      log.warn(`${slot.label} 进入冷却 ${backoff}ms（连续失败 ${slot.failures} 次）`)
       this._wakeNext()
     }
 
@@ -140,7 +143,7 @@ function createKeyPool({ LIMITS, abortedError, busyError }) {
       if (entry.cleanup) entry.cleanup()
       else if (entry.timeout) clearTimeout(entry.timeout)
       freeSlot.busy = true
-      console.log(`[KeyPool] 唤醒排队请求，分配 ${freeSlot.label}`)
+      log.info(`唤醒排队请求，分配 ${freeSlot.label}`)
       entry.resolve(freeSlot)
     }
 
