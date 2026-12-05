@@ -410,7 +410,9 @@ function createAuthMiddleware(options = {}) {
   const localToken = cloudMode
     ? null
     : loadOrCreateLocalToken(options.tokenFile)
-  const { adminToken, cloudAdminIds } = resolveAdminPolicy(options)
+  // 注意：此处不需要 cloudAdminIds（requireHostAdmin 那条链路才用），只取 adminToken。
+  // 解构出未使用的 cloudAdminIds 会被 lint 判为死代码（2026-12-05 清理）。
+  const { adminToken } = resolveAdminPolicy(options)
   const cache = new Map()
 
   return async function requireAuth(req, res, next) {
