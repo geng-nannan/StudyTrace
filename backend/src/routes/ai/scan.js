@@ -214,7 +214,7 @@ function buildScanQuestion(q, idx, batchId) {
  *     必须跟着重算，否则响应里会出现「题目换了但状态还是旧的」。
  */
 async function retryFailedGrading({
-  questions, messages, signal, scanWarnings, normalized, buildQuestions, failedGrading,
+  messages, signal, scanWarnings, normalized, buildQuestions, failedGrading,
 }) {
   if (failedGrading === 0 || signal.aborted) return null
 
@@ -352,7 +352,7 @@ reviewed 字段交给前端与用户决定，你不必为它操心：只按你�
 
     // 解答题评分缺失时重试一次（实测模型偶发漏输出 scorePoints；重试可挽回绝大多数情况）
     questions = await retryFailedGrading({
-      questions, messages, signal, scanWarnings, normalized,
+      messages, signal, scanWarnings, normalized,
       buildQuestions, failedGrading: questions.filter(q => q.gradingFailed).length,
     }) || questions
 
@@ -545,6 +545,206 @@ async function retryReferencePoints({ questions, originMessages, batchId, signal
   }
 }
 
+/**
+ * 配对模式第一轮（原卷轮）的题目构造（2026-12-05 从 handler 抽出）。
+ *
+ * 与单批模式的 buildScanQuestion 的关键区别：**这一轮还看不到答题卡**，
+ * 所以判分相关字段全部是「未判定」而不是「判错」：
+ *   - isCorrect / score / scoreRate / verdict 一律 null，**不是 false / 0**。
+ *     false 会让前端当成「学生做错了」直接选中入库，凭空造出错题；
+ *     契约 §2.1 进一步要求 score 必须是 null（不是 0）——
+ *     「还没评分」和「得了 0 分」在错题本里是完全不同的两件事。
+ *   - gradingStatus 'not_requested'、gradingFailed false（配对模式不评分，不是评分失败）。
+ *   - matchStatus 'missing_answer'：作答要等第二轮配上来。
+ *   - 契约 §2.4：原卷轮的置信度只填 originConfidence，绝不落到 studentConfidence。
+ */
+function buildPairedQuestion(q, idx, batchId) {
+  const questionType = q.questionType
+  const numbering = parseQuestionNumber(q.questionNumber)
+  return {
+    // 契约 §2.1：稳定题目 ID（配对模式的题号可能为 null，索引是唯一可靠的锚）
+    questionId: `${batchId}-q-${idx + 1}`,
+    index: q.index || idx + 1,
+    questionNumber: q.questionNumber,
+    questionNumberRaw: numbering.raw,
+    questionNumberNormalized: numbering.normalized,
+    mainNumber: numbering.main,
+    subQuestionPath: numbering.sub,
+    pageNumber: q.pageNumber,
+    questionType,
+    questionText: q.questionText,
+    passageText: typeof q.passageText === 'string' ? q.passageText.trim() : '',
+    options: q.options,
+    studentAnswer: '',
+    correctionText: '',
+    studentConfidence: null,
+    studentNote: '',
+    answerPageNumber: null,
+    correctAnswer: q.correctAnswer,
+    answerSource: normalizeAnswerSource(q.answerSource),
+    isCorrect: null,
+    score: null,
+    maxScore: finiteScoreOr(
+      q.maxScore,
+      questionType === 'essay' ? DEFAULT_ESSAY_MAX : DEFAULT_SIMPLE_MAX
+    ),
+    scoreRate: null,
+    verdict: null,
+    scorePoints: [],
+    gradingFailed: false,
+    gradingStatus: 'not_requested',
+    // 参考要点原样保留（含权重），前端复核时按 point/weight 显示，不参与判分
+    referencePoints: normalizeReferencePoints(q.scorePoints),
+    explanation: q.explanation,
+    tags: q.tags,
+    confidence: typeof q.confidence === 'number' ? q.confidence : 0.5,
+    // 契约 §2.4：原卷轮的置信度只能填 originConfidence，绝不落到 studentConfidence
+    originConfidence: typeof q.confidence === 'number' ? q.confidence : null,
+    matchStatus: 'missing_answer',
+    matchMethod: 'none',
+    matchNote: '',
+    matchCandidates: [],
+    reviewed: true,
+    _source: 'original',
+  }
+}
+
+/**
+ * 对应：以题号为锚，把作答贴到题目上（契约 §2.3）——2026-12-05 从 handler 抽出。
+ *
+ * 就地改写 questions 的匹配字段，返回「已被消费掉的作答对象」集合，
+ * 供 collectUnmatchedAnswers 判断哪些作答没归属。
+ *
+ * 三条语义别动：
+ *   - used 按**作答对象**记账，不是按题号字符串——同一题号可能有多条作答，
+ *     用题号记账会把多出来的那条静默丢掉。
+ *   - §2.3 规则⑤：同一题号出现多条作答时**不自动选定**，只把候选放进
+ *     matchCandidates 交给人工在复核界面选。自动填第一条会造成「悄悄配错」，
+ *     比老实留空危险得多。
+ *   - sheetFailed（答题卡轮失败）时所有题目强制 missing_answer/none，
+ *     并给出可操作的 matchNote（请手动补填），而不是沿用匹配结果。
+ */
+function attachAnswersToQuestions({ questions, sheetAnswers, sheetFailed }) {
+  const used = new Set()
+  // 原卷里所有精确题号（规范化后）：主号兜底时用来避开「别的题已经点名的作答」
+  const exactQuestionNumbers = new Set(
+    questions.map(q => q.questionNumberNormalized).filter(Boolean)
+  )
+  for (const question of questions) {
+    const otherExactNumbers = new Set(exactQuestionNumbers)
+    otherExactNumbers.delete(question.questionNumberNormalized)
+    // 契约 §2.3：中文数字（十二→12）、小题兜底（12 ↔ 12(1)）、
+    // 同号多条作答（3 与 3(2) 不互相抢配）都在这个纯函数里判定
+    const { answer, matchStatus, matchMethod, matchNote, candidates } =
+      matchAnswerToQuestion(question, sheetAnswers, used, otherExactNumbers)
+    if (answer && matchStatus !== 'conflict') {
+      question.studentAnswer = answer.studentAnswer
+      question.correctionText = answer.correctionText
+      question.answerPageNumber = answer.pageNumber
+      // 契约 §2.4：作答侧的质量提示只能来自答题卡轮
+      question.studentConfidence = typeof answer.confidence === 'number' ? answer.confidence : null
+      question.studentNote = typeof answer.note === 'string' ? answer.note : ''
+      // 作答侧自己对这条记录的说明（看不清题号等）也要留给前端
+      if (answer.note && !matchNote) question.matchNote = answer.note
+    }
+    question.matchStatus = sheetFailed ? 'missing_answer' : matchStatus
+    question.matchMethod = sheetFailed ? 'none' : matchMethod
+    question.matchCandidates = sheetFailed ? [] : toMatchCandidates(candidates)
+    if (sheetFailed) {
+      question.matchNote = '答题卡识别失败，请手动补填这道题的作答'
+    } else if (!question.matchNote) {
+      question.matchNote = matchNote
+    }
+  }
+  return used
+}
+
+/**
+ * 收集没能归属到任何题目的作答（2026-12-05 从 handler 抽出）。
+ *
+ * **凡是没被任何题目消费掉的作答都要露面，绝不静默丢弃**——静默丢弃会让
+ * 用户以为「答题卡上的这条作答不存在」，实际是模型识别出来了但没配上。
+ *
+ * 三种未归属原因分开说清，用户才知道该补什么：
+ *   冲突（本题已标 conflict） / 同号多答已被别的题占用 / 原卷里没这个题号。
+ */
+function collectUnmatchedAnswers({ questions, sheetAnswers, used }) {
+  const originMainNumbers = new Set(
+    questions.map(q => mainQuestionNumber(q.questionNumber)).filter(Boolean)
+  )
+  // 已被标成「冲突」的题号：这些题的作答没有自动归属，剩余那条要如实说明原因
+  const conflictNumbers = new Set(
+    questions
+      .filter(q => q.matchStatus === 'conflict' && q.questionNumberNormalized)
+      .map(q => q.questionNumberNormalized)
+  )
+  const unmatchedAnswers = []
+  for (const answer of sheetAnswers) {
+    if (used.has(answer) || !answer.studentAnswer) continue
+    unmatchedAnswers.push({
+      questionNumber: answer.questionNumber || null,
+      studentAnswer: answer.studentAnswer,
+      correctionText: answer.correctionText,
+      pageNumber: answer.pageNumber,
+      reason: describeUnmatchedReason(answer, { originMainNumbers, conflictNumbers }),
+    })
+  }
+  return unmatchedAnswers
+}
+
+/** 未归属原因：按「冲突 → 同号被占 → 原卷没有 → 题号看不清」四种情况给出可操作说明。 */
+function describeUnmatchedReason(answer, { originMainNumbers, conflictNumbers }) {
+  if (!answer.questionNumber) return '这张作答旁看不清题号，无法确定是第几题'
+  if (conflictNumbers.has(parseQuestionNumber(answer.questionNumber).normalized)) {
+    return '答题卡上同一题号有多条作答，本题已标为冲突，请在复核界面选择正确的一条'
+  }
+  if (originMainNumbers.has(mainQuestionNumber(answer.questionNumber))) {
+    return '答题卡上同一题号的多条作答已被其他题目对应，这条没有归属'
+  }
+  return '原卷里没有这个题号（原卷可能没拍全）'
+}
+
+/**
+ * 配对模式的两批图片校验（2026-12-05 从 handler 抽出）。
+ * 通过返回 null，否则返回 { status, body } 供调用方直接 res.status().json()。
+ *
+ * 两道「合计」闸别去掉，它们各自对应一个踩过的坑：
+ *   - 张数合计：两批各自合法，但上游一轮只看一批；5+5 张会把单次请求拖到必然超时。
+ *   - 解码字节合计（契约 v2 §2.6 / SC-09）：旧实现只按单组校验，
+ *     两组各自 11MB（都合法）加起来 22MB 仍被放行，上游必然超时。
+ */
+function validatePairedImages(originImages, sheetImages) {
+  const originCheck = validateImages(originImages)
+  if (!originCheck.ok) {
+    return { status: originCheck.status, body: { error: `原卷图片：${originCheck.message}`, code: originCheck.code } }
+  }
+  const sheetCheck = validateImages(sheetImages)
+  if (!sheetCheck.ok) {
+    return { status: sheetCheck.status, body: { error: `答题卡图片：${sheetCheck.message}`, code: sheetCheck.code } }
+  }
+  if (originImages.length + sheetImages.length > LIMITS.images.maxCount) {
+    return {
+      status: 400,
+      body: {
+        error: `原卷与答题卡合计最多 ${LIMITS.images.maxCount} 张（当前 ${originImages.length + sheetImages.length} 张）`,
+        code: 'TOO_MANY_IMAGES',
+      },
+    }
+  }
+  const totalDecodedBytes = originCheck.totalDecodedBytes + sheetCheck.totalDecodedBytes
+  if (totalDecodedBytes > LIMITS.images.maxDecodedBytesTotal) {
+    const limitMb = (LIMITS.images.maxDecodedBytesTotal / (1024 * 1024)).toFixed(0)
+    return {
+      status: 413,
+      body: {
+        error: `原卷与答题卡解码后合计 ${(totalDecodedBytes / (1024 * 1024)).toFixed(1)}MB，超过 ${limitMb}MB 上限。请压缩图片或减少张数后重试`,
+        code: 'IMAGES_TOO_LARGE_TOTAL',
+      },
+    }
+  }
+  return null
+}
+
 router.post('/ai/wrong-answer-paired', async (req, res) => {
   const check = readFields(req.body, {
     originImages: { type: 'array', label: '原卷图片', required: true, minLength: 1, missingMessage: '请至少上传一张原卷图片' },
@@ -557,32 +757,9 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
   const startedAt = Date.now()
   let batchIdForLog = 'paired_pending'
 
-  const originCheck = validateImages(originImages)
-  if (!originCheck.ok) {
-    return res.status(originCheck.status).json({ error: `原卷图片：${originCheck.message}`, code: originCheck.code })
-  }
-  const sheetCheck = validateImages(sheetImages)
-  if (!sheetCheck.ok) {
-    return res.status(sheetCheck.status).json({ error: `答题卡图片：${sheetCheck.message}`, code: sheetCheck.code })
-  }
-  // 两批图各自合法，但上游一轮只看一批；张数上限按「合计」约束，
-  // 避免用户上传 5 张原卷 + 5 张答题卡把单次请求拖到必然超时
-  if (originImages.length + sheetImages.length > LIMITS.images.maxCount) {
-    return res.status(400).json({
-      error: `原卷与答题卡合计最多 ${LIMITS.images.maxCount} 张（当前 ${originImages.length + sheetImages.length} 张）`,
-      code: 'TOO_MANY_IMAGES',
-    })
-  }
-  // 契约 v2 §2.6：解码字节**合计**上限（SC-09）。
-  // 旧实现只按单组校验，两组各自 11MB（都合法）加起来 22MB 仍会被放行，
-  // 上游必然超时；这里按两组解码字节之和再设一道闸。
-  const totalDecodedBytes = originCheck.totalDecodedBytes + sheetCheck.totalDecodedBytes
-  if (totalDecodedBytes > LIMITS.images.maxDecodedBytesTotal) {
-    const limitMb = (LIMITS.images.maxDecodedBytesTotal / (1024 * 1024)).toFixed(0)
-    return res.status(413).json({
-      error: `原卷与答题卡解码后合计 ${(totalDecodedBytes / (1024 * 1024)).toFixed(1)}MB，超过 ${limitMb}MB 上限。请压缩图片或减少张数后重试`,
-      code: 'IMAGES_TOO_LARGE_TOTAL',
-    })
+  const imageProblem = validatePairedImages(originImages, sheetImages)
+  if (imageProblem) {
+    return res.status(imageProblem.status).json(imageProblem.body)
   }
 
   try {
@@ -663,132 +840,14 @@ router.post('/ai/wrong-answer-paired', async (req, res) => {
       })
     }
 
-    const questions = scanCheck.questions.map((q, idx) => {
-      const questionType = q.questionType
-      const numbering = parseQuestionNumber(q.questionNumber)
-      return {
-        // 契约 §2.1：稳定题目 ID（配对模式的题号可能为 null，索引是唯一可靠的锚）
-        questionId: `${batchId}-q-${idx + 1}`,
-        index: q.index || idx + 1,
-        questionNumber: q.questionNumber,
-        questionNumberRaw: numbering.raw,
-        questionNumberNormalized: numbering.normalized,
-        mainNumber: numbering.main,
-        subQuestionPath: numbering.sub,
-        pageNumber: q.pageNumber,
-        questionType,
-        questionText: q.questionText,
-        passageText: typeof q.passageText === 'string' ? q.passageText.trim() : '',
-        options: q.options,
-        studentAnswer: '',
-        correctionText: '',
-        studentConfidence: null,
-        studentNote: '',
-        answerPageNumber: null,
-        correctAnswer: q.correctAnswer,
-        answerSource: normalizeAnswerSource(q.answerSource),
-        // 这一轮只看得到题目、看不到答题卡，作答还没配上来，**不可能判定对错**。
-        // 这里必须给 null（待核对），而不是 false——false 会让前端把它当成
-        // 「学生做错了」直接选中入库，凭空造出错题。契约 §2.1 进一步要求：
-        // 配对模式下 score 必须是 null（不是 0）、scoreRate/verdict 也必须是 null，
-        // 因为「还没评分」和「得了 0 分」在错题本里是完全不同的两件事。
-        isCorrect: null,
-        score: null,
-        maxScore: finiteScoreOr(
-          q.maxScore,
-          questionType === 'essay' ? DEFAULT_ESSAY_MAX : DEFAULT_SIMPLE_MAX
-        ),
-        scoreRate: null,
-        verdict: null,
-        scorePoints: [],
-        gradingFailed: false,
-        gradingStatus: 'not_requested',
-        // 参考要点原样保留（含权重），前端复核时按 point/weight 显示，不参与判分
-        referencePoints: normalizeReferencePoints(q.scorePoints),
-        explanation: q.explanation,
-        tags: q.tags,
-        confidence: typeof q.confidence === 'number' ? q.confidence : 0.5,
-        // 契约 §2.4：原卷轮的置信度只能填 originConfidence，绝不落到 studentConfidence
-        originConfidence: typeof q.confidence === 'number' ? q.confidence : null,
-        matchStatus: 'missing_answer',
-        matchMethod: 'none',
-        matchNote: '',
-        matchCandidates: [],
-        reviewed: true,
-        _source: 'original',
-      }
-    })
+    const questions = scanCheck.questions.map((q, idx) => buildPairedQuestion(q, idx, batchId))
 
     // ── 第二轮：只喂答题卡，拿学生作答 ──────────────────────────────
     const { answers: sheetAnswers, failed: sheetFailed } = await readSheetAnswers({ sheetImages, subject, signal })
 
-    // ── 对应：以题号为锚，把作答贴到题目上 ──────────────────────────
-    // used 按**作答对象**记账：同一题号可能有多条作答，用题号字符串记账会把多出来的那条静默丢掉。
-    const used = new Set()
-    const unmatchedAnswers = []
-    // 原卷里所有精确题号（规范化后）：主号兜底时用来避开「别的题已经点名的作答」
-    const exactQuestionNumbers = new Set(
-      questions.map(q => q.questionNumberNormalized).filter(Boolean)
-    )
-    for (const question of questions) {
-      const otherExactNumbers = new Set(exactQuestionNumbers)
-      otherExactNumbers.delete(question.questionNumberNormalized)
-      // 契约 §2.3：中文数字（十二→12）、小题兜底（12 ↔ 12(1)）、
-      // 同号多条作答（3 与 3(2) 不互相抢配）都在这个纯函数里判定
-      const { answer, matchStatus, matchMethod, matchNote, candidates } =
-        matchAnswerToQuestion(question, sheetAnswers, used, otherExactNumbers)
-      // 契约 §2.3 规则⑤：同一题号出现多条作答时**不自动选定**——
-      // 只把候选放进 matchCandidates 交给人工在复核界面选，绝不替用户猜一条。
-      // （自动填第一条会造成「悄悄配错」，比老实留空危险得多。）
-      if (answer && matchStatus !== 'conflict') {
-        question.studentAnswer = answer.studentAnswer
-        question.correctionText = answer.correctionText
-        question.answerPageNumber = answer.pageNumber
-        // 契约 §2.4：作答侧的质量提示只能来自答题卡轮
-        question.studentConfidence = typeof answer.confidence === 'number' ? answer.confidence : null
-        question.studentNote = typeof answer.note === 'string' ? answer.note : ''
-        // 作答侧自己对这条记录的说明（看不清题号等）也要留给前端
-        if (answer.note && !matchNote) question.matchNote = answer.note
-      }
-      question.matchStatus = sheetFailed ? 'missing_answer' : matchStatus
-      question.matchMethod = sheetFailed ? 'none' : matchMethod
-      question.matchCandidates = sheetFailed ? [] : toMatchCandidates(candidates)
-      if (sheetFailed) {
-        question.matchNote = '答题卡识别失败，请手动补填这道题的作答'
-      } else if (!question.matchNote) {
-        question.matchNote = matchNote
-      }
-    }
-    const originMainNumbers = new Set(
-      questions.map(q => mainQuestionNumber(q.questionNumber)).filter(Boolean)
-    )
-    // 已被标成「冲突」的题号：这些题的作答没有自动归属，剩余那条要如实说明原因
-    const conflictNumbers = new Set(
-      questions
-        .filter(q => q.matchStatus === 'conflict' && q.questionNumberNormalized)
-        .map(q => q.questionNumberNormalized)
-    )
-    for (const answer of sheetAnswers) {
-      // 凡是没被任何题目消费掉的作答都要露面，绝不静默丢弃
-      if (used.has(answer) || !answer.studentAnswer) continue
-      let reason = '这张作答旁看不清题号，无法确定是第几题'
-      if (answer.questionNumber) {
-        if (conflictNumbers.has(parseQuestionNumber(answer.questionNumber).normalized)) {
-          reason = '答题卡上同一题号有多条作答，本题已标为冲突，请在复核界面选择正确的一条'
-        } else if (originMainNumbers.has(mainQuestionNumber(answer.questionNumber))) {
-          reason = '答题卡上同一题号的多条作答已被其他题目对应，这条没有归属'
-        } else {
-          reason = '原卷里没有这个题号（原卷可能没拍全）'
-        }
-      }
-      unmatchedAnswers.push({
-        questionNumber: answer.questionNumber || null,
-        studentAnswer: answer.studentAnswer,
-        correctionText: answer.correctionText,
-        pageNumber: answer.pageNumber,
-        reason,
-      })
-    }
+    // ── 对应：以题号为锚，把作答贴到题目上（契约 §2.3）──────────────
+    const used = attachAnswersToQuestions({ questions, sheetAnswers, sheetFailed })
+    const unmatchedAnswers = collectUnmatchedAnswers({ questions, sheetAnswers, used })
 
     // ── 结构补全重试（契约 §2.2）──────────────────────────────────
     await retryReferencePoints({ questions, originMessages, batchId, signal })

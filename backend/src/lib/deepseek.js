@@ -205,6 +205,42 @@ log.info(`KeyPool 初始化完成：${keyPool.total} 个 API Key 可用`)
  *   评分重试、多 Key 并行分支、健康探测）都必然受同一份预算约束
  * - ST-AUD-008：接受 options.signal，客户端断开或到点即中止在途/排队中的调用，不重试
  */
+/**
+ * 调用失败后处置 Key slot（2026-12-05 从 callDeepSeek 的 catch 抽出）。
+ *
+ * 三条路径别混：
+ *   - canceled：客户端断开或截止时间到点——**不是 Key 的错**，正常释放、不进冷却。
+ *     若当成失败处理，会让一次用户刷新把 Key 打进冷却，连累后续请求。
+ *   - isAuthError（401/403）：也用退避而不永久跳过——可能是暂时性问题
+ *     （Key 刚创建未生效、网络代理问题、上游服务波动）。但退避更陡
+ *     （30s→60s→2m→5m），且连续 3 次后告警「Key 可能无效」。
+ *   - 其余：交给 keyPool.markFailed 按限流/非限流走各自的退避曲线。
+ */
+function settleSlotOnFailure(slot, { canceled, isAuthError, isRateLimit }) {
+  if (canceled) {
+    keyPool.release(slot, false)
+    return
+  }
+  if (!isAuthError) {
+    keyPool.markFailed(slot, isRateLimit)
+    return
+  }
+  const authCooldown = Math.min(30000 * Math.pow(2, slot.failures), 300000) // 30s→60s→2m→5m
+  slot.busy = false
+  slot.failures++
+  slot.cooldownUntil = Date.now() + authCooldown
+  log.warn(
+    `${slot.label} 认证失败（第 ${slot.failures} 次），` +
+    `冷却 ${Math.round(authCooldown / 1000)}s 后重试`
+  )
+  if (slot.failures >= 3) {
+    log.warn(
+      `${slot.label} 已连续 ${slot.failures} 次认证失败，` +
+      `可能是 API Key 无效。请检查 backend/.env 中 DEEPSEEK_API_KEY_1 的值。`
+    )
+  }
+}
+
 async function callDeepSeek(messages, options = {}) {
   const signal = options.signal || null
   const policy = normalizeRequestOptions('default', options)
@@ -265,28 +301,7 @@ async function callDeepSeek(messages, options = {}) {
         const isAuthError = status === 401 || status === 403
 
         if (slot) {
-          if (canceled) {
-            keyPool.release(slot, false)
-          } else if (isAuthError) {
-            // 认证错误也使用退避策略，不永久跳过（可能是暂时性问题：
-            // API Key 刚创建还未生效、网络代理问题、DeepSeek 服务波动等）
-            const authCooldown = Math.min(30000 * Math.pow(2, slot.failures), 300000) // 30s→60s→2m→5m
-            slot.busy = false
-            slot.failures++
-            slot.cooldownUntil = Date.now() + authCooldown
-            log.warn(
-              `${slot.label} 认证失败（第 ${slot.failures} 次），` +
-              `冷却 ${Math.round(authCooldown / 1000)}s 后重试`
-            )
-            if (slot.failures >= 3) {
-              log.warn(
-                `${slot.label} 已连续 ${slot.failures} 次认证失败，` +
-                `可能是 API Key 无效。请检查 backend/.env 中 DEEPSEEK_API_KEY_1 的值。`
-              )
-            }
-          } else {
-            keyPool.markFailed(slot, isRateLimit)
-          }
+          settleSlotOnFailure(slot, { canceled, isAuthError, isRateLimit })
           slot = null
         }
 
